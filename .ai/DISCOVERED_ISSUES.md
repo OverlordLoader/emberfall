@@ -42,3 +42,16 @@ player journey. Run `48028974551` at `ecdbdfc` passed 141 Swift assertions and
 native compile/startup. XCTest stopped on the first Next tap because the real
 away-reward sheet covered onboarding. Test-only `c4f8960` dismisses that sheet
 normally; a corrected native journey run remains required.
+
+Run `48036292148` at `3e8ee32` again passed 141 assertions and native compile.
+The away sheet was dismissed, onboarding completed and training opened. XCTest
+then exposed a different harness selector error: SwiftUI names the increment
+button `train-infantry-Increment`, not `Increment`. The exported city screenshot
+also exposed a real rendering defect: tile paths used absolute coordinates
+while their node positions stayed zero, placing every building at the origin.
+`9e49ade` corrects tile positions and redraws cached buildings after resize,
+and enables actual SpriteKit geometry assertions in the temporary Debug UI
+test build. The terrain fill color also needs white when textured, preserving
+the existing image colors rather than multiplying them by the dark fallback.
+These corrections require another native journey and screenshot inspection;
+no full player journey or polished visual acceptance is claimed yet.

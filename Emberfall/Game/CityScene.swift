@@ -82,6 +82,9 @@ final class CityScene: SKScene {
                 // subtle variety. Missing texture -> flat fill (never blank).
                 let tkey = (row + col) % 2 == 0 ? "city" : "cityAlt"
                 if let tname = theme.terrain(tkey), UIImage(named: tname) != nil {
+                    // Texture color is multiplied by fillColor. Preserve the
+                    // approved terrain colors instead of tinting them black.
+                    shape.fillColor = .white
                     shape.fillTexture = SKTexture(imageNamed: tname)
                 }
                 shape.strokeColor = UIColor(theme.surface2)
