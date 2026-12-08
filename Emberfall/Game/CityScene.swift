@@ -37,7 +37,7 @@ final class CityScene: SKScene {
             addChild(node)
             buildingNodes[b.id] = node
         }
-        #if DEBUG
+        #if EMBERFALL_NATIVE_TESTS
         // Exercise actual SpriteKit geometry in the native UI journey. The
         // flag adds assertions only; it does not seed or alter game state.
         if ProcessInfo.processInfo.arguments.contains("--verify-city-layout") {
