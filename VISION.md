@@ -63,3 +63,4 @@ Follow-up production/return/resume fixes and actual-server wire adapters require
 final-source native verification, including the new XCTest offline player journey.
 Online research, tier-separated server troops, receipt fulfillment and live session
 acceptance remain incomplete. Purchases stay disabled. See `.ai/DISCOVERED_ISSUES.md`.
+December 8: final verification also includes foreground online refresh and the server catalog's separately defined 15-minute item. No live-provider success is implied.

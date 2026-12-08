@@ -528,6 +528,7 @@ struct ServerInventoryItem: Decodable {
         let name: String
         switch key {
         case "speedup_small": name = "5-min Speedup"
+        case "speedup_15m": name = "15-min Speedup"
         case "speedup_large": name = "1-hour Speedup"
         case "summon_ticket": name = "Summon Ticket"
         default: name = key.replacingOccurrences(of: "_", with: " ").capitalized

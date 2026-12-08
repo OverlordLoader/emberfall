@@ -224,6 +224,7 @@ struct OfflineSimulationTests {
         expect(welcomeWire.view(nextDay: 2).reward["summon_ticket"] == 1, "welcome item rewards remain visible")
         let item = try decode(ServerInventoryItem.self, #"{"key":"speedup_small","qty":2,"kind":"speedup","data":{}}"#).view
         expect(item.itemKey == "speedup_small" && item.name == "5-min Speedup", "server small speedup is five minutes, not offline fifteen")
+        expect(try decode(ServerInventoryItem.self, #"{"key":"speedup_15m","qty":1}"#).view.name == "15-min Speedup", "server catalog also supports explicit fifteen-minute items")
         let report = try decode(ServerBattleReport.self, #"{"id":"report-1","created_at":"2026-12-07T12:00:00Z","summary":{"type":"node_attack","won":false,"node":{"x":2,"y":3,"kind":"wood"}}}"#).view
         expect(report.outcome == "defeat" && report.attackerLosses == nil, "report displays server result without fabricated losses")
         let map = try decode(ServerMap.self, #"{"tiles":[{"x":140,"y":90,"terrain":"forest","node_kind":"wood","node_amount":120}],"cities":[{"city_id":"city-1","name":"Realm","x":140,"y":91}],"marches":[{"march_id":"public","x":1,"y":2,"progress":0.5}]}"#).view

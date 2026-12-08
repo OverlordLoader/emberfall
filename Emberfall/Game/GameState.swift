@@ -331,7 +331,10 @@ final class GameState: ObservableObject {
                 lastError = "This server supports speedups for building queues only."
                 return
             }
-            guard let item = inventory.first(where: { ["speedup_small", "speedup_large"].contains($0.itemKey) && $0.qty > 0 }) else {
+            let available = ["speedup_small", "speedup_15m", "speedup_large"].compactMap { key in
+                inventory.first { $0.itemKey == key && $0.qty > 0 }
+            }
+            guard let item = available.first else {
                 lastError = "No server speedups available. Earn them from server quests and welcome rewards."
                 return
             }
@@ -492,6 +495,7 @@ final class GameState: ObservableObject {
             if mode == .offline, !gains.isEmpty {
                 awaySheet = AwayGainsBox(id: UUID(), values: gains)
             }
+            if mode == .online { Task { await refreshOnline() } }
         }
     }
     func clearError() { lastError = nil }

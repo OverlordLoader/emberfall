@@ -70,3 +70,4 @@ Further purchase review found a launch-blocking gap: the client finished consuma
 - Coalesced rotating-token refresh and replaced competing reconnect callbacks with one cancellable WebSocket loop. Endpoint validation retains HTTPS/WSS ports/base paths and rejects credentials in URLs.
 - Added real XCTest player-journey taps and screenshots plus wire-format/return-timing regression cases. First patch native run passed; final-source validation remains required.
 - Purchases and unsupported online research remain unavailable. Approved art is unchanged. Server authorization, live acceptance and device/store gates are tracked separately.
+- December 8 follow-up: preserve the actual server catalog's explicit `speedup_15m` item in addition to 5-minute/hour items, consume the smallest available duration first, and refresh online state on foreground return. No server duration is inferred from offline keys.
