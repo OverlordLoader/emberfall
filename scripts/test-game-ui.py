@@ -101,13 +101,19 @@ def main():
     evidence = ROOT / "simulator-output"
     evidence.mkdir(exist_ok=True)
     with (evidence / "ui-test.log").open("w", encoding="utf-8") as log:
-        subprocess.run([
+        result = subprocess.run([
             "xcodebuild", "test", "-project", str(project), "-scheme", "Review",
             "-destination", f"platform=iOS Simulator,id={args.device}",
             "-derivedDataPath", str(OUTPUT / "build"), "-jobs", "2",
             "-parallel-testing-enabled", "NO", "CODE_SIGNING_ALLOWED=NO",
             "-resultBundlePath", str(evidence / "GameFlow.xcresult"),
-        ], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=700)
+        ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=700)
+        subprocess.run([
+            "xcrun", "xcresulttool", "export", "attachments",
+            "--path", str(evidence / "GameFlow.xcresult"),
+            "--output-path", str(evidence / "ui-screenshots"),
+        ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=60)
+        result.check_returncode()
         subprocess.run([
             "xcrun", "xcresulttool", "export", "attachments",
             "--path", str(evidence / "GameFlow.xcresult"),

@@ -7,6 +7,10 @@ final class EmberfallUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "app.emberfall.game")
         app.launch()
+        // The startup smoke and this launch share the disposable simulator.
+        // Real away gains can legitimately present before onboarding resumes.
+        let firstWelcome = app.buttons["Welcome back"]
+        if firstWelcome.waitForExistence(timeout: 3) { firstWelcome.tap() }
         XCTAssertTrue(app.buttons["Next"].waitForExistence(timeout: 15))
         capture("onboarding", app)
         app.buttons["Next"].tap()

@@ -64,3 +64,4 @@ final-source native verification, including the new XCTest offline player journe
 Online research, tier-separated server troops, receipt fulfillment and live session
 acceptance remain incomplete. Purchases stay disabled. See `.ai/DISCOVERED_ISSUES.md`.
 December 8: final verification also includes foreground online refresh and the server catalog's separately defined 15-minute item. No live-provider success is implied.
+December 8 native check: ecdbdfc compiled/launched and all 141 production Swift assertions passed. XCTest stopped at onboarding behind a legitimate away-reward sheet. The test now dismisses that sheet through the normal button; no gameplay workaround or save reset was introduced. A corrected native journey run remains required.
