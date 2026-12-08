@@ -32,10 +32,11 @@ Phase 1: PvE-first iOS client (this repo) + Go kingdom server (sibling repo `emb
 - `auth/dev` exists only under `#if DEBUG`. Debug-only UI never ships to review builds.
 - Monetization: zero ads anywhere (no ad SDK). Shop = 3 consumable IAP bundles (speedups, summons, Warden's Cache); free players earn speedups from daily quests and the welcome track.
 
-## Current state
-- 1.0.0 initial client built 2026-09-30, not yet compiled (no Swift toolchain on the Linux build VM — first compile via GitHub macOS runners / Xcode 16+).
-- Awaiting Henry: App Store Connect app + 3 IAPs (speedup bundle, summon epic10, Warden's Cache), provisioning profile (Sign in with Apple), `app-store-release-emberfall` secrets, production server URL, workflow upload via web UI. No AdMob work needed — the game is ad-free.
-- Awaiting server builder: research endpoint for phase-1 online play (client shows an honest notice until then); optional server-side receipt verification.
+## Current state (December 8, 2026)
+- The actual iOS app compiles and runs in GitHub's Mac simulator. Latest run `48050910432` passed 141 production Swift assertions and all original offline journey stages. The additional Citadel interaction remains blocked: the reviewed `cc317be` test found no hittable matching node. The overall UI test failed; exact evidence was escalated to Muse after two approaches. Full completion is not claimed.
+- City centering and terrain colors are confirmed in the actual simulator screenshot. Approved asset bytes are unchanged. The separate new-art batch and broader animated-game vision are not integrated or accepted by this repair branch.
+- The manual release workflow is already versioned. No workflow upload is needed. GitHub release environments checked December 8 returned none; App Store Connect app/products, signing, physical-device acceptance and the production server address remain unverified. No signing, upload or submission occurred.
+- Server research, tier-separated troop balances and receipt fulfillment remain incomplete. Durable server-side receipt verification and sandbox acceptance are required before enabling purchases. The game remains ad-free and checkout stays disabled.
 
 ## Changelog
 - 2026-09-30: Ad-free surgery — removed all ads (AdsManager, GMA SPM dep, AdMob placements/IDs, advertising privacy declaration); replaced removeads IAP with Warden's Cache bundle; final 3 consumable IAPs. See CHANGELOG.md.

@@ -53,5 +53,32 @@ while their node positions stayed zero, placing every building at the origin.
 and enables actual SpriteKit geometry assertions in the temporary Debug UI
 test build. The terrain fill color also needs white when textured, preserving
 the existing image colors rather than multiplying them by the dark fallback.
-These corrections require another native journey and screenshot inspection;
-no full player journey or polished visual acceptance is claimed yet.
+Run `48044586197` at `ad93eef` (empty trigger over app `41495e2`) confirmed
+the centering and terrain corrections in actual screenshots. All 141 assertions
+passed, and real taps completed onboarding, Train 10, speedup, quest claim,
+summon, terminate/relaunch persistence and disabled checkout. Instrumented native
+geometry assertions also passed. Only the appended Citadel tap failed: SpriteKit
+exposes both a zero-size building wrapper and visible tile as `slot:27`.
+Test-only `cc317be` chooses a hittable match and retains the detail assertion;
+its native run is pending. Duplicate names/zero-size wrappers remain a separate
+VoiceOver acceptance concern, not something this test selection certifies.
+
+Muse independently reviewed `3e8ee32..41495e2`, including the real earlier PNG,
+and cleared the rendering changes. Its blocking tap finding initially assumed
+the accessibility node was absent; it explicitly corrected that mechanism using
+the real accessibility dump and reviewed `cc317be` with no blockers. No full
+player-journey pass or polished visual acceptance is claimed until executed.
+
+Final run `48050910432`, head `e8651d3` (empty over `cc317be`), actual PR-merge
+execution `d6cc2fe817e884ef3be21cbf27c6e73df4ab3b40`: all 141 assertions,
+native compilation/startup and every original journey stage passed again.
+The added Citadel check failed at `GameFlowUITests.swift:63`: neither of the
+two matching nodes was hittable. No final tap or detail assertion executed.
+The recording's final frame shows the centered city after relaunch without an
+obscuring modal. Manual touch behavior is unknown. Overall XCTest remains
+FAILED; the exact evidence was escalated to Muse under the two-attempt rule.
+No third selector workaround or retry is authorized by this evidence.
+Muse independently downloaded this final run's results/log/PNGs/recording and
+confirmed the same evidence and blocker. An actual GUI touch or a separately
+agreed frame/hit-testing diagnostic is the concrete next investigation; visible
+rendering alone cannot establish manual touch success or failure.

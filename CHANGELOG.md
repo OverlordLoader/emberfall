@@ -20,6 +20,25 @@ Added a free public macOS compile/startup workflow, evidence capture, and a shar
 
 # Changelog
 
+## December 8, 2026 — progression, server adapters and native rendering
+
+- Replay production-changing completions chronologically; migrate saved research
+  rates without reducing existing balances/caps; credit march survivors only on
+  return; publish real background/resume gains.
+- Match the actual Go server's city, list, reward, report and summon payloads.
+  Coalesce token refresh and use one reconnect/heartbeat loop. Preserve explicit
+  limitations for online research, troop tiers, pity and disabled checkout.
+- Center city tiles and buildings correctly, redraw cached buildings after scene
+  resize, and preserve terrain image colors. Existing artwork bytes are unchanged.
+- Add 141 production Swift assertions and an actual XCTest player journey with
+  screenshots. Instrumented geometry checks use a dedicated compilation condition
+  so ordinary customer controls remain under test. Native and live-provider
+  acceptance are reported separately in `.ai/DISCOVERED_ISSUES.md`.
+- Final run `48050910432` passed the 141 assertions and original journey stages,
+  but the appended Citadel tap remains blocked by XCTest hittability. Overall UI
+  test failed; Muse independently confirmed the final artifact. No third selector
+  retry, full-completion claim, merge or deployment.
+
 ## December 7, 2026 — offline gameplay corrections (review)
 
 - Correct 15-minute speedups; support research queues and preserve items on
