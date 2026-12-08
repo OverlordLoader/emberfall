@@ -2,9 +2,11 @@
 
 Evidence is scoped by source revision; nothing here authorizes deployment.
 
-- Server `9489125`: `handleCancelBuild` and `Store.CancelBuild` do not check the
-  requesting player owns the queue's city. Confirmed independently by Muse.
-  Coordinate a separate minimal server patch and authorization regression test.
+- Server `9489125` lacked build-cancellation ownership checks. Separate draft
+  server PR #1 at `a0baba1` repairs this with an ownership-filtered row lock.
+  Muse reviewed it; run `47981411686` passed the real PostgreSQL authorization,
+  concurrent-cancel/single-refund regression, race tests, vet and build.
+  The repair is not merged or deployed, so live exposure remains unresolved.
 - Server has no research endpoint, tier-separated city troop balances, verified
   Apple receipt fulfillment, or player pity counter response. Client adapters
   cannot supply these authoritatively. Online research remains unavailable,
@@ -22,6 +24,13 @@ Evidence is scoped by source revision; nothing here authorizes deployment.
   icon/master/catalog preserved. Native startup alone does not prove every view.
 - Local saves are atomically written every tick; reducing write frequency is a
   separate performance change needing lifecycle/crash-loss acceptance.
+- Muse's final `9cbe072..ecdbdfc` source review found no hard blockers. Online
+  foreground refresh and server-catalog 15-minute speedups are verified in
+  source. Remaining limitations: first-page reports, node level defaults,
+  unrendered public march markers, all-or-nothing eight-endpoint refresh,
+  overlapping refresh calls, speedups relying on a subsequent refresh, and
+  indefinite socket backoff when the refresh token expires. Live acceptance
+  remains required; no deployed kingdom URL/session has been exercised.
 - Physical device, VoiceOver, large text, live Apple sign-in, live REST/WS
   reconnect, verified receipt delivery, signed archive and store acceptance
   remain separate gates. Fixture decoding is not a deployed-server playtest.
@@ -29,4 +38,7 @@ Evidence is scoped by source revision; nothing here authorizes deployment.
 Muse verified all 13 claimed fixes at client `035e940` by source review. Native
 run `47979024999` passed its Swift assertions and iOS build/startup. The follow-up
 adds migration/timing/return fixes, explicit wire adapters and a real XCTest
-player journey; those require a new native run at the final source revision.
+player journey. Run `48028974551` at `ecdbdfc` passed 141 Swift assertions and
+native compile/startup. XCTest stopped on the first Next tap because the real
+away-reward sheet covered onboarding. Test-only `c4f8960` dismisses that sheet
+normally; a corrected native journey run remains required.

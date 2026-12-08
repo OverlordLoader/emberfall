@@ -114,11 +114,6 @@ def main():
             "--output-path", str(evidence / "ui-screenshots"),
         ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=60)
         result.check_returncode()
-        subprocess.run([
-            "xcrun", "xcresulttool", "export", "attachments",
-            "--path", str(evidence / "GameFlow.xcresult"),
-            "--output-path", str(evidence / "ui-screenshots"),
-        ], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=60)
 
 
 if __name__ == "__main__":
