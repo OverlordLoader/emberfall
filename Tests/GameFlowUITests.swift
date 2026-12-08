@@ -54,7 +54,8 @@ final class EmberfallUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Purchases aren't available yet. You can keep playing for free."].waitForExistence(timeout: 5))
         capture("settings", app)
         app.tabBars.buttons["City"].tap()
-        let citadelTile = app.otherElements["slot:0"].firstMatch
+        // The shipped fresh realm places its Citadel at slot 27.
+        let citadelTile = app.otherElements["slot:27"].firstMatch
         XCTAssertTrue(citadelTile.waitForExistence(timeout: 5))
         citadelTile.tap()
         XCTAssertTrue(app.staticTexts["Ember Citadel"].waitForExistence(timeout: 5))
