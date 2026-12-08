@@ -122,3 +122,22 @@ Emberfall is ad-free but its online server retains account/device identifiers, g
 The approved artwork is stored in artwork/app-icon.png (1024 x 1024, opaque RGB PNG). The AppIcon catalog includes all eight iPhone size/scale entries and the App Store marketing icon. iOS applies the rounded corners.
 
 Install Pillow and run python scripts/generate_icons.py to regenerate the icon sizes from the approved master. The generator preserves the artwork. A new app build is needed for the change to appear on devices or the App Store.
+
+## December 7, 2026 — completion review
+
+Current implementation and verification work lives on the dedicated Emberfall
+review branch. `bash scripts/test-offline.sh` on a Mac executes the actual
+LocalSim, Models and ThemePack against a controlled clock and isolated saves.
+It checks queue duration, research production, inventory rejection, refunds,
+training quest counts, rewards, relaunch, away gains, marches, welcome rewards,
+pity, corrupt-save preservation and full building/troop-tier reachability.
+The simulator PR workflow runs this harness before compiling and launching iOS.
+
+Storage now increases by 1,600 per producer level: maximum storage is 9,000,
+enough for the shipped Academy level-5 gold cost. The former 5,000 maximum
+made that upgrade and tier-3 research unreachable. Each completed daily quest
+also awards one 15-minute speedup, as promised by the free-play economy.
+
+Paid checkout remains disabled. This work does not certify the online server,
+physical devices, sandbox fulfillment, App Store privacy/legal answers, or store
+submission. Muse is independently reviewing the client/server contract.

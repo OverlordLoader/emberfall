@@ -72,6 +72,12 @@ struct CityView: View {
                         Task { await game.cancelBuild(queueId: q.id) }
                     } : nil)
                 }
+                if game.mode == .offline, let q = game.local.state.researchQueue {
+                    QueueRow(queue: QueueView(id: q.id, kind: "research", label: q.label,
+                                              endsAt: q.endsAt, startsAt: q.startsAt),
+                             onSpeedup: { Task { await game.speedup(queueId: q.id) } },
+                             onCancel: nil)
+                }
             }
         }
     }
@@ -107,8 +113,8 @@ struct BuildSheet: View {
                 ForEach(BuildingKey.allCases, id: \.self) { key in
                     let def = theme.building(key)
                     let existing = game.snapshot?.buildings.first { $0.type == key }
-                    let nextLevel = (existing?.level ?? 0) + 1
-                    if nextLevel <= 5, let cost = game.local.buildCost(type: key, level: nextLevel) {
+                    let nextLevel = 1
+                    if existing == nil, let cost = game.local.buildCost(type: key, level: nextLevel) {
                         Button(action: {
                             Haptics.tap()
                             Task {
@@ -166,7 +172,10 @@ struct BuildingSheet: View {
             Text("Level \(building.level)").foregroundColor(theme.gold)
             Text(def.flavor).italic().foregroundColor(theme.textDim)
             Text(def.description).foregroundColor(theme.textDim).multilineTextAlignment(.center)
-            if building.level < 5,
+            if building.state == "building" {
+                Text("Construction is in progress. Use the queue to speed it up or cancel.")
+                    .foregroundColor(theme.textDim)
+            } else if building.level < 5,
                let cost = game.local.buildCost(type: building.type, level: building.level + 1) {
                 CostLine(cost: cost)
                 ThemedButton(title: "Upgrade to Lv \(building.level + 1)") {

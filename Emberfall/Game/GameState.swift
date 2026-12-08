@@ -50,14 +50,17 @@ final class GameState: ObservableObject {
         onboardingDone = local.state.onboardingDone
         refreshLocal()
         // Away sheet: gains since last session.
-        let since = UserDefaults.standard.object(forKey: "emberfall.lastLaunch") as? Date ?? Date()
-        let gains = local.awayGains(since: since)
+        let gains = local.startupGains
         if !gains.isEmpty && UserDefaults.standard.bool(forKey: "emberfall.launchedBefore") {
             awaySheet = AwayGainsBox(id: UUID(), values: gains)
         }
         UserDefaults.standard.set(Date(), forKey: "emberfall.lastLaunch")
         UserDefaults.standard.set(true, forKey: "emberfall.launchedBefore")
         local.save()
+        local.onTick = { [weak self] in
+            guard let self, self.mode == .offline else { return }
+            self.refreshLocal()
+        }
 
         ws.onEvent = { [weak self] event in
             Task { @MainActor [weak self] in self?.handleServerEvent(event) }
@@ -70,6 +73,7 @@ final class GameState: ObservableObject {
         self.worldId = worldId
         self.cityId = cityId
         mode = .online
+        awaySheet = nil
         UserDefaults.standard.set(worldId, forKey: "emberfall.worldId")
         UserDefaults.standard.set(cityId, forKey: "emberfall.cityId")
         ws.start()
@@ -77,7 +81,8 @@ final class GameState: ObservableObject {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                do { try await Task.sleep(nanoseconds: 15_000_000_000) }
+                catch { break }
                 await self?.refreshOnlineQuiet()
             }
         }
@@ -88,12 +93,18 @@ final class GameState: ObservableObject {
         ws.stop()
         api.signOut()
         mode = .offline
+        cityId = nil
+        worldId = nil
+        UserDefaults.standard.removeObject(forKey: "emberfall.cityId")
+        UserDefaults.standard.removeObject(forKey: "emberfall.worldId")
+        local.tick()
         refreshLocal()
     }
 
     // MARK: - Local refresh
 
     func refreshLocal() {
+        if let error = local.persistenceError { lastError = error }
         onboardingDone = local.state.onboardingDone
         snapshot = local.snapshot()
         nodes = local.nodeViews()
@@ -104,7 +115,7 @@ final class GameState: ObservableObject {
         quests = local.state.quests.map { q in
             Quest(id: q.id, title: local.questTitle(q.id), description: "",
                   progress: q.progress, target: local.questTarget(q.id),
-                  reward: ["gold": 150, "wood": 100], claimed: q.claimed)
+                  reward: ["gold": 150, "wood": 100, "speedup_15m": 1], claimed: q.claimed)
         }
         welcomeDays = local.welcomeDays()
         inventory = local.state.inventory.map { (k, v) in
@@ -134,6 +145,7 @@ final class GameState: ObservableObject {
     func refreshOnline() async {
         guard mode == .online, let cityId else { return }
         let cid = cityId
+        let wid = worldId
         isBusy = true
         defer { isBusy = false }
         do {
@@ -145,6 +157,7 @@ final class GameState: ObservableObject {
             async let wel = api.welcome()
             async let inv = api.inventory()
             var (c, m, r, cm, q, w, iv) = try await (city, ms, reps, cmds, qs, wel, inv)
+            guard mode == .online, self.cityId == cid, self.worldId == wid else { return }
             if c.id == nil { c.id = cid }
             applyCity(c)
             marches = m.map(marchView(from:))
@@ -154,8 +167,9 @@ final class GameState: ObservableObject {
             welcomeDays = w
             inventory = iv
             // Map nodes come from the map bbox; refresh a default bbox around the city.
-            if let wid = worldId {
+            if let wid {
                 let map = try await api.map(world: wid, x1: 0, y1: 0, x2: 64, y2: 64)
+                guard mode == .online, self.cityId == cid, self.worldId == wid else { return }
                 nodes = map.tiles.compactMap { t -> NodeView? in
                     guard t.terrain.hasPrefix("node") else { return nil }
                     return NodeView(id: "\(t.x),\(t.y)", x: t.x, y: t.y,
@@ -165,6 +179,7 @@ final class GameState: ObservableObject {
             }
             lastError = nil
         } catch {
+            guard mode == .online, self.cityId == cid, self.worldId == wid else { return }
             lastError = (error as? APIError)?.errorDescription ?? error.localizedDescription
         }
     }
@@ -215,6 +230,7 @@ final class GameState: ObservableObject {
     // MARK: - Server events (WS)
 
     private func handleServerEvent(_ event: ServerEvent) {
+        guard mode == .online else { return }
         switch event.type {
         case "city_delta":
             if var city: CityDetail = event.decode() {

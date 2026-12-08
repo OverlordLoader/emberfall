@@ -1,5 +1,14 @@
 # VISION.md — Emberfall Kingdom (client)
 
+## December 7, 2026 — completion review in progress
+
+Henry requested detailed Codex/Muse collaboration to finish Emberfall. Codex
+owns client changes; Muse reviews independently. Repair offline timing,
+inventory conservation, progression reachability, persistence and snapshot
+publication while preserving approved artwork and the server contract.
+Add executable Swift behavioral verification; native gameplay, device, online
+and purchase acceptance remain separate gates. No release claim or main merge.
+
 ## Vision
 A kingdom-war strategy game Henry himself would happily spend on: deep like Whiteout Survival / Rise of Kingdoms, but **generous by design**. Free tier is a complete game. No dark patterns, no punishment for missed days, no pay-to-win. "Help people first, then convert."
 

@@ -20,6 +20,23 @@ Added a free public macOS compile/startup workflow, evidence capture, and a shar
 
 # Changelog
 
+## December 7, 2026 — offline gameplay corrections (review)
+
+- Correct 15-minute speedups; support research queues and preserve items on
+  invalid/completed queues. Show research in the city queue list.
+- Count trained units for quests; award the promised daily speedup once.
+- Apply research production immediately and remove duplicate gold multiplier.
+- Raise producer storage growth to make all shipped building levels reachable.
+- Block duplicate buildings/upgrades, invalid slots, invalid training and empty
+  or duplicate-node marches. Refund the actual recorded discounted build cost.
+- Capture startup gains before catch-up, publish timer updates to GameState,
+  preserve corrupt saves, and write valid saves atomically.
+- Use a stable battle seed and clear returns already elapsed while away.
+- Reject stale online refresh/events after switching offline and clear saved
+  city/world selection on sign-out.
+- Add behavioral checks of actual Swift sources to unsigned simulator CI.
+  No paid-fulfillment enablement, server edits, art redesign or store submission.
+
 ## 1.0.1 — 2026-09-30 (unreleased)
 - **Approved art wired in (buildings/terrain/UI/icons/app icon).** 48 imagesets under `Emberfall/Assets.xcassets/Emberfall/` (24 building sprites across 3 visual stages, 5 resource icons, 4 terrain textures, 11 UI pieces, 4 onboarding illustrations) + new 9-file app icon set. CityScene now renders real building sprites with the 3-stage progression hook (levels 1–2 → stage 1, 3–4 → stage 2, 5 → stage 3; under-construction shows a dimmed sprite + pulsing ember ring); city tiles use alternating earth terrain textures; ResourceBar/CostLine use the new resource icons; onboarding shows per-step illustrations. All lookups go through the new `ThemePack.art` section in `emberfall.json` (brief §8) — missing art falls back to the flat style, never blank. Character art (portraits/troops/enemies) routes through the same `art` hooks with empty slots, so the v2 character batch drops in with zero code changes.
 - Release check gained an art-integrity gate: every asset named in the theme's `art` section must exist as an imageset (48 named, 0 missing).

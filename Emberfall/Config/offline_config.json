@@ -321,7 +321,7 @@
       "stone": 0.3,
       "wood": 0.3
     },
-    "capPerLevel": 800,
+    "capPerLevel": 1600,
     "ratePerLevel": 0.22
   },
   "researchCosts": {

@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 // MARK: - LocalSim
 //
@@ -40,6 +41,9 @@ final class LocalSim: ObservableObject {
         var extra: String       // build: "type:targetLevel" | train: "tier:infantry,cavalry,archers,siege"
         var startsAt: Date
         var endsAt: Date
+        // Optional so existing saves remain readable; new queues refund exactly
+        // what was paid, even if research changes before cancellation.
+        var paidCost: LevelCost? = nil
     }
     struct NodeRec: Codable, Identifiable {
         var id: String
@@ -97,6 +101,11 @@ final class LocalSim: ObservableObject {
     private(set) var state: State
     private let saveURL: URL
     private var timer: Timer?
+    private let clock: () -> Date
+    private(set) var startupGains: [(ResourceKind, Double)] = []
+    private(set) var persistenceError: String?
+    private var canSave = true
+    var onTick: (() -> Void)?
 
     static let gridSize = 8
     static let wildsSize = 24
@@ -104,28 +113,52 @@ final class LocalSim: ObservableObject {
 
     // MARK: - Lifecycle
 
-    init() {
+    init(saveURL overrideURL: URL? = nil, startTimer: Bool = true,
+         clock: @escaping () -> Date = Date.init) {
+        self.clock = clock
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        saveURL = dir.appendingPathComponent("emberfall_local.json")
-        if let data = try? Data(contentsOf: saveURL),
-           let s = try? EmberJSON.decoder.decode(State.self, from: data) {
-            state = s
+        saveURL = overrideURL ?? dir.appendingPathComponent("emberfall_local.json")
+        if FileManager.default.fileExists(atPath: saveURL.path) {
+            do {
+                let data = try Data(contentsOf: saveURL)
+                state = try EmberJSON.decoder.decode(State.self, from: data)
+            } catch {
+                state = LocalSim.freshState(now: clock())
+                canSave = false
+                persistenceError = "Your saved realm could not be loaded. The original save is preserved; this temporary realm will not overwrite it."
+            }
         } else {
-            state = LocalSim.freshState()
+            state = LocalSim.freshState(now: clock())
+        }
+        let before = state.resources.mapValues(\.amount)
+        // Bring existing storage up to the new progression floor without
+        // discarding balances or changing their last accrual timestamp.
+        for building in state.buildings {
+            if let kind = BuildingKey(rawValue: building.type)?.resource {
+                let cap = Double(config.production.baseCap + config.production.capPerLevel * building.level)
+                if let old = state.resources[kind.rawValue]?.cap {
+                    state.resources[kind.rawValue]?.cap = max(old, cap)
+                }
+            }
         }
         tick() // catch up on everything that finished while away
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.tick() }
+        startupGains = ResourceKind.allCases.compactMap { kind in
+            let gained = (state.resources[kind.rawValue]?.amount ?? 0) - (before[kind.rawValue] ?? 0)
+            return gained > 1 ? (kind, gained) : nil
+        }
+        if startTimer {
+            timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.tick() }
+            }
         }
     }
 
-    static func freshState() -> State {
+    static func freshState(now: Date = Date()) -> State {
         let cfg = GameConfig.bundled()
         guard let starter = cfg.starter else {
             fatalError("Bundled offline configuration requires starter resources")
         }
-        let now = Date()
         var resources: [String: ResourceState] = [:]
         for kind in ResourceKind.allCases {
             let rate = cfg.production.baseRatePerSec[kind.rawValue] ?? 0.2
@@ -171,14 +204,21 @@ final class LocalSim: ObservableObject {
     }
 
     func save() {
-        state.lastSeenAt = Date()
-        if let data = state.jsonData() { try? data.write(to: saveURL) }
+        guard canSave else { return }
+        state.lastSeenAt = clock()
+        do {
+            let data = try EmberJSON.encoder.encode(state)
+            try data.write(to: saveURL, options: .atomic)
+            persistenceError = nil
+        } catch {
+            persistenceError = "Your realm could not be saved. Keep the app open and check available storage."
+        }
     }
 
     // MARK: - Idle progress ("While you were away…")
 
     /// Gains accrued since `since`, per resource. Used for the away sheet.
-    func awayGains(since: Date) -> [(ResourceKind, Double)] {
+    func awayGains() -> [(ResourceKind, Double)] {
         var before: [ResourceKind: Double] = [:]
         for kind in ResourceKind.allCases {
             before[kind] = state.resources[kind.rawValue]?.amount ?? 0
@@ -195,7 +235,12 @@ final class LocalSim: ObservableObject {
     // MARK: - Tick (1s): accrue, complete queues, move marches
 
     func tick() {
-        let now = Date()
+        let now = clock()
+        // Reset before awarding completions so today's completed work counts.
+        if state.questDay != LocalSim.dayString(now) {
+            state.questDay = LocalSim.dayString(now)
+            state.quests = LocalSim.dailyQuests().map { QuestRec(id: $0, progress: 0, claimed: false) }
+        }
         for kind in ResourceKind.allCases {
             guard var r = state.resources[kind.rawValue] else { continue }
             accrue(&r)
@@ -215,6 +260,7 @@ final class LocalSim: ObservableObject {
         if let q = state.researchQueue, q.endsAt <= now {
             state.research.append(q.refId)
             state.researchQueue = nil
+            applyProduction()
             bumpQuest("research")
         }
         // Marches
@@ -225,17 +271,14 @@ final class LocalSim: ObservableObject {
                 state.marches.removeAll { $0.id == m.id }
             }
         }
-        // Daily quest reset
-        if state.questDay != LocalSim.dayString(now) {
-            state.questDay = LocalSim.dayString(now)
-            state.quests = LocalSim.dailyQuests().map { QuestRec(id: $0, progress: 0, claimed: false) }
-        }
+        state.marches.removeAll { $0.returning && ($0.returnsAt ?? .distantFuture) <= now }
         save()
         objectWillChange.send()
+        onTick?()
     }
 
     private func accrue(_ r: inout ResourceState) {
-        let now = Date()
+        let now = clock()
         let dt = max(0, now.timeIntervalSince(r.updatedAt))
         r.amount = min(r.cap, r.amount + r.ratePerSec * dt)
         r.updatedAt = now
@@ -261,7 +304,7 @@ final class LocalSim: ObservableObject {
     }
 
     private func spend(_ cost: LevelCost) {
-        let now = Date()
+        let now = clock()
         for (k, v) in [("wood", cost.wood), ("stone", cost.stone), ("food", cost.food), ("gold", cost.gold)] {
             if var r = state.resources[k] { r.amount = max(0, r.amount - Double(v)); r.updatedAt = now; state.resources[k] = r }
         }
@@ -275,13 +318,20 @@ final class LocalSim: ObservableObject {
 
     @discardableResult
     func build(type: BuildingKey, slot: Int) -> Bool {
-        guard state.buildQueues.count < 2 else { return false }
+        guard (0..<(Self.gridSize * Self.gridSize)).contains(slot),
+              state.buildQueues.count < 2 else { return false }
         let existing = state.buildings.first { $0.slot == slot }
+        if let existing {
+            guard existing.type == type.rawValue,
+                  !state.buildQueues.contains(where: { $0.refId == existing.id }) else { return false }
+        } else {
+            guard !state.buildings.contains(where: { $0.type == type.rawValue }) else { return false }
+        }
         let targetLevel = (existing?.level ?? 0) + 1
         guard let cost = buildCost(type: type, level: targetLevel), canAfford(cost) else { return false }
         spend(cost)
-        let now = Date()
-        let instant = state.buildings.count <= 1 && state.buildQueues.isEmpty
+        let now = clock()
+        let instant = existing == nil && state.buildings.count <= 1 && state.buildQueues.isEmpty
         let seconds = instant ? 0 : buildSeconds(base: cost.seconds)
         let theme = ThemePack.active
         let rec: BuildingRec
@@ -302,7 +352,7 @@ final class LocalSim: ObservableObject {
             let q = QueueRec(id: UUID().uuidString, kind: "build", refId: rec.id,
                              label: "\(theme.building(type).name) → Lv \(targetLevel)",
                              extra: "\(type.rawValue):\(targetLevel)",
-                             startsAt: now, endsAt: now.addingTimeInterval(Double(seconds)))
+                             startsAt: now, endsAt: now.addingTimeInterval(Double(seconds)), paidCost: cost)
             state.buildQueues.append(q)
             if let i = state.buildings.firstIndex(where: { $0.id == rec.id }) {
                 state.buildings[i].state = "building"
@@ -329,7 +379,7 @@ final class LocalSim: ObservableObject {
         let parts = q.extra.split(separator: ":")
         if parts.count == 2, let level = Int(parts[1]),
            let type = BuildingKey(rawValue: String(parts[0])),
-           let cost = config.cost(building: type, level: level) {
+           let cost = q.paidCost ?? buildCost(type: type, level: level) {
             refund(cost)
         }
         state.buildQueues.removeAll { $0.id == queueId }
@@ -342,19 +392,20 @@ final class LocalSim: ObservableObject {
     }
 
     private func refund(_ cost: LevelCost) {
-        let now = Date()
+        let now = clock()
         for (k, v) in [("wood", cost.wood), ("stone", cost.stone), ("food", cost.food), ("gold", cost.gold)] {
             if var r = state.resources[k] { r.amount = min(r.cap, r.amount + Double(v)); r.updatedAt = now; state.resources[k] = r }
         }
     }
 
-    /// Applies a speedup item (or free ad speedup) to a queue. Returns remaining seconds.
+    /// Subtracts the requested duration from an active queue, including research.
     @discardableResult
     func speedup(queueId: String, minutes: Int = 15) -> Bool {
-        guard var q = (state.buildQueues + state.trainQueues).first(where: { $0.id == queueId }) else { return false }
-        let now = Date()
-        q.endsAt = min(q.endsAt, now.addingTimeInterval(TimeInterval(-minutes * 60)))
-        if q.endsAt <= now { q.endsAt = now }
+        let queues = state.buildQueues + state.trainQueues + [state.researchQueue].compactMap { $0 }
+        let now = clock()
+        guard minutes > 0, var q = queues.first(where: { $0.id == queueId }),
+              q.endsAt > now else { return false }
+        q.endsAt = max(now, q.endsAt.addingTimeInterval(-Double(minutes) * 60))
         if let i = state.buildQueues.firstIndex(where: { $0.id == queueId }) { state.buildQueues[i] = q }
         if let i = state.trainQueues.firstIndex(where: { $0.id == queueId }) { state.trainQueues[i] = q }
         if let rq = state.researchQueue, rq.id == queueId { state.researchQueue = q }
@@ -364,13 +415,15 @@ final class LocalSim: ObservableObject {
     }
 
     func useSpeedupItem(queueId: String) -> Bool {
-        guard (state.inventory["speedup_15m"] ?? 0) > 0 else { return false }
+        let queues = state.buildQueues + state.trainQueues + [state.researchQueue].compactMap { $0 }
+        guard (state.inventory["speedup_15m"] ?? 0) > 0,
+              queues.contains(where: { $0.id == queueId && $0.endsAt > clock() }) else { return false }
         state.inventory["speedup_15m"]! -= 1
         return speedup(queueId: queueId, minutes: 15)
     }
 
     private func applyProduction() {
-        let now = Date()
+        let now = clock()
         for kind in ResourceKind.allCases {
             guard var r = state.resources[kind.rawValue] else { continue }
             let producer: BuildingKey? = {
@@ -379,10 +432,9 @@ final class LocalSim: ObservableObject {
             let level = state.buildings.first { $0.type == producer?.rawValue }?.level ?? 0
             var rate = (config.production.baseRatePerSec[kind.rawValue] ?? 0.2)
                 * (1.0 + config.production.ratePerLevel * Double(level))
-            var cap = Double(config.production.baseCap + config.production.capPerLevel * level)
+            let cap = Double(config.production.baseCap + config.production.capPerLevel * level)
             if kind == .food, state.research.contains("harvest") { rate *= 1.15 }
             if kind != .food, state.research.contains("iron_tools") { rate *= 1.10 }
-            if kind == .gold, state.research.contains("iron_tools") { rate *= 1.10 }
             r.ratePerSec = rate; r.cap = cap; r.updatedAt = now
             state.resources[kind.rawValue] = r
         }
@@ -398,7 +450,8 @@ final class LocalSim: ObservableObject {
 
     @discardableResult
     func train(troops: [TroopType: Int], tier: Int) -> Bool {
-        guard tier <= maxTier() else { return false }
+        guard (1...maxTier()).contains(tier),
+              troops.values.allSatisfy({ $0 >= 0 && $0 <= 500 }) else { return false }
         let total = troops.values.reduce(0, +)
         guard total > 0, total <= 500 else { return false }
         var cost = LevelCost(wood: 0, stone: 0, food: 0, gold: 0, seconds: 0)
@@ -415,7 +468,7 @@ final class LocalSim: ObservableObject {
         if barracks > 0 { seconds = Int(Double(seconds) * (1.0 - 0.04 * Double(barracks))) }
         guard canAfford(cost) else { return false }
         spend(cost)
-        let now = Date()
+        let now = clock()
         let theme = ThemePack.active
         let desc = troops.map { "\(n2($0.value))× \(theme.troop($0.key).name)" }.joined(separator: ", ")
         let q = QueueRec(id: UUID().uuidString, kind: "train", refId: "",
@@ -431,12 +484,16 @@ final class LocalSim: ObservableObject {
         let parts = q.extra.split(separator: ":", maxSplits: 1)
         guard parts.count == 2, let tier = Int(parts[0]) else { return }
         var dict = state.troops[String(tier)] ?? [:]
+        var trained = 0
         for pair in parts[1].split(separator: ",") {
             let kv = pair.split(separator: "=")
-            if kv.count == 2, let n = Int(kv[1]) { dict[String(kv[0])] = (dict[String(kv[0])] ?? 0) + n }
+            if kv.count == 2, let n = Int(kv[1]) {
+                dict[String(kv[0])] = (dict[String(kv[0])] ?? 0) + n
+                trained += n
+            }
         }
         state.troops[String(tier)] = dict
-        bumpQuest("train")
+        bumpQuest("train", by: trained)
     }
 
     // MARK: - Research
@@ -455,7 +512,7 @@ final class LocalSim: ObservableObject {
                   state.research.contains("tier2_arms") else { return false }
         }
         spend(cost)
-        let now = Date()
+        let now = clock()
         let theme = ThemePack.active
         state.researchQueue = QueueRec(id: UUID().uuidString, kind: "research", refId: key,
                                       label: theme.research(key)?.name ?? key,
@@ -468,6 +525,8 @@ final class LocalSim: ObservableObject {
     // MARK: - Marches & battles (offline)
 
     func launchMarch(troops: [TroopType: Int], tier: Int, nodeId: String) -> Bool {
+        guard !troops.isEmpty, (1...maxTier()).contains(tier),
+              !state.marches.contains(where: { $0.nodeId == nodeId && !$0.returning }) else { return false }
         guard let node = state.nodes.first(where: { $0.id == nodeId && !$0.defeated }) else { return false }
         // Deduct troops from city
         var dict = state.troops[String(tier)] ?? [:]
@@ -481,7 +540,7 @@ final class LocalSim: ObservableObject {
         if state.research.contains("scouting") { speed *= 1.10 }
         let dist = Double(abs(node.x - Self.cityTile.x) + abs(node.y - Self.cityTile.y))
         let minutes = max(0.25, dist / speed)
-        let now = Date()
+        let now = clock()
         var strDict: [String: Int] = [:]
         for (t, n) in troops { strDict[t.rawValue] = n }
         state.marches.append(MarchRec(id: UUID().uuidString, troops: strDict, tier: tier, nodeId: nodeId,
@@ -530,7 +589,10 @@ final class LocalSim: ObservableObject {
             atk += Double(siege) * Double(config.troopStats(.siege)?.basePower ?? 30) * 0.5
         }
         let r = atk / max(1, atk + def)
-        var rng = SeededRNG(seed: UInt64(bitPattern: Int64(m.id.hashValue)))
+        // Swift's hashValue is randomized per process; a persisted march must
+        // resolve the same way after a relaunch.
+        let seed = m.id.utf8.reduce(UInt64(14695981039346656037)) { ($0 ^ UInt64($1)) &* 1099511628211 }
+        var rng = SeededRNG(seed: seed)
         let jitter = 0.9 + rng.nextDouble() * 0.2
         let atkLossPct = min(0.95, (0.05 + 0.65 * (1 - r)) * jitter)
         let defLossPct = min(1.0, (0.05 + 0.65 * r) * jitter)
@@ -564,7 +626,7 @@ final class LocalSim: ObservableObject {
             offerReliefIfNeeded(level: node.level)
         }
         let report = BattleReport(
-            id: UUID().uuidString, createdAt: Date(),
+            id: UUID().uuidString, createdAt: clock(),
             outcome: victory ? "victory" : "defeat",
             title: "\(node.name) — Level \(node.level)",
             summary: victory ? theme.enemy.victoryLine : theme.enemy.defeatLine,
@@ -577,7 +639,7 @@ final class LocalSim: ObservableObject {
         if let i = state.marches.firstIndex(where: { $0.id == m.id }) {
             state.marches[i].returning = true
             let back = m.arrivesAt.timeIntervalSince(m.departsAt)
-            state.marches[i].returnsAt = Date().addingTimeInterval(min(back, 300))
+            state.marches[i].returnsAt = m.arrivesAt.addingTimeInterval(min(back, 300))
         }
         save(); objectWillChange.send()
     }
@@ -603,7 +665,7 @@ final class LocalSim: ObservableObject {
     }
 
     func grant(_ amounts: [String: Int]) {
-        let now = Date()
+        let now = clock()
         for (k, v) in amounts {
             if var r = state.resources[k] { r.amount = min(r.cap, r.amount + Double(v)); r.updatedAt = now; state.resources[k] = r }
         }
@@ -614,7 +676,8 @@ final class LocalSim: ObservableObject {
     func summon(count: Int) -> [Commander] {
         let theme = ThemePack.active
         var out: [Commander] = []
-        var rng = SeededRNG(seed: UInt64(Date().timeIntervalSince1970) ^ 0x9E3779B9)
+        guard (1...10).contains(count) else { return [] }
+        var rng = SeededRNG(seed: UInt64(max(0, clock().timeIntervalSince1970)) ^ 0x9E3779B9)
         for _ in 0..<count {
             state.pity -= 1
             let roll = rng.nextDouble()
@@ -697,6 +760,7 @@ final class LocalSim: ObservableObject {
               !state.quests[i].claimed, state.quests[i].progress >= questTarget(id) else { return false }
         state.quests[i].claimed = true
         grant(["gold": 150, "wood": 100])
+        state.inventory["speedup_15m", default: 0] += 1
         save(); objectWillChange.send()
         return true
     }
@@ -704,7 +768,7 @@ final class LocalSim: ObservableObject {
     /// Generous welcome track: day N is claimable once day N-1 is claimed and
     /// at least N-1 days passed since start. Missed days never expire.
     func welcomeDays() -> [WelcomeDay] {
-        let days = Int(Date().timeIntervalSince(state.welcomeStart) / 86400) + 1
+        let days = Int(clock().timeIntervalSince(state.welcomeStart) / 86400) + 1
         return (1...7).map { d in
             let reward: [String: Int]
             switch d {
@@ -738,7 +802,6 @@ final class LocalSim: ObservableObject {
     // MARK: - Snapshot for UI
 
     func snapshot() -> CitySnapshot {
-        tick()
         var res: [ResourceKind: ResourceView] = [:]
         for kind in ResourceKind.allCases {
             if let r = state.resources[kind.rawValue] {
@@ -817,7 +880,7 @@ final class LocalSim: ObservableObject {
     }
 
     func resetAll() {
-        state = Self.freshState()
+        state = Self.freshState(now: clock())
         save(); objectWillChange.send()
     }
 }

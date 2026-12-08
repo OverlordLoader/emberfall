@@ -1,3 +1,9 @@
-# GAME-PLAYTEST-20260930
+# EMBERFALL-COMPLETION-20261207
 
-Henry authorized testing the six existing games. IN_SCOPE: existing review branch, unsigned native compile and simulator startup, bounded compile fixes, shared Xcode scheme, MacBook handoff. Sole writer: launch Codex thread. No release/default merge, Apple upload, paid runner, purchase or visibility change. Preserve unrelated .ai files and approved art. Serial builds; two meaningful approaches per failure. Startup evidence is not gameplay or device acceptance.
+Active intent: `.ai/contracts/emberfall-completion-20261207-intent.md`.
+Codex's dedicated Emberfall chat owns the client review branch; Muse reviews
+independently. Henry explicitly requested this collaboration and completion.
+The earlier six-game compile-only task is superseded for Emberfall. Source,
+behavioral tests and native verification are in scope; unrelated games, paid
+work, main merges and store submissions are not. Preserve approved art and
+client/server contracts. Record unverified gates rather than claiming completion.
