@@ -8,19 +8,27 @@ final class CityScene: SKScene {
 
     private var tileNodes: [SKShapeNode] = []
     private var buildingNodes: [String: SKNode] = [:]
+    private var buildings: [BuildingView] = []
     private var theme: ThemePack = .active
     private let gridN = 8
 
     override func didMove(to view: SKView) {
         backgroundColor = UIColor(theme.background)
         buildGrid()
+        renderBuildings()
     }
 
     func refresh(buildings: [BuildingView], theme: ThemePack) {
         self.theme = theme
+        self.buildings = buildings
         backgroundColor = UIColor(theme.background)
+        renderBuildings()
+    }
+
+    private func renderBuildings() {
         for node in buildingNodes.values { node.removeFromParent() }
         buildingNodes.removeAll()
+        guard tileNodes.count == gridN * gridN else { return }
         for b in buildings {
             guard b.slot >= 0, b.slot < 64 else { continue }
             let tile = tileNodes[b.slot]
@@ -29,6 +37,25 @@ final class CityScene: SKScene {
             addChild(node)
             buildingNodes[b.id] = node
         }
+        #if DEBUG
+        // Exercise actual SpriteKit geometry in the native UI journey. The
+        // flag adds assertions only; it does not seed or alter game state.
+        if ProcessInfo.processInfo.arguments.contains("--verify-city-layout") {
+            for b in buildings where b.slot >= 0 && b.slot < gridN * gridN {
+                let tileFrame = tileNodes[b.slot].calculateAccumulatedFrame()
+                let center = CGPoint(x: tileFrame.midX, y: tileFrame.midY)
+                guard let node = buildingNodes[b.id] else {
+                    assertionFailure("City building missing after layout")
+                    continue
+                }
+                assert(node.parent === self, "City building detached after resize")
+                assert(abs(node.position.x - center.x) < 0.1 &&
+                       abs(node.position.y - center.y) < 0.1,
+                       "City building must occupy its tile center")
+                assert(frame.contains(center), "City building must remain inside the scene")
+            }
+        }
+        #endif
     }
 
     // MARK: - Grid
@@ -36,17 +63,20 @@ final class CityScene: SKScene {
     private func buildGrid() {
         removeAllChildren()
         tileNodes = []
+        buildingNodes.removeAll()
         let s = min(size.width, size.height)
         let tile = s / CGFloat(gridN)
+        guard tile > 4 else { return }
         let originX = (size.width - s) / 2
         let originY = (size.height - s) / 2
         for row in 0..<gridN {
             for col in 0..<gridN {
                 let cx = originX + tile * (CGFloat(col) + 0.5)
                 let cy = originY + tile * (CGFloat(gridN - 1 - row) + 0.5)
-                let rect = CGRect(x: cx - tile / 2 + 2, y: cy - tile / 2 + 2,
+                let rect = CGRect(x: -tile / 2 + 2, y: -tile / 2 + 2,
                                   width: tile - 4, height: tile - 4)
                 let shape = SKShapeNode(rect: rect, cornerRadius: tile * 0.12)
+                shape.position = CGPoint(x: cx, y: cy)
                 shape.fillColor = UIColor(theme.surface)
                 // Terrain texture: alternate the two city earth variants for
                 // subtle variety. Missing texture -> flat fill (never blank).
@@ -176,6 +206,7 @@ final class CityScene: SKScene {
 
     override func didChangeSize(_ oldSize: CGSize) {
         buildGrid()
+        renderBuildings()
     }
 }
 

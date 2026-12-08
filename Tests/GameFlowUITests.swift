@@ -6,6 +6,7 @@ final class EmberfallUITests: XCTestCase {
     func testOfflinePlayerJourney() {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "app.emberfall.game")
+        app.launchArguments = ["--verify-city-layout"]
         app.launch()
         // The startup smoke and this launch share the disposable simulator.
         // Real away gains can legitimately present before onboarding resumes.
@@ -21,8 +22,8 @@ final class EmberfallUITests: XCTestCase {
         app.buttons["Train"].tap()
         let infantry = app.steppers["train-infantry"]
         XCTAssertTrue(infantry.waitForExistence(timeout: 5))
-        infantry.buttons["Increment"].tap()
-        infantry.buttons["Increment"].tap()
+        infantry.buttons["train-infantry-Increment"].tap()
+        infantry.buttons["train-infantry-Increment"].tap()
         app.buttons["Train (10 troops)"].tap()
         let speedup = app.buttons["Speed up"].firstMatch
         if !speedup.isHittable { app.swipeUp() }

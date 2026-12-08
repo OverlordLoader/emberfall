@@ -35,6 +35,9 @@ def prepare_project():
             value["path"] = str(ROOT / "Emberfall")
             value["sourceTree"] = "<absolute>"
         settings = value.get("buildSettings", {})
+        if value.get("isa") == "XCBuildConfiguration" and value.get("name") == "Debug":
+            settings["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "$(inherited) DEBUG"
+            settings["SWIFT_OPTIMIZATION_LEVEL"] = "-Onone"
         if "CODE_SIGN_ENTITLEMENTS" in settings:
             settings["CODE_SIGN_ENTITLEMENTS"] = str(ROOT / "Emberfall/Emberfall.entitlements")
         if "INFOPLIST_FILE" in settings:
