@@ -65,12 +65,18 @@ struct CityView: View {
         VStack(spacing: 8) {
             if let snap = game.snapshot {
                 ForEach(snap.buildQueues + snap.trainQueues) { q in
-                    QueueRow(queue: q, onSpeedup: {
+                    QueueRow(queue: q, onSpeedup: game.mode == .offline || q.kind == "build" ? {
                         // Speedups are earned free from quests and the welcome track.
                         Task { await game.speedup(queueId: q.id) }
-                    }, onCancel: q.kind == "build" ? {
+                    } : nil, onCancel: q.kind == "build" ? {
                         Task { await game.cancelBuild(queueId: q.id) }
                     } : nil)
+                }
+                if game.mode == .offline, let q = game.local.state.researchQueue {
+                    QueueRow(queue: QueueView(id: q.id, kind: "research", label: q.label,
+                                              endsAt: q.endsAt, startsAt: q.startsAt),
+                             onSpeedup: { Task { await game.speedup(queueId: q.id) } },
+                             onCancel: nil)
                 }
             }
         }
@@ -107,8 +113,8 @@ struct BuildSheet: View {
                 ForEach(BuildingKey.allCases, id: \.self) { key in
                     let def = theme.building(key)
                     let existing = game.snapshot?.buildings.first { $0.type == key }
-                    let nextLevel = (existing?.level ?? 0) + 1
-                    if nextLevel <= 5, let cost = game.local.buildCost(type: key, level: nextLevel) {
+                    let nextLevel = 1
+                    if existing == nil, let cost = game.buildCost(type: key, level: nextLevel) {
                         Button(action: {
                             Haptics.tap()
                             Task {
@@ -166,8 +172,11 @@ struct BuildingSheet: View {
             Text("Level \(building.level)").foregroundColor(theme.gold)
             Text(def.flavor).italic().foregroundColor(theme.textDim)
             Text(def.description).foregroundColor(theme.textDim).multilineTextAlignment(.center)
-            if building.level < 5,
-               let cost = game.local.buildCost(type: building.type, level: building.level + 1) {
+            if building.state == "building" {
+                Text("Construction is in progress. Use the queue to speed it up or cancel.")
+                    .foregroundColor(theme.textDim)
+            } else if building.level < game.maximumBuildingLevel(building.type),
+               let cost = game.buildCost(type: building.type, level: building.level + 1) {
                 CostLine(cost: cost)
                 ThemedButton(title: "Upgrade to Lv \(building.level + 1)") {
                     Task {
@@ -196,7 +205,7 @@ struct TrainSheet: View {
 
     var body: some View {
         let theme = ThemePack.active
-        let maxTier = game.local.maxTier()
+        let maxTier = game.maximumTroopTier
         NavigationStack {
             VStack(spacing: 12) {
                 // Tier picker (T2/T3 gated by Academy research)
@@ -216,7 +225,7 @@ struct TrainSheet: View {
                     if game.mode == .online { ServerBadge() }
                 }
                 if maxTier < 3 {
-                    Text("Higher tiers unlock via Academy research.")
+                    Text(game.mode == .offline ? "Higher tiers unlock via Academy research." : "This server currently reports troops without separate tiers. Only Tier 1 is available here.")
                         .font(.caption).foregroundColor(theme.textDim)
                 }
                 ForEach(TroopType.allCases, id: \.self) { type in
@@ -234,6 +243,8 @@ struct TrainSheet: View {
                             set: { counts[type] = max(0, min(500, $0)) }
                         ), in: 0...500, step: 5)
                         .labelsHidden()
+                        .accessibilityLabel("Train \(type.rawValue)")
+                        .accessibilityIdentifier("train-\(type.rawValue)")
                         Text("\(counts[type] ?? 0)").font(.headline)
                             .foregroundColor(theme.text).frame(width: 44)
                     }
@@ -270,7 +281,10 @@ struct ResearchSheet: View {
         let theme = ThemePack.active
         NavigationStack {
             List {
-                ForEach(theme.research, id: \.key) { def in
+                if game.mode == .online {
+                    Text("Academy research is available in your offline realm. This server does not yet provide online research.")
+                }
+                ForEach(game.mode == .offline ? theme.research : [], id: \.key) { def in
                     let done = game.snapshot?.research.contains(def.key) ?? false
                     let active = game.local.state.researchQueue?.refId == def.key
                     HStack {

@@ -7,6 +7,9 @@ on:
       - "**/*.plist"
       - "**/*.xcassets/**"
       - "scripts/simulator-smoke.py"
+      - "scripts/test-offline.sh"
+      - "scripts/test-game-ui.py"
+      - "Tests/**"
       - ".github/workflows/ios-simulator.yml"
 permissions:
   contents: read
@@ -17,11 +20,13 @@ jobs:
   simulator:
     if: github.event.repository.private == false
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Exercise the real offline simulation
+        run: bash scripts/test-offline.sh
       - name: Compile and launch the actual game without signing
         run: python3 scripts/simulator-smoke.py
       - name: Preserve simulator app, startup screenshot and build log
@@ -32,3 +37,11 @@ jobs:
           path: simulator-output/
           retention-days: 7
           if-no-files-found: error
+      - name: Preserve behavioral regression results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: emberfall-regression-${{ github.event.pull_request.head.sha }}
+          path: .ai/tmp/offline-tests/results.txt
+          retention-days: 14
+          if-no-files-found: warn

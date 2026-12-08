@@ -5,10 +5,10 @@ artifact runs on a compatible Mac simulator, not on an iPhone or Windows.
 """
 import json
 import os
-from pathlib import Path
 import plistlib
 import subprocess
 import time
+from pathlib import Path
 
 OUTPUT = Path("simulator-output")
 
@@ -53,6 +53,11 @@ def main():
         time.sleep(8)
         run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / "startup.png"))
         proof.update(status="startup_captured", bundle_id=bundle, simulator=device["name"])
+        subprocess.run(["python3", "scripts/test-game-ui.py", "--device", device_id],
+                       check=True, timeout=750)
+        proof.update(status="player_journey_passed",
+                     scope="native compile, startup and XCTest offline player journey",
+                     ui_journey_tested=True)
         (OUTPUT / "INSTALL.txt").write_text(
             "Requires a Mac with Xcode and a compatible iOS Simulator. Unzip Emberfall-Simulator.zip.\n"
             "Boot an iPhone simulator, then run: xcrun simctl install booted /absolute/path/Emberfall.app\n"

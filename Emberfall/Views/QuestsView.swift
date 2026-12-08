@@ -50,6 +50,7 @@ struct QuestsView: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(theme.gold).foregroundColor(.black)
                 .cornerRadius(8)
+                .accessibilityIdentifier("claim-quest-\(q.id)")
             } else {
                 Text("\(q.progress)/\(q.target)").font(.caption).foregroundColor(theme.textDim)
             }
@@ -78,6 +79,7 @@ struct QuestsView: View {
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(theme.primary).foregroundColor(.white)
                         .cornerRadius(8)
+                        .accessibilityIdentifier("claim-welcome-\(day.id)")
                     } else {
                         Image(systemName: "lock.fill").foregroundColor(theme.textDim)
                     }

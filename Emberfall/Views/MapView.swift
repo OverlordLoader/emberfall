@@ -45,7 +45,8 @@ struct MapView: View {
         return ScrollView([.horizontal, .vertical]) {
             LazyVGrid(columns: cols, spacing: 1) {
                 ForEach(0..<(extent * extent), id: \.self) { i in
-                    let x = i % extent, y = i / extent
+                    let x = i % extent + (game.mode == .online ? game.mapOriginX : 0)
+                    let y = i / extent + (game.mode == .online ? game.mapOriginY : 0)
                     tile(x: x, y: y, theme: theme, cell: cell)
                 }
             }
@@ -58,7 +59,8 @@ struct MapView: View {
     @ViewBuilder
     private func tile(x: Int, y: Int, theme: ThemePack, cell: CGFloat) -> some View {
         let node = game.nodes.first { $0.x == x && $0.y == y && !$0.defeated }
-        let isCity = game.mode == .offline && x == LocalSim.cityTile.x && y == LocalSim.cityTile.y
+        let isCity = game.mode == .offline ? x == LocalSim.cityTile.x && y == LocalSim.cityTile.y
+            : x == game.onlineCityX && y == game.onlineCityY
         Button(action: {
             if let node { Haptics.tap(); selectedNode = node }
         }) {
@@ -149,7 +151,7 @@ struct MarchSheet: View {
                         .multilineTextAlignment(.center)
                 }
                 HStack {
-                    ForEach(1...game.local.maxTier(), id: \.self) { t in
+                    ForEach(1...game.maximumTroopTier, id: \.self) { t in
                         Button(action: { tier = t }) {
                             Text(theme.tierName(t)).font(.caption).bold()
                                 .padding(.horizontal, 12).padding(.vertical, 8)

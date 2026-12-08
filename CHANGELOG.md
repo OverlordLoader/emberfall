@@ -20,6 +20,42 @@ Added a free public macOS compile/startup workflow, evidence capture, and a shar
 
 # Changelog
 
+## December 8, 2026 — progression, server adapters and native rendering
+
+- Replay production-changing completions chronologically; migrate saved research
+  rates without reducing existing balances/caps; credit march survivors only on
+  return; publish real background/resume gains.
+- Match the actual Go server's city, list, reward, report and summon payloads.
+  Coalesce token refresh and use one reconnect/heartbeat loop. Preserve explicit
+  limitations for online research, troop tiers, pity and disabled checkout.
+- Center city tiles and buildings correctly, redraw cached buildings after scene
+  resize, and preserve terrain image colors. Existing artwork bytes are unchanged.
+- Add 141 production Swift assertions and an actual XCTest player journey with
+  screenshots. Instrumented geometry checks use a dedicated compilation condition
+  so ordinary customer controls remain under test. Native and live-provider
+  acceptance are reported separately in `.ai/DISCOVERED_ISSUES.md`.
+- Final run `48050910432` passed the 141 assertions and original journey stages,
+  but the appended Citadel tap remains blocked by XCTest hittability. Overall UI
+  test failed; Muse independently confirmed the final artifact. No third selector
+  retry, full-completion claim, merge or deployment.
+
+## December 7, 2026 — offline gameplay corrections (review)
+
+- Correct 15-minute speedups; support research queues and preserve items on
+  invalid/completed queues. Show research in the city queue list.
+- Count trained units for quests; award the promised daily speedup once.
+- Apply research production immediately and remove duplicate gold multiplier.
+- Raise producer storage growth to make all shipped building levels reachable.
+- Block duplicate buildings/upgrades, invalid slots, invalid training and empty
+  or duplicate-node marches. Refund the actual recorded discounted build cost.
+- Capture startup gains before catch-up, publish timer updates to GameState,
+  preserve corrupt saves, and write valid saves atomically.
+- Use a stable battle seed and clear returns already elapsed while away.
+- Reject stale online refresh/events after switching offline and clear saved
+  city/world selection on sign-out.
+- Add behavioral checks of actual Swift sources to unsigned simulator CI.
+  No paid-fulfillment enablement, server edits, art redesign or store submission.
+
 ## 1.0.1 — 2026-09-30 (unreleased)
 - **Approved art wired in (buildings/terrain/UI/icons/app icon).** 48 imagesets under `Emberfall/Assets.xcassets/Emberfall/` (24 building sprites across 3 visual stages, 5 resource icons, 4 terrain textures, 11 UI pieces, 4 onboarding illustrations) + new 9-file app icon set. CityScene now renders real building sprites with the 3-stage progression hook (levels 1–2 → stage 1, 3–4 → stage 2, 5 → stage 3; under-construction shows a dimmed sprite + pulsing ember ring); city tiles use alternating earth terrain textures; ResourceBar/CostLine use the new resource icons; onboarding shows per-step illustrations. All lookups go through the new `ThemePack.art` section in `emberfall.json` (brief §8) — missing art falls back to the flat style, never blank. Character art (portraits/troops/enemies) routes through the same `art` hooks with empty slots, so the v2 character batch drops in with zero code changes.
 - Release check gained an art-integrity gate: every asset named in the theme's `art` section must exist as an imageset (48 named, 0 missing).
@@ -45,3 +81,13 @@ Corrected the false zero-collection assertion: the supplied server stores Apple 
 Versioned the previously missing release workflow with pinned actions, app-specific identity/environment, manual main-branch signing and upload disabled by default. Removed the incorrect requirement that workflows must stay outside GitHub. Signing environments/secrets, account budget and actual Mac builds remain unverified; nothing dispatched.
 
 Further purchase review found a launch-blocking gap: the client finished consumable transactions and marked them granted while online fulfillment was absent. APIClient never sends lastTransactionId; the server labels receipt verification a future phase. Disabled checkout/product loading and guarded incoming transaction handling before grant/finish. The shop now says purchases are unavailable while free play remains usable. Pending transactions are left unfinished. Durable account-bound fulfillment and sandbox acceptance remain required before enabling purchases; this is containment, not completed billing.
+
+## 2026-12-07 — Follow-up completion review
+- Replayed away build/research completions chronologically, withheld battle survivors until their scheduled return, and retained compatibility with already-credited legacy marches.
+- Added background/resume gains and stale-research-rate migration; reject legacy negative training entries. Error-banner dismissal now cancels when the displayed error changes.
+- Added explicit adapters for the actual Go server's envelopes, CityFull state, queues, map, reports, rewards and summons; preserved server building keys and costs. Offline pity/progress no longer claims to carry online.
+- Coalesced rotating-token refresh and replaced competing reconnect callbacks with one cancellable WebSocket loop. Endpoint validation retains HTTPS/WSS ports/base paths and rejects credentials in URLs.
+- Added real XCTest player-journey taps and screenshots plus wire-format/return-timing regression cases. First patch native run passed; final-source validation remains required.
+- Purchases and unsupported online research remain unavailable. Approved art is unchanged. Server authorization, live acceptance and device/store gates are tracked separately.
+- December 8 follow-up: preserve the actual server catalog's explicit `speedup_15m` item in addition to 5-minute/hour items, consume the smallest available duration first, and refresh online state on foreground return. No server duration is inferred from offline keys.
+- December 8 native evidence: ecdbdfc compiled/launched and passed 141 Swift assertions. XCTest exposed an unhandled real away-gains modal before onboarding; the test now dismisses that sheet normally before Next. The app's rewards are preserved. Export test screenshots on both passing/failing test runs. Full tap journey requires the corrected run.

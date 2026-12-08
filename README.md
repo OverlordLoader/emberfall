@@ -93,7 +93,7 @@ Endpoints implemented: `auth/apple`, `auth/dev` (**`#if DEBUG` only — never co
 
 ## Building
 
-No Swift toolchain on this Linux VM — the first real compile happens on GitHub's macOS runners via `apple-release.yml` (or any Xcode 16+ checkout).
+Native verification runs on GitHub's macOS runners using `ios-simulator.yml`, or locally with Xcode 16+. The development Windows checkout does not supply a Swift/iOS toolchain. The separate `apple-release.yml` workflow retains manual signing and upload controls.
 
 ```bash
 python3 tools/gen_pbxproj.py        # regenerate Emberfall.xcodeproj + shared scheme
@@ -122,3 +122,60 @@ Emberfall is ad-free but its online server retains account/device identifiers, g
 The approved artwork is stored in artwork/app-icon.png (1024 x 1024, opaque RGB PNG). The AppIcon catalog includes all eight iPhone size/scale entries and the App Store marketing icon. iOS applies the rounded corners.
 
 Install Pillow and run python scripts/generate_icons.py to regenerate the icon sizes from the approved master. The generator preserves the artwork. A new app build is needed for the change to appear on devices or the App Store.
+
+## December 7, 2026 — completion review
+
+Current implementation and verification work lives on the dedicated Emberfall
+review branch. `bash scripts/test-offline.sh` on a Mac executes the actual
+LocalSim, Models and ThemePack against a controlled clock and isolated saves.
+It checks queue duration, research production, inventory rejection, refunds,
+training quest counts, rewards, relaunch, away gains, marches, welcome rewards,
+pity, corrupt-save preservation and full building/troop-tier reachability.
+The simulator PR workflow runs this harness before compiling and launching iOS.
+
+Storage now increases by 1,600 per producer level: maximum storage is 9,000,
+enough for the shipped Academy level-5 gold cost. The former 5,000 maximum
+made that upgrade and tier-3 research unreachable. Each completed daily quest
+also awards one 15-minute speedup, as promised by the free-play economy.
+
+Paid checkout remains disabled. This work does not certify the online server,
+physical devices, sandbox fulfillment, App Store privacy/legal answers, or store
+submission. Muse is independently reviewing the client/server contract.
+
+## December 7 completion follow-up
+
+The first native run (`47979024999`, client `035e940`) passed real Swift simulation
+regressions and iOS simulator build/startup. Muse independently reviewed that exact
+diff. Follow-up work replays production-changing queues chronologically, delays
+survivors until return, migrates stale research rates, and reports background gains.
+
+Online adapters now explicitly match emberfall-server `9489125`: list envelopes,
+CityFull resources/queues, building aliases and growth curves, map coordinates,
+quest/welcome/inventory/report/summon shapes and inline WebSocket payloads.
+Offline realm progress does not migrate online. Server research is unavailable;
+server troop tiers and pity are not inferred from offline state. Purchases stay off.
+Session refresh is coalesced, endpoint changes sign out, and one cancellable socket
+loop owns reconnect and heartbeat. Live transport acceptance is still outstanding.
+
+A temporary XCTest target runs actual onboarding, training, earned speedup,
+quest claim, summon and relaunch taps in CI and retains screenshots in xcresult.
+Run `python3 scripts/test-game-ui.py --device <simulator-udid>` on a disposable
+simulator only. It does not reset a user's game or simulate a purchase.
+See `.ai/DISCOVERED_ISSUES.md` for server/release gates and exact evidence limits.
+
+## December 8, 2026 — latest verified result and blocker
+
+Client draft PR #3 contains the progression, persistence, server-adapter and city
+rendering repairs. Muse reviewed the exact diffs. Run `48050910432` at `e8651d3`
+passed all 141 production Swift assertions, native build/startup and the original
+offline journey: onboarding, Train 10, speedup, quest reward, summon, relaunch
+persistence and disabled checkout. Actual images confirm centered buildings and
+restored terrain colors. Assets remain unchanged.
+
+The overall UI test still **FAILED** on the appended Citadel interaction: neither
+matching SpriteKit node was hittable. Its detail sheet and manual touch behavior
+remain unverified. Two approaches were attempted; the exact log/recording were
+escalated to Muse instead of a third speculative workaround. This is not complete
+game or release acceptance. Live-server, physical-device, accessibility, receipt
+fulfillment, new-art integration and store gates remain open. Neither client PR #3
+nor server ownership-fix PR #1 has been merged or deployed.

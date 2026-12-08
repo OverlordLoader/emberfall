@@ -21,7 +21,7 @@ struct SummonView: View {
                         .multilineTextAlignment(.center)
                     pityCard(theme)
                     if game.mode == .offline {
-                        Text("Offline recruiting — your pity carries over when you connect.")
+                        Text("Offline recruiting — progress is saved in your own offline realm.")
                             .font(.caption).foregroundColor(theme.textDim)
                     } else {
                         HStack { ServerBadge(); Spacer() }
@@ -51,7 +51,7 @@ struct SummonView: View {
     private func pityCard(_ theme: ThemePack) -> some View {
         HStack {
             Image(systemName: "sparkles").foregroundColor(theme.gold)
-            Text("Epic guaranteed within \(game.pity) summons")
+            Text(game.mode == .offline ? "Epic guaranteed within \(game.pity) summons" : "Online recruiting uses server tickets. Your server manages epic guarantees.")
                 .font(.subheadline).foregroundColor(theme.text)
             Spacer()
         }

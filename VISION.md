@@ -1,5 +1,14 @@
 # VISION.md — Emberfall Kingdom (client)
 
+## December 7, 2026 — completion review in progress
+
+Henry requested detailed Codex/Muse collaboration to finish Emberfall. Codex
+owns client changes; Muse reviews independently. Repair offline timing,
+inventory conservation, progression reachability, persistence and snapshot
+publication while preserving approved artwork and the server contract.
+Add executable Swift behavioral verification; native gameplay, device, online
+and purchase acceptance remain separate gates. No release claim or main merge.
+
 ## Vision
 A kingdom-war strategy game Henry himself would happily spend on: deep like Whiteout Survival / Rise of Kingdoms, but **generous by design**. Free tier is a complete game. No dark patterns, no punishment for missed days, no pay-to-win. "Help people first, then convert."
 
@@ -23,10 +32,11 @@ Phase 1: PvE-first iOS client (this repo) + Go kingdom server (sibling repo `emb
 - `auth/dev` exists only under `#if DEBUG`. Debug-only UI never ships to review builds.
 - Monetization: zero ads anywhere (no ad SDK). Shop = 3 consumable IAP bundles (speedups, summons, Warden's Cache); free players earn speedups from daily quests and the welcome track.
 
-## Current state
-- 1.0.0 initial client built 2026-09-30, not yet compiled (no Swift toolchain on the Linux build VM — first compile via GitHub macOS runners / Xcode 16+).
-- Awaiting Henry: App Store Connect app + 3 IAPs (speedup bundle, summon epic10, Warden's Cache), provisioning profile (Sign in with Apple), `app-store-release-emberfall` secrets, production server URL, workflow upload via web UI. No AdMob work needed — the game is ad-free.
-- Awaiting server builder: research endpoint for phase-1 online play (client shows an honest notice until then); optional server-side receipt verification.
+## Current state (December 8, 2026)
+- The actual iOS app compiles and runs in GitHub's Mac simulator. Latest run `48050910432` passed 141 production Swift assertions and all original offline journey stages. The additional Citadel interaction remains blocked: the reviewed `cc317be` test found no hittable matching node. The overall UI test failed; exact evidence was escalated to Muse after two approaches. Full completion is not claimed.
+- City centering and terrain colors are confirmed in the actual simulator screenshot. Approved asset bytes are unchanged. The separate new-art batch and broader animated-game vision are not integrated or accepted by this repair branch.
+- The manual release workflow is already versioned. No workflow upload is needed. GitHub release environments checked December 8 returned none; App Store Connect app/products, signing, physical-device acceptance and the production server address remain unverified. No signing, upload or submission occurred.
+- Server research, tier-separated troop balances and receipt fulfillment remain incomplete. Durable server-side receipt verification and sandbox acceptance are required before enabling purchases. The game remains ad-free and checkout stays disabled.
 
 ## Changelog
 - 2026-09-30: Ad-free surgery — removed all ads (AdsManager, GMA SPM dep, AdMob placements/IDs, advertising privacy declaration); replaced removeads IAP with Warden's Cache bundle; final 3 consumable IAPs. See CHANGELOG.md.
@@ -45,3 +55,14 @@ Further purchase review found a launch-blocking gap: the client finished consuma
 ## October 2, 2026 - Review PR #1 merged
 
 - 2026-10-02: PR #1 "fix: prepare native sources and privacy for launch review" merged to main - Launch review prep: native sources, privacy declarations, and official approved icons. Merge commit a6e8bbd58385ab6f44bb0abfa6cf2a4072c810b8.
+
+## December 7, 2026 — Current verification and remaining scope
+The earlier September statements about missing native compilation are historical.
+Client `035e940` now passed the real Swift regression harness and actual iOS
+simulator build/startup in run `47979024999`; Muse independently reviewed its diff.
+Follow-up production/return/resume fixes and actual-server wire adapters require
+final-source native verification, including the new XCTest offline player journey.
+Online research, tier-separated server troops, receipt fulfillment and live session
+acceptance remain incomplete. Purchases stay disabled. See `.ai/DISCOVERED_ISSUES.md`.
+December 8: final verification also includes foreground online refresh and the server catalog's separately defined 15-minute item. No live-provider success is implied.
+December 8 native check: ecdbdfc compiled/launched and all 141 production Swift assertions passed. XCTest stopped at onboarding behind a legitimate away-reward sheet. The test now dismisses that sheet through the normal button; no gameplay workaround or save reset was introduced. A corrected native journey run remains required.

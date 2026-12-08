@@ -54,6 +54,7 @@ struct SettingsView: View {
                     .autocapitalization(.none)
                     .disableAutocorrection(true)
                     .onChange(of: serverURL) { _, v in
+                        game.goOffline()
                         UserDefaults.standard.set(v, forKey: "emberfall.serverURL")
                     }
                 Button(action: connectWithApple) {
@@ -66,7 +67,7 @@ struct SettingsView: View {
                     .background(Color.white).foregroundColor(.black)
                     .cornerRadius(10)
                 }
-                .disabled(serverURL.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(KingdomServerURL.base(serverURL) == nil)
                 Text("Enter Henry's server address first, then connect. Offline play needs nothing.")
                     .font(.caption).foregroundColor(theme.textDim)
             }
@@ -200,7 +201,7 @@ struct SettingsView: View {
                     }
                 }
             }
-            .disabled(serverURL.trimmingCharacters(in: .whitespaces).isEmpty)
+            .disabled(KingdomServerURL.base(serverURL) == nil)
             Button("Reset local save", role: .destructive) {
                 game.local.resetAll()
                 game.refreshLocal()

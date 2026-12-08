@@ -216,6 +216,10 @@ struct CityDetail: Codable {
     var buildings: [BuildingState]
     var troops: TroopCounts
     var power: Int
+    var buildQueue: [OnlineBuildQueue] = []
+    var trainQueue: [OnlineTrainQueue] = []
+    var x: Int = 0
+    var y: Int = 0
 }
 
 struct QueueResponse: Codable {
@@ -245,6 +249,7 @@ struct March: Codable, Identifiable {
     let arrivesAt: Date
     let returnsAt: Date?
     let troops: TroopCounts?
+    let tier: Int?
 
     /// Display-only interpolation between departure and arrival.
     func progress(now: Date = Date()) -> Double {
@@ -269,6 +274,7 @@ struct MapTile: Codable {
     let ownerCityId: String?
     let nodeAmount: Int?
     let nodeLevel: Int?
+    let nodeKind: String?
 }
 
 struct MapCity: Codable, Identifiable {
@@ -311,7 +317,7 @@ struct Commander: Codable, Identifiable {
 
 struct SummonResult: Codable {
     let commanders: [Commander]
-    let pity: Int              // pulls remaining until guaranteed epic
+    let pity: Int?             // absent when the server does not report it
 }
 
 // MARK: - Quests / welcome / inventory
@@ -422,4 +428,209 @@ extension Array {
 
 extension Encodable {
     func jsonData() -> Data? { try? EmberJSON.encoder.encode(self) }
+}
+
+// MARK: - Existing Go server adapters (emberfall-server 9489125)
+// Keep wire models separate from local save models. These translate fields;
+// they never invent balances, battle outcomes, research or receipt fulfillment.
+
+struct ServerList<Element: Decodable>: Decodable {
+    let values: [Element]
+    private enum Keys: String, CodingKey, CaseIterable {
+        case worlds, marches, reports, commanders, quests, track, items
+    }
+    init(from decoder: Decoder) throws {
+        if let array = try? decoder.singleValueContainer().decode([Element].self) {
+            values = array; return
+        }
+        let c = try decoder.container(keyedBy: Keys.self)
+        for key in Keys.allCases where c.contains(key) {
+            values = try c.decodeIfPresent([Element].self, forKey: key) ?? []
+            return
+        }
+        throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                debugDescription: "Missing server list envelope"))
+    }
+}
+
+struct OnlineBuildQueue: Codable {
+    let id: String
+    let buildingId: String?
+    let buildingType: String
+    let targetLevel: Int
+    let startsAt: Date
+    let endsAt: Date
+}
+
+struct OnlineTrainQueue: Codable {
+    let id: String
+    let tier: Int
+    let troops: [String: Int]
+    let startsAt: Date
+    let endsAt: Date
+}
+
+struct ServerCity: Decodable {
+    struct Identity: Decodable {
+        let id, name: String
+        let power, x, y: Int
+    }
+    struct Resources: Decodable {
+        let amounts, rates, caps: [String: Double]
+    }
+    let city: Identity
+    let resources: Resources
+    let buildings: [BuildingState]?
+    let troops: TroopCounts
+    let buildQueue: [OnlineBuildQueue]?
+    let trainQueue: [OnlineTrainQueue]?
+
+    func detail(receivedAt: Date = Date()) -> CityDetail {
+        let values = resources.amounts.mapValues { $0 }
+        var mapped: [String: CityResource] = [:]
+        for (key, amount) in values {
+            mapped[key] = CityResource(amount: amount, ratePerSec: resources.rates[key] ?? 0,
+                                      cap: resources.caps[key] ?? amount, updatedAt: receivedAt)
+        }
+        return CityDetail(id: city.id, name: city.name, resources: mapped,
+                          buildings: buildings ?? [], troops: troops, power: city.power,
+                          buildQueue: buildQueue ?? [], trainQueue: trainQueue ?? [], x: city.x, y: city.y)
+    }
+}
+
+struct ServerQuest: Decodable {
+    let key, description: String
+    let progress, target: Int
+    let reward: [String: Int]
+    let rewardItems: [String: Int]?
+    let claimed: Bool
+    var view: Quest {
+        Quest(id: key, title: description, description: description, progress: progress,
+              target: target, reward: reward.merging(rewardItems ?? [:], uniquingKeysWith: +), claimed: claimed)
+    }
+}
+
+struct ServerWelcomeDay: Decodable {
+    let day: Int
+    let reward: [String: Int]
+    let rewardItems: [String: Int]?
+    let claimed: Bool
+    func view(nextDay: Int?) -> WelcomeDay {
+        WelcomeDay(id: day, reward: reward.merging(rewardItems ?? [:], uniquingKeysWith: +),
+                   claimed: claimed, available: !claimed && day == nextDay)
+    }
+}
+
+struct ServerInventoryItem: Decodable {
+    let key: String
+    let qty: Int
+    var view: InventoryItem {
+        let name: String
+        switch key {
+        case "speedup_small": name = "5-min Speedup"
+        case "speedup_15m": name = "15-min Speedup"
+        case "speedup_large": name = "1-hour Speedup"
+        case "summon_ticket": name = "Summon Ticket"
+        default: name = key.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+        return InventoryItem(id: key, itemKey: key, name: name, description: name, qty: qty)
+    }
+}
+
+struct ServerBattleReport: Decodable {
+    struct Summary: Decodable {
+        struct Node: Decodable { let x, y: Int; let kind: String? }
+        let type: String
+        let won: Bool?
+        let node: Node?
+        let plunder: [String: Int]?
+        let gathered: [String: Int]?
+    }
+    let id: String
+    let createdAt: Date
+    let summary: Summary
+    var view: BattleReport {
+        let outcome = summary.won.map { $0 ? "victory" : "defeat" } ?? summary.type
+        let location = summary.node.map { "(\($0.x), \($0.y))" } ?? ""
+        return BattleReport(id: id, createdAt: createdAt, outcome: outcome,
+                            title: "\(summary.type.replacingOccurrences(of: "_", with: " ").capitalized) \(location)",
+                            summary: outcome.capitalized, attackerLosses: nil, defenderLosses: nil,
+                            loot: summary.gathered ?? summary.plunder)
+    }
+}
+
+struct ServerMap: Decodable {
+    struct City: Decodable { let cityId, name: String; let x, y: Int; let playerName: String? }
+    let tiles: [MapTile]?
+    let cities: [City]?
+    // Map marches are public positions, not the player's full March records.
+    // The player's march records come only from GET /marches.
+    var view: MapResponse {
+        MapResponse(tiles: tiles ?? [], cities: (cities ?? []).map {
+            MapCity(id: $0.cityId, name: $0.name, x: $0.x, y: $0.y, playerName: $0.playerName)
+        }, marches: [])
+    }
+}
+
+struct ServerSummon: Decodable {
+    struct Pull: Decodable { let key, name, rarity: String }
+    let results: [Pull]
+    var view: SummonResult {
+        // Temporary reveal IDs only. The subsequent commanders fetch supplies
+        // persisted server IDs. No local grant or invented online pity counter.
+        SummonResult(commanders: results.enumerated().map { index, pull in
+            Commander(id: "reveal-\(index)", key: pull.name, level: 1, xp: 0,
+                      stars: 0, rarity: pull.rarity)
+        }, pity: nil)
+    }
+}
+
+struct ServerGameConfig: Decodable {
+    struct Building: Decodable {
+        let maxLevel: Int
+        let baseWood, baseStone, baseFood, baseGold, baseSeconds: Double
+        let costGrowth, timeGrowth: Double
+        func displayedCost(level: Int) -> LevelCost? {
+            guard (1...maxLevel).contains(level) else { return nil }
+            let factor = pow(costGrowth, Double(level - 1))
+            return LevelCost(wood: Int((baseWood * factor).rounded()), stone: Int((baseStone * factor).rounded()),
+                             food: Int((baseFood * factor).rounded()), gold: Int((baseGold * factor).rounded()),
+                             seconds: Int((baseSeconds * pow(timeGrowth, Double(level - 1))).rounded()))
+        }
+    }
+    let buildings: [String: Building]
+}
+
+enum KingdomServerURL {
+    static func base(_ input: String) -> URL? {
+        let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return nil }
+        var c = URLComponents(string: raw.contains("://") ? raw : "https://\(raw)")
+        guard c?.scheme?.lowercased() == "https", let host = c?.host, !host.isEmpty,
+              c?.user == nil, c?.password == nil, c?.query == nil, c?.fragment == nil else { return nil }
+        let path = c!.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        c?.path = path.isEmpty ? "/v1" : (path.hasSuffix("/v1") || path == "v1" ? "/\(path)" : "/\(path)/v1")
+        return c?.url
+    }
+    static func websocket(_ input: String, token: String) -> URL? {
+        guard let base = base(input), var c = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return nil }
+        c.scheme = "wss"
+        c.path += "/ws"
+        c.queryItems = [URLQueryItem(name: "token", value: token)]
+        return c.url
+    }
+}
+
+struct ServerEvent {
+    let type: String
+    let payload: Data
+    static func parse(_ data: Data) -> ServerEvent? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let type = object["type"] as? String,
+              let payload = try? JSONSerialization.data(withJSONObject: object["data"] as? [String: Any] ?? object) else { return nil }
+        return ServerEvent(type: type, payload: payload)
+    }
+    func decode<T: Decodable>(_ type: T.Type = T.self) -> T? {
+        try? EmberJSON.decoder.decode(T.self, from: payload)
+    }
 }

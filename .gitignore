@@ -5,6 +5,8 @@ build/
 *.xcodeproj/xcuserdata/
 DerivedData/
 release-output/
+.ai/tmp/
+simulator-output/
 
 # Python
 __pycache__/

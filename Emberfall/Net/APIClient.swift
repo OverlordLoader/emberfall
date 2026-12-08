@@ -38,6 +38,8 @@ final class APIClient: ObservableObject {
 
     private var accessToken: String?
     private let refreshAccount = "emberfall.refresh"
+    private var refreshTask: Task<AuthResponse, Error>?
+    private var sessionGeneration = UUID()
 
     /// The current access token for the WebSocket handshake (same module).
     var wsToken: String? { accessToken }
@@ -45,9 +47,7 @@ final class APIClient: ObservableObject {
     private var baseURL: URL? {
         let raw = UserDefaults.standard.string(forKey: "emberfall.serverURL")?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !raw.isEmpty else { return nil }
-        let withScheme = raw.contains("://") ? raw : "https://\(raw)"
-        return URL(string: withScheme + "/v1")
+        return KingdomServerURL.base(raw)
     }
 
     private init() {
@@ -80,14 +80,29 @@ final class APIClient: ObservableObject {
     #endif
 
     func refreshSession() async throws {
+        if let refreshTask {
+            _ = try await refreshTask.value
+            return
+        }
         guard let refresh = KeychainHelper.load(account: refreshAccount) else {
             throw APIError.notSignedIn
         }
-        let res: AuthResponse = try await post("auth/refresh", body: ["refresh": refresh], idempotent: false)
-        storeSession(res)
+        let generation = sessionGeneration
+        let task = Task<AuthResponse, Error> {
+            let res: AuthResponse = try await self.post("auth/refresh", body: ["refresh": refresh], idempotent: false)
+            guard self.sessionGeneration == generation else { throw APIError.notSignedIn }
+            self.storeSession(res)
+            return res
+        }
+        refreshTask = task
+        defer { if sessionGeneration == generation { refreshTask = nil } }
+        _ = try await task.value
     }
 
     func signOut() {
+        sessionGeneration = UUID()
+        refreshTask?.cancel()
+        refreshTask = nil
         accessToken = nil
         KeychainHelper.delete(account: refreshAccount)
         player = nil
@@ -104,26 +119,28 @@ final class APIClient: ObservableObject {
     // MARK: - Worlds
 
     func worlds() async throws -> [World] {
-        try await get("worlds")
+        let result: ServerList<World> = try await get("worlds")
+        return result.values
     }
 
     func joinWorld(_ id: Int) async throws -> JoinWorldResponse {
         try await post("worlds/\(id)/join", body: EmptyBody(), idempotent: true)
     }
 
-    func worldConfig(_ id: Int) async throws -> GameConfig {
+    func worldConfig(_ id: Int) async throws -> ServerGameConfig {
         try await get("worlds/\(id)/config")
     }
 
     // MARK: - City
 
     func city(_ id: String) async throws -> CityDetail {
-        try await get("cities/\(id)")
+        let result: ServerCity = try await get("cities/\(id)")
+        return result.detail()
     }
 
     func build(cityId: String, type: BuildingKey, slot: Int, transactionId: String? = nil) async throws -> QueueResponse {
         var body: [String: AnyEncodable] = [
-            "type": AnyEncodable(type.rawValue),
+            "type": AnyEncodable(type.serverKey),
             "slot": AnyEncodable(slot),
         ]
         if let t = transactionId { body["transaction_id"] = AnyEncodable(t) }
@@ -134,11 +151,11 @@ final class APIClient: ObservableObject {
         let _: EmptyResponse = try await post("build-queue/\(queueId)/cancel", body: EmptyBody(), idempotent: true)
     }
 
-    func speedup(queueId: String, itemKey: String? = nil, transactionId: String? = nil) async throws -> QueueResponse {
+    func speedup(queueId: String, itemKey: String? = nil, transactionId: String? = nil) async throws {
         var body: [String: AnyEncodable] = [:]
         if let k = itemKey { body["item_key"] = AnyEncodable(k) }
         if let t = transactionId { body["transaction_id"] = AnyEncodable(t) }
-        return try await post("build-queue/\(queueId)/speedup", body: body, idempotent: true)
+        let _: EmptyResponse = try await post("build-queue/\(queueId)/speedup", body: body, idempotent: true)
     }
 
     func train(cityId: String, troops: [TroopType: Int], tier: Int, transactionId: String? = nil) async throws -> QueueResponse {
@@ -166,7 +183,8 @@ final class APIClient: ObservableObject {
     }
 
     func marches() async throws -> [March] {
-        try await get("marches")
+        let result: ServerList<March> = try await get("marches")
+        return result.values
     }
 
     func recallMarch(_ id: String) async throws {
@@ -176,36 +194,33 @@ final class APIClient: ObservableObject {
     // MARK: - Map / reports
 
     func map(world: Int, x1: Int, y1: Int, x2: Int, y2: Int) async throws -> MapResponse {
-        try await get("map?world=\(world)&x1=\(x1)&y1=\(y1)&x2=\(x2)&y2=\(y2)")
+        let result: ServerMap = try await get("map?world=\(world)&x1=\(x1)&y1=\(y1)&x2=\(x2)&y2=\(y2)")
+        return result.view
     }
 
     func reports(cursor: String? = nil) async throws -> [BattleReport] {
         let q = cursor.map { "?cursor=\($0)" } ?? ""
-        struct Page: Codable { let reports: [BattleReport] }
-        // The contract returns a paginated list; accept either a bare array
-        // or an envelope.
-        do {
-            let page: Page = try await get("reports\(q)")
-            return page.reports
-        } catch {
-            return try await get("reports\(q)")
-        }
+        let result: ServerList<ServerBattleReport> = try await get("reports\(q)")
+        return result.values.map(\.view)
     }
 
     // MARK: - Commanders / quests / welcome / inventory
 
     func commanders() async throws -> [Commander] {
-        try await get("commanders")
+        let result: ServerList<Commander> = try await get("commanders")
+        return result.values
     }
 
     func summon(count: Int, transactionId: String? = nil) async throws -> SummonResult {
         var body: [String: AnyEncodable] = ["count": AnyEncodable(count)]
         if let t = transactionId { body["transaction_id"] = AnyEncodable(t) }
-        return try await post("commanders/summon", body: body, idempotent: true)
+        let result: ServerSummon = try await post("commanders/summon", body: body, idempotent: true)
+        return result.view
     }
 
     func quests() async throws -> [Quest] {
-        try await get("quests")
+        let result: ServerList<ServerQuest> = try await get("quests")
+        return result.values.map(\.view)
     }
 
     func claimQuest(_ id: String) async throws {
@@ -213,7 +228,9 @@ final class APIClient: ObservableObject {
     }
 
     func welcome() async throws -> [WelcomeDay] {
-        try await get("welcome")
+        let result: ServerList<ServerWelcomeDay> = try await get("welcome")
+        let next = result.values.filter { !$0.claimed }.map(\.day).min()
+        return result.values.map { $0.view(nextDay: next) }
     }
 
     func claimWelcome(day: Int) async throws {
@@ -221,7 +238,8 @@ final class APIClient: ObservableObject {
     }
 
     func inventory() async throws -> [InventoryItem] {
-        try await get("inventory")
+        let result: ServerList<ServerInventoryItem> = try await get("inventory")
+        return result.values.map(\.view)
     }
 
     func useItem(itemKey: String, qty: Int = 1, transactionId: String? = nil) async throws {
@@ -242,8 +260,8 @@ final class APIClient: ObservableObject {
     // MARK: - Alliances
 
     func createAlliance(worldId: Int, name: String, tag: String) async throws -> AllianceRef {
-        try await post("worlds/\(worldId)/alliances",
-                       body: ["name": AnyEncodable(name), "tag": AnyEncodable(tag)], idempotent: true)
+        try await post("alliances",
+                       body: ["world_id": AnyEncodable(worldId), "name": AnyEncodable(name), "tag": AnyEncodable(tag)], idempotent: true)
     }
 
     func joinAlliance(_ id: Int) async throws {
@@ -268,6 +286,7 @@ final class APIClient: ObservableObject {
 
     private func request<T: Decodable>(_ path: String, method: String, body: Data?, idempotencyKey: String?, retried: Bool = false) async throws -> T {
         guard let base = baseURL else { throw APIError.noServerURL }
+        let generation = sessionGeneration
         // NOTE: query strings are split off BEFORE appending — otherwise
         // appendingPathComponent would percent-encode the '?'.
         let url: URL = {
@@ -304,6 +323,7 @@ final class APIClient: ObservableObject {
         guard let http = response as? HTTPURLResponse else {
             throw APIError.http(-1, "No response")
         }
+        guard sessionGeneration == generation, baseURL == base else { throw APIError.notSignedIn }
         if http.statusCode == 401, !retried, !path.hasPrefix("auth/") {
             // One transparent refresh, then retry with the SAME idempotency key.
             try await refreshSession()
