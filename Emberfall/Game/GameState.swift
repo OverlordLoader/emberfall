@@ -30,6 +30,11 @@ final class GameState: ObservableObject {
     @Published var inventory: [InventoryItem] = []
     @Published var worlds: [World] = []
     @Published var pity: Int = 30
+    @Published private(set) var onlineConfig: ServerGameConfig?
+    @Published private(set) var mapOriginX = 0
+    @Published private(set) var mapOriginY = 0
+    @Published private(set) var onlineCityX = 0
+    @Published private(set) var onlineCityY = 0
     @Published var lastError: String?
     @Published var isBusy = false
     @Published var awaySheet: AwayGainsBox?
@@ -45,6 +50,7 @@ final class GameState: ObservableObject {
     private var cityId: String?
     private var worldId: Int?
     private var pollTask: Task<Void, Never>?
+    private var wasBackgrounded = false
 
     private init() {
         onboardingDone = local.state.onboardingDone
@@ -74,6 +80,7 @@ final class GameState: ObservableObject {
         self.cityId = cityId
         mode = .online
         awaySheet = nil
+        onlineConfig = nil
         UserDefaults.standard.set(worldId, forKey: "emberfall.worldId")
         UserDefaults.standard.set(cityId, forKey: "emberfall.cityId")
         ws.start()
@@ -140,6 +147,21 @@ final class GameState: ObservableObject {
         }
     }
 
+    func buildCost(type: BuildingKey, level: Int) -> LevelCost? {
+        mode == .offline ? local.buildCost(type: type, level: level)
+            : onlineConfig?.buildings[type.serverKey]?.displayedCost(level: level)
+    }
+
+    func maximumBuildingLevel(_ type: BuildingKey) -> Int {
+        mode == .offline ? ThemePack.maxBuildingLevel : (onlineConfig?.buildings[type.serverKey]?.maxLevel ?? 0)
+    }
+
+    var maximumTroopTier: Int {
+        // Current server city payload aggregates troop counts without tier.
+        // Do not use offline research to authorize online tier selection.
+        mode == .offline ? local.maxTier() : 1
+    }
+
     // MARK: - Online refresh (server is authoritative)
 
     func refreshOnline() async {
@@ -156,7 +178,8 @@ final class GameState: ObservableObject {
             async let qs = api.quests()
             async let wel = api.welcome()
             async let inv = api.inventory()
-            var (c, m, r, cm, q, w, iv) = try await (city, ms, reps, cmds, qs, wel, inv)
+            async let config = api.worldConfig(wid ?? 0)
+            var (c, m, r, cm, q, w, iv, cfg) = try await (city, ms, reps, cmds, qs, wel, inv, config)
             guard mode == .online, self.cityId == cid, self.worldId == wid else { return }
             if c.id == nil { c.id = cid }
             applyCity(c)
@@ -166,12 +189,17 @@ final class GameState: ObservableObject {
             quests = q
             welcomeDays = w
             inventory = iv
+            onlineConfig = cfg
             // Map nodes come from the map bbox; refresh a default bbox around the city.
             if let wid {
-                let map = try await api.map(world: wid, x1: 0, y1: 0, x2: 64, y2: 64)
+                let x = max(0, c.x - 32), y = max(0, c.y - 32)
+                let map = try await api.map(world: wid, x1: x, y1: y, x2: x + 63, y2: y + 63)
                 guard mode == .online, self.cityId == cid, self.worldId == wid else { return }
+                mapOriginX = x; mapOriginY = y
+                onlineCityX = c.x; onlineCityY = c.y
+                ws.subscribeMap(.init(x1: x, y1: y, x2: x + 63, y2: y + 63))
                 nodes = map.tiles.compactMap { t -> NodeView? in
-                    guard t.terrain.hasPrefix("node") else { return nil }
+                    guard t.nodeKind != nil, (t.nodeAmount ?? 0) > 0 else { return nil }
                     return NodeView(id: "\(t.x),\(t.y)", x: t.x, y: t.y,
                                     level: t.nodeLevel ?? 1, name: nodeName(for: t),
                                     amount: t.nodeAmount, defeated: false)
@@ -199,9 +227,11 @@ final class GameState: ObservableObject {
                                          ratePerSec: r.ratePerSec, updatedAt: r.updatedAt)
             }
         }
-        let buildings = c.buildings.map { b in
-            BuildingView(id: b.id, type: BuildingKey(rawValue: b.type) ?? .citadel,
-                         level: b.level, slot: b.slot, state: b.state, endsAt: nil)
+        let buildings = c.buildings.compactMap { b -> BuildingView? in
+            guard let type = BuildingKey.fromServer(b.type) else { return nil }
+            return BuildingView(id: b.id, type: type,
+                         level: b.level, slot: b.slot, state: b.state,
+                         endsAt: c.buildQueue.first { $0.buildingId == b.id }?.endsAt)
         }
         var troops: [Int: [TroopType: Int]] = [:]
         for (tier, dict) in c.troops.byTier {
@@ -209,8 +239,16 @@ final class GameState: ObservableObject {
             for (t, n) in dict { if let type = TroopType(rawValue: t) { inner[type] = n } }
             troops[tier] = inner
         }
+        let buildQueues = c.buildQueue.map { q in
+            QueueView(id: q.id, kind: "build", label: "\(q.buildingType.replacingOccurrences(of: "_", with: " ").capitalized) → Lv \(q.targetLevel)",
+                      endsAt: q.endsAt, startsAt: q.startsAt)
+        }
+        let trainQueues = c.trainQueue.map { q in
+            QueueView(id: q.id, kind: "train", label: "\(q.troops.values.reduce(0, +)) troops (Tier \(q.tier))",
+                      endsAt: q.endsAt, startsAt: q.startsAt)
+        }
         snapshot = CitySnapshot(resources: res, buildings: buildings, troops: troops,
-                                power: c.power, buildQueues: [], trainQueues: [],
+                                power: c.power, buildQueues: buildQueues, trainQueues: trainQueues,
                                 research: [], cityId: c.id ?? "",
                                 cityName: c.name ?? ThemePack.active.cityName)
     }
@@ -222,7 +260,7 @@ final class GameState: ObservableObject {
                 for (k, v) in dict { if let type = TroopType(rawValue: k) { t[type] = (t[type] ?? 0) + v } }
             }
         }
-        return MarchView(id: m.id, troops: t, tier: 1, tx: m.targetX, ty: m.targetY,
+        return MarchView(id: m.id, troops: t, tier: m.tier ?? 1, tx: m.targetX, ty: m.targetY,
                          purpose: m.purpose, departsAt: m.departsAt, arrivesAt: m.arrivesAt,
                          status: m.status)
     }
@@ -233,19 +271,14 @@ final class GameState: ObservableObject {
         guard mode == .online else { return }
         switch event.type {
         case "city_delta":
-            if var city: CityDetail = event.decode() {
-                if city.id == nil { city.id = cityId }
-                applyCity(city)
-            }
+            Task { await refreshOnline() }
         case "march_update", "march_resolved":
             Task { await refreshOnline() }
         case "battle_report":
-            if let r: BattleReport = event.decode() {
-                reports.insert(r, at: 0)
-            }
             Task { await refreshOnline() }
         case "notification":
-            if let n: ServerNotification = event.decode() { lastError = n.text }
+            struct Notice: Decodable { let text: String }
+            if let n: Notice = event.decode() { lastError = n.text }
         case "tile_delta":
             break // map refresh handles it on next poll
         case "error":
@@ -264,6 +297,10 @@ final class GameState: ObservableObject {
             return
         }
         guard let cityId else { return }
+        guard onlineConfig?.buildings[type.serverKey] != nil else {
+            lastError = "This building is not available on this server."
+            return
+        }
         isBusy = true; defer { isBusy = false }
         do {
             _ = try await api.build(cityId: cityId, type: type, slot: slot,
@@ -290,7 +327,15 @@ final class GameState: ObservableObject {
             return
         }
         do {
-            try await api.speedup(queueId: queueId, itemKey: "speedup_15m",
+            guard snapshot?.buildQueues.contains(where: { $0.id == queueId }) == true else {
+                lastError = "This server supports speedups for building queues only."
+                return
+            }
+            guard let item = inventory.first(where: { ["speedup_small", "speedup_large"].contains($0.itemKey) && $0.qty > 0 }) else {
+                lastError = "No server speedups available. Earn them from server quests and welcome rewards."
+                return
+            }
+            try await api.speedup(queueId: queueId, itemKey: item.itemKey,
                                   transactionId: store.lastTransactionId)
             store.lastTransactionId = nil
             await refreshOnline()
@@ -352,7 +397,7 @@ final class GameState: ObservableObject {
         do {
             let res = try await api.summon(count: count, transactionId: store.lastTransactionId)
             store.lastTransactionId = nil
-            pity = res.pity
+            if let remaining = res.pity { pity = remaining }
             await refreshOnline()
             return res.commanders
         } catch {
@@ -436,6 +481,19 @@ final class GameState: ObservableObject {
     }
 
     func dismissAway() { awaySheet = nil }
+
+    func sceneChanged(_ phase: ScenePhase) {
+        if phase == .background {
+            wasBackgrounded = true
+            local.suspend()
+        } else if phase == .active, wasBackgrounded {
+            wasBackgrounded = false
+            let gains = local.resume()
+            if mode == .offline, !gains.isEmpty {
+                awaySheet = AwayGainsBox(id: UUID(), values: gains)
+            }
+        }
+    }
     func clearError() { lastError = nil }
 
     func completeOnboarding() {

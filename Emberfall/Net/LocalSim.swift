@@ -64,6 +64,9 @@ final class LocalSim: ObservableObject {
         var arrivesAt: Date
         var returning: Bool
         var returnsAt: Date?
+        // Old saves credited survivors immediately and have no pending return.
+        // New saves keep survivors here until the return reaches the city.
+        var pendingReturn: [String: Int]? = nil
     }
     struct QuestRec: Codable, Identifiable {
         var id: String
@@ -106,6 +109,7 @@ final class LocalSim: ObservableObject {
     private(set) var persistenceError: String?
     private var canSave = true
     var onTick: (() -> Void)?
+    private var tickSuspended = false
 
     static let gridSize = 8
     static let wildsSize = 24
@@ -143,13 +147,19 @@ final class LocalSim: ObservableObject {
             }
         }
         tick() // catch up on everything that finished while away
+        // Old versions persisted completed research without applying its rate.
+        // Recalculate after catch-up, preserving the already-earned balance.
+        if !state.research.isEmpty { applyProduction(preserveExistingCaps: true); save() }
         startupGains = ResourceKind.allCases.compactMap { kind in
             let gained = (state.resources[kind.rawValue]?.amount ?? 0) - (before[kind.rawValue] ?? 0)
             return gained > 1 ? (kind, gained) : nil
         }
         if startTimer {
             timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-                Task { @MainActor [weak self] in self?.tick() }
+                Task { @MainActor [weak self] in
+                    guard let self, !self.tickSuspended else { return }
+                    self.tick()
+                }
             }
         }
     }
@@ -241,34 +251,37 @@ final class LocalSim: ObservableObject {
             state.questDay = LocalSim.dayString(now)
             state.quests = LocalSim.dailyQuests().map { QuestRec(id: $0, progress: 0, claimed: false) }
         }
-        for kind in ResourceKind.allCases {
-            guard var r = state.resources[kind.rawValue] else { continue }
-            accrue(&r)
-            state.resources[kind.rawValue] = r
-        }
-        // Build queues
-        for q in state.buildQueues where q.endsAt <= now {
-            completeBuild(q)
+        // Replay completions in time order so a farm/research completed while
+        // away contributes its increased production for the remaining interval.
+        let due = (state.buildQueues + state.trainQueues + [state.researchQueue].compactMap { $0 })
+            .filter { $0.endsAt <= now }.sorted { $0.endsAt < $1.endsAt }
+        for q in due {
+            accrueResources(until: q.endsAt)
+            switch q.kind {
+            case "build": completeBuild(q)
+            case "train": completeTrain(q)
+            case "research":
+                state.research.append(q.refId)
+                state.researchQueue = nil
+                applyProduction()
+                bumpQuest("research")
+            default: break
+            }
         }
         state.buildQueues.removeAll { $0.endsAt <= now }
-        // Train queues
-        for q in state.trainQueues where q.endsAt <= now {
-            completeTrain(q)
-        }
         state.trainQueues.removeAll { $0.endsAt <= now }
-        // Research
-        if let q = state.researchQueue, q.endsAt <= now {
-            state.research.append(q.refId)
-            state.researchQueue = nil
-            applyProduction()
-            bumpQuest("research")
-        }
+        accrueResources(until: now)
         // Marches
         for m in state.marches {
             if !m.returning, m.arrivesAt <= now {
                 resolveMarch(m)
-            } else if m.returning, let ret = m.returnsAt, ret <= now {
-                state.marches.removeAll { $0.id == m.id }
+            }
+        }
+        for m in state.marches where m.returning && (m.returnsAt ?? .distantFuture) <= now {
+            if let pending = m.pendingReturn {
+                var dict = state.troops[String(m.tier)] ?? [:]
+                for (t, n) in pending { dict[t, default: 0] += n }
+                state.troops[String(m.tier)] = dict
             }
         }
         state.marches.removeAll { $0.returning && ($0.returnsAt ?? .distantFuture) <= now }
@@ -277,11 +290,18 @@ final class LocalSim: ObservableObject {
         onTick?()
     }
 
-    private func accrue(_ r: inout ResourceState) {
-        let now = clock()
+    private func accrueResources(until now: Date) {
+        for kind in ResourceKind.allCases {
+            guard var r = state.resources[kind.rawValue] else { continue }
+            accrue(&r, until: now)
+            state.resources[kind.rawValue] = r
+        }
+    }
+
+    private func accrue(_ r: inout ResourceState, until now: Date) {
         let dt = max(0, now.timeIntervalSince(r.updatedAt))
         r.amount = min(r.cap, r.amount + r.ratePerSec * dt)
-        r.updatedAt = now
+        r.updatedAt = max(r.updatedAt, now)
     }
 
     // MARK: - Build
@@ -422,8 +442,7 @@ final class LocalSim: ObservableObject {
         return speedup(queueId: queueId, minutes: 15)
     }
 
-    private func applyProduction() {
-        let now = clock()
+    private func applyProduction(preserveExistingCaps: Bool = false) {
         for kind in ResourceKind.allCases {
             guard var r = state.resources[kind.rawValue] else { continue }
             let producer: BuildingKey? = {
@@ -435,7 +454,7 @@ final class LocalSim: ObservableObject {
             let cap = Double(config.production.baseCap + config.production.capPerLevel * level)
             if kind == .food, state.research.contains("harvest") { rate *= 1.15 }
             if kind != .food, state.research.contains("iron_tools") { rate *= 1.10 }
-            r.ratePerSec = rate; r.cap = cap; r.updatedAt = now
+            r.ratePerSec = rate; r.cap = preserveExistingCaps ? max(r.cap, cap) : cap
             state.resources[kind.rawValue] = r
         }
     }
@@ -482,12 +501,13 @@ final class LocalSim: ObservableObject {
 
     private func completeTrain(_ q: QueueRec) {
         let parts = q.extra.split(separator: ":", maxSplits: 1)
-        guard parts.count == 2, let tier = Int(parts[0]) else { return }
+        guard parts.count == 2, let tier = Int(parts[0]), (1...3).contains(tier) else { return }
         var dict = state.troops[String(tier)] ?? [:]
         var trained = 0
         for pair in parts[1].split(separator: ",") {
             let kv = pair.split(separator: "=")
-            if kv.count == 2, let n = Int(kv[1]) {
+            if kv.count == 2, TroopType(rawValue: String(kv[0])) != nil,
+               let n = Int(kv[1]), (0...500).contains(n) {
                 dict[String(kv[0])] = (dict[String(kv[0])] ?? 0) + n
                 trained += n
             }
@@ -605,11 +625,6 @@ final class LocalSim: ObservableObject {
             atkLosses[t] = lost
             survivors[t] = max(0, n - lost)
         }
-        // Survivors return home
-        var dict = state.troops[String(m.tier)] ?? [:]
-        for (t, n) in survivors { dict[t] = (dict[t] ?? 0) + n }
-        state.troops[String(m.tier)] = dict
-
         var loot: [String: Int] = [:]
         if victory {
             if let i = state.nodes.firstIndex(where: { $0.id == node.id }) {
@@ -638,6 +653,8 @@ final class LocalSim: ObservableObject {
         // March returns
         if let i = state.marches.firstIndex(where: { $0.id == m.id }) {
             state.marches[i].returning = true
+            state.marches[i].troops = survivors
+            state.marches[i].pendingReturn = survivors
             let back = m.arrivesAt.timeIntervalSince(m.departsAt)
             state.marches[i].returnsAt = m.arrivesAt.addingTimeInterval(min(back, 300))
         }
@@ -861,6 +878,17 @@ final class LocalSim: ObservableObject {
     func reportViews() -> [BattleReport] { state.reports }
 
     // MARK: - Onboarding
+
+    func suspend() {
+        tick()
+        tickSuspended = true
+    }
+
+    func resume() -> [(ResourceKind, Double)] {
+        let gains = awayGains()
+        tickSuspended = false
+        return gains
+    }
 
     func advanceOnboarding() {
         state.onboardingStep += 1

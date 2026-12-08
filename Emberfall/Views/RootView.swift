@@ -100,8 +100,10 @@ struct ErrorBanner: View {
         .padding(10)
         .background(theme.surface2)
         .cornerRadius(10)
-        .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { onDismiss() }
+        .task(id: text) {
+            do { try await Task.sleep(nanoseconds: 6_000_000_000) }
+            catch { return }
+            onDismiss()
         }
     }
 }

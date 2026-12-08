@@ -141,3 +141,24 @@ also awards one 15-minute speedup, as promised by the free-play economy.
 Paid checkout remains disabled. This work does not certify the online server,
 physical devices, sandbox fulfillment, App Store privacy/legal answers, or store
 submission. Muse is independently reviewing the client/server contract.
+
+## December 7 completion follow-up
+
+The first native run (`47979024999`, client `035e940`) passed real Swift simulation
+regressions and iOS simulator build/startup. Muse independently reviewed that exact
+diff. Follow-up work replays production-changing queues chronologically, delays
+survivors until return, migrates stale research rates, and reports background gains.
+
+Online adapters now explicitly match emberfall-server `9489125`: list envelopes,
+CityFull resources/queues, building aliases and growth curves, map coordinates,
+quest/welcome/inventory/report/summon shapes and inline WebSocket payloads.
+Offline realm progress does not migrate online. Server research is unavailable;
+server troop tiers and pity are not inferred from offline state. Purchases stay off.
+Session refresh is coalesced, endpoint changes sign out, and one cancellable socket
+loop owns reconnect and heartbeat. Live transport acceptance is still outstanding.
+
+A temporary XCTest target runs actual onboarding, training, earned speedup,
+quest claim, summon and relaunch taps in CI and retains screenshots in xcresult.
+Run `python3 scripts/test-game-ui.py --device <simulator-udid>` on a disposable
+simulator only. It does not reset a user's game or simulate a purchase.
+See `.ai/DISCOVERED_ISSUES.md` for server/release gates and exact evidence limits.

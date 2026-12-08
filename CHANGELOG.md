@@ -62,3 +62,11 @@ Corrected the false zero-collection assertion: the supplied server stores Apple 
 Versioned the previously missing release workflow with pinned actions, app-specific identity/environment, manual main-branch signing and upload disabled by default. Removed the incorrect requirement that workflows must stay outside GitHub. Signing environments/secrets, account budget and actual Mac builds remain unverified; nothing dispatched.
 
 Further purchase review found a launch-blocking gap: the client finished consumable transactions and marked them granted while online fulfillment was absent. APIClient never sends lastTransactionId; the server labels receipt verification a future phase. Disabled checkout/product loading and guarded incoming transaction handling before grant/finish. The shop now says purchases are unavailable while free play remains usable. Pending transactions are left unfinished. Durable account-bound fulfillment and sandbox acceptance remain required before enabling purchases; this is containment, not completed billing.
+
+## 2026-12-07 — Follow-up completion review
+- Replayed away build/research completions chronologically, withheld battle survivors until their scheduled return, and retained compatibility with already-credited legacy marches.
+- Added background/resume gains and stale-research-rate migration; reject legacy negative training entries. Error-banner dismissal now cancels when the displayed error changes.
+- Added explicit adapters for the actual Go server's envelopes, CityFull state, queues, map, reports, rewards and summons; preserved server building keys and costs. Offline pity/progress no longer claims to carry online.
+- Coalesced rotating-token refresh and replaced competing reconnect callbacks with one cancellable WebSocket loop. Endpoint validation retains HTTPS/WSS ports/base paths and rejects credentials in URLs.
+- Added real XCTest player-journey taps and screenshots plus wire-format/return-timing regression cases. First patch native run passed; final-source validation remains required.
+- Purchases and unsupported online research remain unavailable. Approved art is unchanged. Server authorization, live acceptance and device/store gates are tracked separately.

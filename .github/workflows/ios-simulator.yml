@@ -8,6 +8,7 @@ on:
       - "**/*.xcassets/**"
       - "scripts/simulator-smoke.py"
       - "scripts/test-offline.sh"
+      - "scripts/test-game-ui.py"
       - "Tests/**"
       - ".github/workflows/ios-simulator.yml"
 permissions:
@@ -19,7 +20,7 @@ jobs:
   simulator:
     if: github.event.repository.private == false
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

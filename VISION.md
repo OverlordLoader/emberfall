@@ -54,3 +54,12 @@ Further purchase review found a launch-blocking gap: the client finished consuma
 ## October 2, 2026 - Review PR #1 merged
 
 - 2026-10-02: PR #1 "fix: prepare native sources and privacy for launch review" merged to main - Launch review prep: native sources, privacy declarations, and official approved icons. Merge commit a6e8bbd58385ab6f44bb0abfa6cf2a4072c810b8.
+
+## December 7, 2026 — Current verification and remaining scope
+The earlier September statements about missing native compilation are historical.
+Client `035e940` now passed the real Swift regression harness and actual iOS
+simulator build/startup in run `47979024999`; Muse independently reviewed its diff.
+Follow-up production/return/resume fixes and actual-server wire adapters require
+final-source native verification, including the new XCTest offline player journey.
+Online research, tier-separated server troops, receipt fulfillment and live session
+acceptance remain incomplete. Purchases stay disabled. See `.ai/DISCOVERED_ISSUES.md`.

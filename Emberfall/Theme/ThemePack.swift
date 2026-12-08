@@ -208,7 +208,20 @@ struct ThemePack: Decodable {
 // MARK: - Game enums (theme-agnostic keys; display text comes from the theme)
 
 enum BuildingKey: String, CaseIterable, Codable {
-    case citadel, farm, lumber, quarry, goldmint, barracks, academy, walls
+    case citadel, farm, lumber, quarry, goldmint, barracks, academy, walls, watchtower
+
+    var serverKey: String {
+        switch self {
+        case .citadel: return "town_hall"
+        case .lumber: return "lumber_mill"
+        case .goldmint: return "gold_mine"
+        case .walls: return "wall"
+        default: return rawValue
+        }
+    }
+    static func fromServer(_ key: String) -> BuildingKey? {
+        allCases.first { $0.serverKey == key }
+    }
 
     /// Which resource this building produces (nil for non-producers).
     var resource: ResourceKind? {
