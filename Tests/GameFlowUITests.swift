@@ -55,8 +55,14 @@ final class EmberfallUITests: XCTestCase {
         capture("settings", app)
         app.tabBars.buttons["City"].tap()
         // The shipped fresh realm places its Citadel at slot 27.
-        let citadelTile = app.otherElements["slot:27"].firstMatch
-        XCTAssertTrue(citadelTile.waitForExistence(timeout: 5))
+        let citadelElements = app.otherElements.matching(identifier: "slot:27")
+        XCTAssertTrue(citadelElements.firstMatch.waitForExistence(timeout: 5))
+        // SpriteKit exposes both the zero-size building container and its
+        // visible tile with this name. Tap the actual on-screen hit target.
+        guard let citadelTile = citadelElements.allElementsBoundByIndex.first(where: { $0.isHittable }) else {
+            XCTFail("The saved Citadel must have a visible, tappable tile")
+            return
+        }
         citadelTile.tap()
         XCTAssertTrue(app.staticTexts["Ember Citadel"].waitForExistence(timeout: 5))
         capture("citadel-detail-after-relaunch", app)
