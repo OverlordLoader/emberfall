@@ -58,6 +58,12 @@ final class RetentionAcceptanceUITests: XCTestCase {
         let plot = app.buttons["city-plot-26"]
         XCTAssertTrue(plot.waitForExistence(timeout: 5))
         capture("city-build-mode", app)
+        // Entering build mode zooms to the district fit and scrolls to
+        // the capital (~1s to settle); the plot is off-screen until
+        // then (CI run 48310048123: plot 26 at x -107 mid-scroll).
+        // Wait for it to be hittable instead of tapping a
+        // mid-animation position.
+        XCTAssertTrue(waitHittable(plot, timeout: 10))
         plot.tap()
         XCTAssertTrue(app.navigationBars["Build"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Farm"].waitForExistence(timeout: 5))
@@ -75,14 +81,16 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Stone Walls → Lv 3"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["War Drills"].waitForExistence(timeout: 5))
         capture("queues", app)
-        // Every queue row has a working speedup. Scope to the Queues
-        // sheet: the City tab's active-queue banner also has a
+        // Every queue row has a working speedup. Take the first
+        // Hittable one: the City tab's active-queue banner also has a
         // "Speed up" button behind the sheet, and a bare firstMatch
-        // finds that clipped one first (CI run 48302943892: the tap
-        // failed scrolling a 14pt-tall button into view).
-        let speedup = app.sheets.firstMatch.buttons["Speed up"].firstMatch
-        XCTAssertTrue(speedup.waitForExistence(timeout: 5))
-        speedup.tap()
+        // finds that clipped one first (CI run 48302943892). Scoping
+        // to app.sheets does not resolve (CI run 48310048123: the
+        // sheet-scoped query never existed). The sheet's buttons are
+        // on top, so the first hittable "Speed up" is a sheet row.
+        let speedup = app.buttons["Speed up"].allElementsBoundByIndex.first(where: { $0.isHittable })
+        XCTAssertNotNil(speedup, "a queue row speedup must be tappable")
+        speedup!.tap()
         XCTAssertTrue(app.staticTexts["Stone Walls → Lv 3"].waitForExistence(timeout: 5))
         // Train quick action opens the Train sheet with the counter legend.
         app.buttons["queues-train"].tap()

@@ -786,15 +786,35 @@ struct WorldMapCanvas: View {
     /// The district is one button (open the City tab) on the World Map
     /// tab, and a set of selectable buildings on the City tab — where
     /// building info is contextual, only after selection.
+    ///
+    /// The district's tap target is a SMALL "Capital" marker at the
+    /// district center — NOT the whole district. A button the size of
+    /// the whole district (640x480) has its center off-screen whenever
+    /// the camera is zoomed in, and XCTest taps the center, so the tap
+    /// misses (CI runs 48302943892 + 48310048123: hit point y 455,
+    /// off-screen, twice). A small central target scrolls fully into
+    /// view, so its center is always tappable.
     private var districtLayer: some View {
-        Group {
-            if onSelectBuilding != nil {
-                districtContent
-            } else {
-                Button(action: onOpenCity) { districtContent }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("worldmap-city-district")
-                    .accessibilityLabel("Capital district — open your city")
+        ZStack(alignment: .topLeading) {
+            districtContent
+            if onSelectBuilding == nil {
+                Button(action: onOpenCity) {
+                    Text("Capital")
+                        .font(.caption).bold()
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Color.black.opacity(0.55))
+                        .foregroundColor(.white)
+                        .cornerRadius(8)
+                }
+                .buttonStyle(.plain)
+                .frame(width: 160, height: 64)
+                .contentShape(Rectangle())
+                .accessibilityIdentifier("worldmap-city-district")
+                .accessibilityLabel("Capital district — open your city")
+                .position(x: WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.midX,
+                                                              y: WorldMapGeometry.capital.midY)).x,
+                          y: WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.midX,
+                                                              y: WorldMapGeometry.capital.midY)).y)
             }
         }
     }

@@ -200,10 +200,9 @@ struct CityView: View {
         }
         // Scroll after the zoom animation (see MapView.zoomToCity):
         // scrolling on the next runloop races the layout update.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
-            withAnimation(.easeInOut(duration: 0.6)) {
-                proxy.scrollTo("region-capital", anchor: .center)
-            }
+        // Instant (no animation) so it lands exactly on the anchor.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            proxy.scrollTo("region-capital", anchor: .center)
         }
     }
 
@@ -214,10 +213,8 @@ struct CityView: View {
             zoomScale = 0.7
             baseZoomScale = 0.7
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
-            withAnimation(.easeInOut(duration: 0.6)) {
-                proxy.scrollTo("region-alliance", anchor: .center)
-            }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            proxy.scrollTo("region-alliance", anchor: .center)
         }
     }
 
@@ -234,10 +231,8 @@ struct CityView: View {
             zoomScale = 0.8
             baseZoomScale = 0.8
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
-            withAnimation(.easeInOut(duration: 0.6)) {
-                proxy.scrollTo("region-capital", anchor: .center)
-            }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            proxy.scrollTo("region-capital", anchor: .center)
         }
     }
 

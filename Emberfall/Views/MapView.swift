@@ -166,11 +166,11 @@ struct MapView: View {
         // runloop races the layout update, so the offset is computed
         // for the OLD canvas size and the district never centers (CI
         // run 48302943892: the district tap's hit point was off-screen
-        // at y 455). The layout is at the new zoom by 0.65s.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
-            withAnimation(.easeInOut(duration: 0.6)) {
-                proxy.scrollTo("world-origin", anchor: .topLeading)
-            }
+        // at y 455). The layout is at the new zoom by 1.0s. The scroll
+        // is instant (no animation) so it lands exactly on the anchor
+        // instead of animating against a still-settling layout.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            proxy.scrollTo("world-origin", anchor: .topLeading)
         }
     }
 
@@ -180,10 +180,8 @@ struct MapView: View {
             zoomScale = 1.1
             baseZoomScale = 1.1
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
-            withAnimation(.easeInOut(duration: 0.6)) {
-                proxy.scrollTo("region-capital", anchor: .center)
-            }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            proxy.scrollTo("region-capital", anchor: .center)
         }
     }
 
@@ -193,10 +191,8 @@ struct MapView: View {
             zoomScale = 0.7
             baseZoomScale = 0.7
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
-            withAnimation(.easeInOut(duration: 0.6)) {
-                proxy.scrollTo(anchor, anchor: .center)
-            }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            proxy.scrollTo(anchor, anchor: .center)
         }
     }
 
