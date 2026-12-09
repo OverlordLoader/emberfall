@@ -8,8 +8,8 @@ import SwiftUI
 /// building names until a building is selected. MAP-SPEC (Dec 9):
 /// the kingdom is one district of a bigger world; the camera is the
 /// MapView camera at the city scale — pinch/scroll zoom, drag to pan,
-/// +/−/HOME on screen, default 1.5 (the middle ground between the
-/// close city view and the district view).
+/// +/−/HOME on screen, default 0.65 (review §3.3 City preset — the
+/// middle ground between the close city view and the district view).
 struct CityView: View {
     @EnvironmentObject var game: GameState
     @State private var selectedSlot: Int?
@@ -210,8 +210,8 @@ struct CityView: View {
     /// the expansion order, shown on the map (Package B unlocks it).
     private func zoomToAlliance(_ proxy: ScrollViewProxy) {
         withAnimation(.easeInOut(duration: 0.6)) {
-            zoomScale = 0.7
-            baseZoomScale = 0.7
+            zoomScale = 0.45
+            baseZoomScale = 0.45
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
             proxy.scrollTo("region-alliance", anchor: .center)
@@ -219,17 +219,17 @@ struct CityView: View {
     }
 
     /// Entering build mode shows the district so plots are visible
-    /// and tappable. At the default 1.5x city zoom most plots are
+    /// and tappable. At the default city zoom most plots are
     /// off-screen (CI run 48302943892: plot 26 sat at x -584, its tap
-    /// had no hit point). Zoom out to the district fit and scroll to
-    /// the capital once the layout settles.
+    /// had no hit point). Zoom to the City preset and scroll to the
+    /// capital once the layout settles.
     private func toggleBuildMode(_ proxy: ScrollViewProxy) {
         buildMode.toggle()
         Haptics.tap()
         guard buildMode else { return }
         withAnimation(.easeInOut(duration: 0.6)) {
-            zoomScale = 0.8
-            baseZoomScale = 0.8
+            zoomScale = CGFloat(WorldCamera.cityPreset)
+            baseZoomScale = CGFloat(WorldCamera.cityPreset)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
             proxy.scrollTo("region-capital", anchor: .center)

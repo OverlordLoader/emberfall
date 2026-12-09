@@ -268,37 +268,51 @@ enum WorldMapExpansion {
 /// The tilt is a projection, not a view transform, so the same numbers
 /// drive WorldMapGeometry.project in the app. Tested offline; the
 /// views read these constants, never their own copies.
+/// Camera math for the 2:1 isometric world (review §3.3). Pure math,
+/// offline-tested. P(u,v) = (32*(u-v) + 4096, 16*(u+v)); a ground tile
+/// is 64x32 at zoom 1.0; the world is 128x128 cells, so the projected
+/// canvas is 8192x4096.
 enum WorldCamera {
-    /// Ground-plane tilt: 1.0 is top-down flat, 0 is edge-on.
-    static let tilt: Double = 0.62
-    /// Vertical margin so tall buildings at the top don't clip.
-    static let horizon: Double = 120
-    /// The world frame the mock is drawn on (1920x1080 landscape).
-    static let worldWidth: Double = 1920
-    static let worldHeight: Double = 1080
-    /// Pinch zoom limits (the camera never leaves the world).
-    static let minZoom: Double = 0.15
-    static let maxZoom: Double = 2.5
-    /// The fit view never zooms past half scale on a phone.
-    static let maxFitZoom: Double = 0.5
-    /// Default city zoom: the middle ground between the close city
-    /// view and the district view the review calls for.
-    static let defaultCityZoom: Double = 1.5
-    /// On-screen +/− step.
-    static let zoomStepFactor: Double = 1.25
+    /// World extent, in logical cells per side.
+    static let cells: Double = 128
+    /// Projected canvas width (the diamond spans u-v in (-128,128)).
+    static let worldWidth: Double = 8192
+    /// Projected canvas height (u+v in [0,256)).
+    static let worldHeight: Double = 4096
+    /// Zoom range (review §3.3).
+    static let minZoom: Double = 0.18
+    static let maxZoom: Double = 2.20
+    /// City preset: close, interactive view (review §3.3).
+    static let cityPreset: Double = 0.65
+    /// World preset: district and surroundings (review §3.3).
+    static let worldPreset: Double = 0.30
+    /// Default city zoom (the middle ground between the close city
+    /// view and the district view the review calls for).
+    static let defaultCityZoom: Double = 0.65
+    /// On-screen +/− step (review §3.3: multiply/divide by 1.20).
+    static let zoomStepFactor: Double = 1.20
 
-    /// Project a world point onto the tilted screen plane.
+    /// Project a cell coordinate (u,v) onto the isometric canvas.
     static func project(x: Double, y: Double) -> (x: Double, y: Double) {
-        (x, y * tilt + horizon)
+        (32 * (x - y) + 4096, 16 * (x + y))
     }
 
-    /// Projected height of the world frame on the tilted plane.
-    static var projectedHeight: Double { worldHeight * tilt + horizon + 40 }
+    /// Inverse of `project`: a canvas point back to cell coordinates.
+    static func unproject(x: Double, y: Double) -> (u: Double, v: Double) {
+        let dx = x - 4096
+        return (dx / 64 + y / 32, y / 32 - dx / 64)
+    }
 
-    /// The scale that fits the whole world in a viewport of this size.
+    /// Projected height of the world frame on the isometric plane.
+    static var projectedHeight: Double { worldHeight }
+
+    /// The scale that fits the whole world in a viewport of this size
+    /// (review §3.3: min(vw/(boundsW+128), vh/(boundsH+64)), clamped
+    /// to the zoom range).
     static func fitScale(viewportWidth: Double, viewportHeight: Double) -> Double {
-        let fit = min(viewportWidth / worldWidth, viewportHeight / projectedHeight)
-        return min(maxFitZoom, max(minZoom, fit))
+        let fit = min(viewportWidth / (worldWidth + 128),
+                      viewportHeight / (worldHeight + 64))
+        return clampZoom(fit)
     }
 
     static func clampZoom(_ scale: Double) -> Double {

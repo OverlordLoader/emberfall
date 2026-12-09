@@ -61,9 +61,10 @@ final class RetentionAcceptanceUITests: XCTestCase {
         // Entering build mode zooms to the district fit and scrolls to
         // the capital (~1s to settle); the plot is off-screen until
         // then (CI run 48310048123: plot 26 at x -107 mid-scroll).
-        // Wait for it to be hittable instead of tapping a
-        // mid-animation position.
-        XCTAssertTrue(waitHittable(plot, timeout: 10))
+        // Let the scroll settle, then tap directly: polling the frame
+        // is too slow to be useful (each AX re-resolve takes ~3.4s in
+        // run 48329955207, so a 10s poll only samples ~3 times).
+        settle(seconds: 3)
         plot.tap()
         XCTAssertTrue(app.navigationBars["Build"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Farm"].waitForExistence(timeout: 5))
@@ -207,31 +208,20 @@ final class RetentionAcceptanceUITests: XCTestCase {
         // The zoom + scroll animation settles ~1.25s after the tap; the
         // district button is huge, so its center is only hittable once
         // the scroll has centered it (CI run 48302943892: the tap's hit
-        // point was y 455, off-screen, mid-animation). Wait for it to
-        // be hittable instead of tapping a mid-animation position.
+        // point was y 455, off-screen, mid-animation). Let the scroll
+        // settle, then tap directly (see the plot tap above: polling
+        // the frame is too slow, ~3.4s per AX re-resolve).
         let district = app.buttons["worldmap-city-district"]
-        XCTAssertTrue(waitHittable(district, timeout: 10))
+        settle(seconds: 3)
         district.tap()
         XCTAssertTrue(app.staticTexts["Emberhold"].waitForExistence(timeout: 5))
     }
 
-    /// Poll until the element's center is on screen (inside the
-    /// 874x402 landscape frame), up to `timeout` seconds.
-    /// waitForExistence only proves the element is in the tree; a huge
-    /// or mid-animation element can exist without being tappable.
-    /// Poll the FRAME, not isHittable: accessing isHittable on an
-    /// off-screen element raises "Failed to determine hittability"
-    /// instead of returning false (CI run 48322979969, plot 26).
-    /// The frame is safe to read; a center on screen is tappable.
-    private func waitHittable(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
-        let end = Date().addingTimeInterval(timeout)
-        while Date() < end {
-            let f = element.frame
-            if f.midX >= 0 && f.midX <= 874 && f.midY >= 0 && f.midY <= 402 { return true }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
-        }
-        let f = element.frame
-        return f.midX >= 0 && f.midX <= 874 && f.midY >= 0 && f.midY <= 402
+    /// Run the runloop for a fixed duration, letting a camera scroll
+    /// settle before the next tap. Used where polling the element is
+    /// too slow (each AX re-resolve takes seconds on this tree).
+    private func settle(seconds: TimeInterval) {
+        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
     }
 
     private func dismissWelcomeBack(_ app: XCUIApplication) {

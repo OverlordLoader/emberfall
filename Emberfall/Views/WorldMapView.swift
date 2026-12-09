@@ -116,56 +116,102 @@ struct BottomActionBar: View {
 /// The camera tilt is a projection, not a view transform, so hit
 /// testing, scrolling and the depth sort all see the same coordinates
 /// the eye does.
+/// 2:1 isometric world geometry (review §3.3). The world is a grid of
+/// logical cells in (u,v); the ground plane projects to a diamond:
+///   P(u,v) = (32*(u-v) + 4096, 16*(u+v))
+/// At zoom 1.0 a ground tile is 64x32 projected points. The world is
+/// 128x128 cells (review: "at least 128x128"), so the projected canvas
+/// is 8192x4096. All world positions are cell coordinates; `project`
+/// turns them into canvas points. The inverse is `unproject`.
 enum WorldMapGeometry {
-    static let width: CGFloat = 1920
-    static let height: CGFloat = 1080
-    /// Ground-plane tilt: 1.0 is top-down flat, 0 is edge-on. 0.62 is
-    /// the slight three-quarter angle the design review calls for.
-    static let tilt: CGFloat = 0.62
-    /// Vertical margin so tall buildings at the top of the world
-    /// don't clip the canvas edge.
-    static let horizon: CGFloat = 120
+    /// World extent, in logical cells per side.
+    static let cells: CGFloat = 128
+    /// Projected tile size at zoom 1.0 (2:1 isometric, 64x32).
+    static let tileW: CGFloat = 64
+    static let tileH: CGFloat = 32
+    /// X offset so the diamond's west corner sits at x=0.
+    static let xOffset: CGFloat = 4096
 
-    /// Project a world point onto the tilted screen plane.
+    /// Projected canvas width (the diamond spans u-v in (-128,128)).
+    static let width: CGFloat = 8192
+    /// Projected canvas height (u+v in [0,256)).
+    static var projectedHeight: CGFloat { 4096 }
+    /// World height in cells (kept for the fit calculation's shape).
+    static let height: CGFloat = 4096
+
+    /// Project a cell coordinate (u,v) onto the isometric canvas.
     static func project(_ p: CGPoint) -> CGPoint {
-        CGPoint(x: p.x, y: p.y * tilt + horizon)
+        CGPoint(x: 32 * (p.x - p.y) + xOffset, y: 16 * (p.x + p.y))
     }
 
-    /// Projected height of the world frame (the canvas frame height).
-    static var projectedHeight: CGFloat { height * tilt + horizon + 40 }
+    /// Inverse of `project`: a canvas point back to cell coordinates.
+    static func unproject(_ p: CGPoint) -> CGPoint {
+        let dx = p.x - xOffset
+        return CGPoint(x: dx / 64 + p.y / 32, y: p.y / 32 - dx / 64)
+    }
 
-    /// 0 Capital district — the city grid, one district of the map.
-    static let capital = CGRect(x: 120, y: 340, width: 640, height: 480)
+    /// Projected bounding box of a cell rect (its four corners).
+    static func projectedRect(for cellRect: CGRect) -> CGRect {
+        let corners = [
+            project(CGPoint(x: cellRect.minX, y: cellRect.minY)),
+            project(CGPoint(x: cellRect.maxX, y: cellRect.minY)),
+            project(CGPoint(x: cellRect.maxX, y: cellRect.maxY)),
+            project(CGPoint(x: cellRect.minX, y: cellRect.maxY)),
+        ]
+        let xs = corners.map(\.x), ys = corners.map(\.y)
+        return CGRect(x: xs.min()!, y: ys.min()!,
+                      width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+    }
+
+    /// 0 Capital district — 16x16 cells centred on the world (64,64).
+    static let capital = CGRect(x: 56, y: 56, width: 16, height: 16)
+    /// 1 Near wilds — north of the capital (resource nodes, gathering).
+    static let nearWilds = CGRect(x: 48, y: 32, width: 32, height: 24)
     /// 2 Frost dens — the PvE march targets (live nodes from the sim).
-    static let frostDens = CGRect(x: 880, y: 100, width: 560, height: 420)
+    static let frostDens = CGRect(x: 80, y: 24, width: 32, height: 32)
     /// 3 Alliance territory — locked until Alliance (Package B).
-    static let alliance = CGRect(x: 880, y: 600, width: 560, height: 400)
+    static let alliance = CGRect(x: 80, y: 72, width: 32, height: 32)
     /// 4 Frostfront expedition — locked until the near wilds are cleared.
-    static let frostfront = CGRect(x: 1500, y: 100, width: 360, height: 420)
+    static let frostfront = CGRect(x: 104, y: 8, width: 24, height: 32)
     /// 5 Thaw War / KvK — endgame, locked.
-    static let thawWar = CGRect(x: 1500, y: 600, width: 360, height: 400)
-    /// The river runs along the bottom edge of the world.
-    static let riverBand = CGRect(x: 0, y: 1020, width: 1920, height: 60)
-    /// Capital east gate — where marches and the patrol leave the city.
-    static var capitalGate: CGPoint { CGPoint(x: capital.maxX, y: capital.midY) }
+    static let thawWar = CGRect(x: 104, y: 88, width: 24, height: 32)
+    /// The river runs as a diagonal band (u+v in [200,204)) across the
+    /// lower wilds; this is its projected bounding box, for the life
+    /// layer's shimmer. P.x in [2304,5888], P.y in [3200,3264].
+    static let riverBand = CGRect(x: 2304, y: 3200, width: 3584, height: 64)
+    /// Frozen pond, in the southeast wilds (cell 100,100).
+    static var pondCell: CGPoint { CGPoint(x: 100, y: 100) }
+    /// Capital east gate — where marches and the patrol leave the city
+    /// (the district's east edge midpoint, cell 72,64).
+    static var capitalGateCell: CGPoint { CGPoint(x: 72, y: 64) }
+    /// Capital south gate (the district's south corner, cell 64,72).
+    static var capitalSouthGateCell: CGPoint { CGPoint(x: 64, y: 72) }
+    /// Projected points for the gates (callers that need canvas points).
+    static var capitalGate: CGPoint { project(capitalGateCell) }
+    static var capitalSouthGate: CGPoint { project(capitalSouthGateCell) }
 
     /// The district is an 8x8 grid of plots (the build grid shows
-    /// these borders, and only in build/move mode). Buildings sit in
-    /// their slot's cell; the Citadel's footprint spans two cells.
-    static let cellWidth: CGFloat = 80   // capital.width / 8
-    static let cellHeight: CGFloat = 60  // capital.height / 8
-
-    /// Center of a plot cell, in world coordinates.
-    static func cellCenter(slot: Int) -> CGPoint {
-        CGPoint(x: capital.minX + CGFloat(slot % 8) * cellWidth + cellWidth / 2,
-                y: capital.minY + CGFloat(slot / 8) * cellHeight + cellHeight / 2)
+    /// these borders, and only in build/move mode). Each plot is 2x2
+    /// cells; the Citadel's footprint spans more (review §4.1: 3x3).
+    /// A plot's cell origin:
+    static func plotCell(slot: Int) -> CGPoint {
+        CGPoint(x: capital.minX + CGFloat(slot % 8) * 2,
+                y: capital.minY + CGFloat(slot / 8) * 2)
     }
 
-    /// Where a building stands: the bottom-center of its cell, so the
-    /// block rises out of its plot with ground contact.
+    /// Center of a plot cell, in CELL coordinates (project it to
+    /// draw). The plot is 2x2 cells; its centre is (u+1, v+1).
+    static func cellCenter(slot: Int) -> CGPoint {
+        let o = plotCell(slot: slot)
+        return CGPoint(x: o.x + 1, y: o.y + 1)
+    }
+
+    /// Where a building stands, in CELL coordinates (project it to
+    /// draw): halfway between its plot's centre and the front (south)
+    /// corner, so the block rises out of its plot with ground contact.
     static func cellGround(slot: Int) -> CGPoint {
-        let c = cellCenter(slot: slot)
-        return CGPoint(x: c.x, y: c.y + 14)
+        let o = plotCell(slot: slot)
+        return CGPoint(x: o.x + 1.5, y: o.y + 1.5)
     }
 
     /// Display size of a building block: the Citadel is multi-tile,
@@ -211,8 +257,9 @@ struct WorldMapCanvas: View {
         }
     }
 
-    /// Where a frost-den node (grid x/y) sits inside the dens region.
-    /// Offline the wilds are 24x24; online the fetched bbox is 64x64.
+    /// Where a frost-den node (grid x/y) sits inside the dens region,
+    /// in CELL coordinates (the layer projects it). Offline the wilds
+    /// are 24x24; online the fetched bbox is 64x64.
     func densPoint(gridX: Int, gridY: Int) -> CGPoint {
         let grid = game.mode == .offline ? 24 : 64
         let ox = game.mode == .offline ? 0 : game.mapOriginX
@@ -220,8 +267,8 @@ struct WorldMapCanvas: View {
         let nx = CGFloat(gridX - ox) / CGFloat(max(1, grid - 1))
         let ny = CGFloat(gridY - oy) / CGFloat(max(1, grid - 1))
         let r = WorldMapGeometry.frostDens
-        return CGPoint(x: r.minX + 44 + nx * (r.width - 88),
-                       y: r.minY + 64 + ny * (r.height - 128))
+        return CGPoint(x: r.minX + 2 + nx * (r.width - 4),
+                       y: r.minY + 2 + ny * (r.height - 4))
     }
 
     private var undefeatedNodes: [NodeView] { game.nodes.filter { !$0.defeated } }
@@ -240,7 +287,6 @@ struct WorldMapCanvas: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             terrainLayer
-            waterLayer
             roadLayer
             scatterLayer
             regionLabelsLayer
@@ -315,220 +361,149 @@ struct WorldMapCanvas: View {
     // (Ember palette #65754C / #70442E), frost snow/ice in the wilds
     // (Frost palette #E2EDF4 / #A4C6D6). The dark grid is gone.
 
+    // MARK: - Terrain (2:1 isometric diamond tiles, review §3.3 / §5.2)
+    //
+    // The ground is a Canvas: every world cell is one diamond tile
+    // (64x32 projected at zoom 1.0), drawn with the World Pack texture
+    // skewed into the diamond by an affine transform. The tile's
+    // opposite edges match on disk (pixel check, Dec 9), so the
+    // diamonds tile seamlessly. The biome is per-region: warm city
+    // ground in the district, snow in the wilds, ice in the
+    // Frostfront, grassland in the Alliance territory. The river is a
+    // diagonal band of river tiles; the frozen pond is one diamond
+    // image at its cell. The Canvas renders once (the terrain is
+    // static); the ScrollView scales it for the camera.
+
     private var terrainLayer: some View {
         let theme = ThemePack.active
-        return ZStack(alignment: .topLeading) {
-            // Wilds snow under everything (terrain-wilds-snow.png).
-            terrainTiles(in: CGRect(x: 0, y: 0, width: WorldMapGeometry.width, height: WorldMapGeometry.height),
-                         image: theme.terrain("wildsSnow"),
-                         colors: [Color(hex: "E2EDF4"), Color(hex: "D8E5F0")])
-            // City ground: warm grassland (terrain-city-ground.png +
-            // variant, alternating so the grid does not look stamped).
-            terrainTiles(in: WorldMapGeometry.capital,
-                         image: theme.terrain("city"), altImage: theme.terrain("cityAlt"),
-                         colors: [Color(hex: "65754C"), Color(hex: "5E6E46")])
-            // Dirt patches in the district (terrain-city-ground-variant).
-            terrainTiles(in: CGRect(x: WorldMapGeometry.capital.minX + 80,
-                                    y: WorldMapGeometry.capital.minY + 240,
-                                    width: 480, height: 180),
-                         image: theme.terrain("cityAlt"),
-                         colors: [Color(hex: "70442E"), Color(hex: "7A4E33")])
-            // Ice in the Frostfront (terrain-wilds-ice.png).
-            terrainTiles(in: WorldMapGeometry.frostfront,
-                         image: theme.terrain("wildsIce"),
-                         colors: [Color(hex: "A4C6D6"), Color(hex: "9ABED2")])
-            // Grassland in the alliance territory (city ground + variant).
-            terrainTiles(in: WorldMapGeometry.alliance,
-                         image: theme.terrain("city"), altImage: theme.terrain("cityAlt"),
-                         colors: [Color(hex: "5E6E46"), Color(hex: "65754C")])
-            // Plaza stone around the Citadel (terrain-plaza-stone.png).
-            plazaStone
-            // Farm crops: growing rows south of the Farm's plot.
-            cropRows
+        let city = theme.terrain("city").flatMap { UIImage(named: $0) }
+        let cityAlt = theme.terrain("cityAlt").flatMap { UIImage(named: $0) }
+        let snow = theme.terrain("wildsSnow").flatMap { UIImage(named: $0) }
+        let ice = theme.terrain("wildsIce").flatMap { UIImage(named: $0) }
+        let plaza = theme.terrain("plaza").flatMap { UIImage(named: $0) }
+        let river = theme.worldWater("river").flatMap { UIImage(named: $0) }
+        let pond = theme.worldWater("pond").flatMap { UIImage(named: $0) }
+        return Canvas { context, _ in
+            // Snow base under everything (the wilds).
+            var world = Path()
+            world.move(to: WorldMapGeometry.project(CGPoint(x: 0, y: 0)))
+            world.addLine(to: WorldMapGeometry.project(CGPoint(x: 128, y: 0)))
+            world.addLine(to: WorldMapGeometry.project(CGPoint(x: 128, y: 128)))
+            world.addLine(to: WorldMapGeometry.project(CGPoint(x: 0, y: 128)))
+            world.closeSubpath()
+            context.fill(world, with: .color(Color(hex: "E2EDF4")))
+            // One diamond tile per cell, biome by region.
+            for v in 0..<128 {
+                for u in 0..<128 {
+                    let (img, cols) = terrainTileFor(u: u, v: v, city: city, cityAlt: cityAlt, snow: snow, ice: ice)
+                    drawDiamondTile(&context, u: u, v: v, image: img, colors: cols)
+                }
+            }
+            // Plaza stone: the Citadel's 3x3 cells.
+            let c = WorldMapGeometry.plotCell(slot: 27)
+            for dv in -1...1 {
+                for du in -1...1 {
+                    drawDiamondTile(&context, u: Int(c.x) + du, v: Int(c.y) + dv, image: plaza,
+                                    colors: [Color(hex: "30231D"), Color(hex: "2A2018")])
+                }
+            }
+            // River band: diagonal strip u+v in [200,204).
+            if let river {
+                for s in 200..<204 {
+                    for u in 0..<128 {
+                        let v = s - u
+                        guard v >= 0 && v < 128 else { continue }
+                        drawDiamondTile(&context, u: u, v: v, image: river,
+                                        colors: [Color(hex: "277EAD")])
+                    }
+                }
+            }
+            // Frozen pond: one diamond image spanning its 4x4 cells.
+            if let pond {
+                drawDiamondImage(&context, u0: 98, v0: 98, cells: 4, image: pond)
+            }
         }
+        .frame(width: WorldMapGeometry.width, height: WorldMapGeometry.projectedHeight)
     }
 
-    /// Plaza stone around the Citadel's cell: a 2x2 run of plaza tiles
-    /// centred on the Citadel.
-    private var plazaStone: some View {
-        let c = WorldMapGeometry.cellCenter(slot: 27)
-        return terrainTiles(in: CGRect(x: c.x - WorldArt.tile, y: c.y - WorldArt.tile,
-                                       width: WorldArt.tile * 2, height: WorldArt.tile * 2),
-                            image: ThemePack.active.terrain("plaza"),
-                            colors: [Color(hex: "30231D"), Color(hex: "2A2018")])
+    /// The terrain texture for a cell: region first, then snow.
+    /// Alternates the city tile with its variant so the ground does
+    /// not look stamped. The river band and the pond draw on top of
+    /// the snow underneath (see terrainLayer).
+    private func terrainTileFor(u: Int, v: Int, city: UIImage?, cityAlt: UIImage?,
+                                snow: UIImage?, ice: UIImage?)
+    -> (image: UIImage?, colors: [Color]) {
+        let pt = CGPoint(x: CGFloat(u), y: CGFloat(v))
+        let alt = (u + v) % 2 == 0
+        if WorldMapGeometry.capital.contains(pt) {
+            return (alt ? city : cityAlt, [Color(hex: "65754C"), Color(hex: "5E6E46")])
+        }
+        if WorldMapGeometry.frostfront.contains(pt) {
+            return (ice, [Color(hex: "A4C6D6"), Color(hex: "9ABED2")])
+        }
+        if WorldMapGeometry.alliance.contains(pt) {
+            return (alt ? city : cityAlt, [Color(hex: "5E6E46"), Color(hex: "65754C")])
+        }
+        if WorldMapGeometry.nearWilds.contains(pt) {
+            return (alt ? cityAlt : city, [Color(hex: "70442E"), Color(hex: "7A4E33")])
+        }
+        return (snow, [Color(hex: "E2EDF4"), Color(hex: "D8E5F0")])
     }
 
-    /// Crop rows: alternating green/gold strips, the farm's fields.
+    /// Draw one terrain tile as a diamond: the square texture skewed
+    /// into the cell's diamond by an affine transform. (1,0) maps to
+    /// the east edge (32,16), (0,1) to the west edge (-32,16), so the
+    /// unit square becomes the 64x32 diamond. No image: a flat
+    /// diamond in the region colour, so the ground never blanks.
+    private func drawDiamondTile(_ context: inout GraphicsContext, u: Int, v: Int,
+                                 image: UIImage?, colors: [Color]) {
+        let p = WorldMapGeometry.project(CGPoint(x: CGFloat(u), y: CGFloat(v)))
+        context.saveGState()
+        context.concatenate(CGAffineTransform(a: 32, b: 16, c: -32, d: 16, tx: p.x, ty: p.y))
+        if let image {
+            context.draw(Image(uiImage: image), in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        } else {
+            context.fill(Path(CGRect(x: 0, y: 0, width: 1, height: 1)),
+                         with: .color(colors[(u + v) % colors.count]))
+        }
+        context.restoreGState()
+    }
+
+    /// Draw one image as a diamond spanning `cells` x `cells` cells
+    /// from (u0,v0): the image's square maps to the big diamond.
+    private func drawDiamondImage(_ context: inout GraphicsContext, u0: Int, v0: Int,
+                                  cells: Int, image: UIImage) {
+        let p = WorldMapGeometry.project(CGPoint(x: CGFloat(u0), y: CGFloat(v0)))
+        let s = CGFloat(cells)
+        context.saveGState()
+        context.concatenate(CGAffineTransform(a: 32 * s, b: 16 * s, c: -32 * s, d: 16 * s, tx: p.x, ty: p.y))
+        context.draw(Image(uiImage: image), in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        context.restoreGState()
+    }
+
+    /// Crop rows: alternating green/gold strips, the farm's fields,
+    /// south of the Farm's ground point (projected space).
     private var cropRows: some View {
         guard let farm = districtBuildings.first(where: { $0.type == .farm }) else { return AnyView(EmptyView()) }
-        let g = WorldMapGeometry.cellGround(slot: farm.slot)
+        let g = WorldMapGeometry.project(WorldMapGeometry.cellGround(slot: farm.slot))
         return AnyView(ZStack(alignment: .topLeading) {
             ForEach(0..<4, id: \.self) { r in
                 RoundedRectangle(cornerRadius: 4)
                     .fill(r % 2 == 0 ? Color(hex: "7A9159") : Color(hex: "E9AD51").opacity(0.8))
                     .frame(width: 200, height: 10)
-                    .offset(x: WorldMapGeometry.project(CGPoint(x: g.x - 100, y: g.y + 46 + CGFloat(r) * 16)).x,
-                            y: WorldMapGeometry.project(CGPoint(x: g.x - 100, y: g.y + 46 + CGFloat(r) * 16)).y)
+                    .offset(x: g.x - 100, y: g.y + 46 + CGFloat(r) * 16)
             }
         })
     }
 
-    /// A grid of terrain tiles at WorldArt.tile size, squashed by the
-    /// camera tilt. The real 512px tiles drop into these frames; when
-    /// the theme has no image for the key, the warm colour + pebbles
-    /// fallback draws instead so the ground never blanks. The tile's
-    /// own art carries the texture — the diamond pattern inside is
-    /// squashed by the tilt exactly like the placeholder was, and the
-    /// opposite edges match (pixel check, Dec 9), so the grid tiles
-    /// seamlessly. The in-engine screenshot is the proof.
-    private func terrainTiles(in rect: CGRect, image: String? = nil, altImage: String? = nil,
-                              colors: [Color]) -> some View {
-        let cols = Int(ceil(rect.width / WorldArt.tile))
-        let rows = Int(ceil(rect.height / WorldArt.tile))
-        let tileH = WorldArt.tile * WorldMapGeometry.tilt
-        let hasImage = image.map { UIImage(named: $0) != nil } ?? false
-        return ZStack(alignment: .topLeading) {
-            ForEach(0..<rows, id: \.self) { r in
-                ForEach(0..<cols, id: \.self) { c in
-                    let origin = WorldMapGeometry.project(CGPoint(
-                        x: rect.minX + CGFloat(c) * WorldArt.tile,
-                        y: rect.minY + CGFloat(r) * WorldArt.tile))
-                    if hasImage {
-                        let name = ((r + c) % 2 == 0 ? image : (altImage ?? image)) ?? ""
-                        Image(name).resizable()
-                            .frame(width: WorldArt.tile, height: tileH)
-                            .offset(x: origin.x, y: origin.y)
-                    } else {
-                        Rectangle()
-                            .fill(colors[(r + c) % colors.count])
-                            .frame(width: WorldArt.tile, height: tileH)
-                            .offset(x: origin.x, y: origin.y)
-                        // Two pebbles per tile, hashed positions (up close only).
-                        if showDetail {
-                            ForEach(0..<2, id: \.self) { k in
-                                let p = scatterHash(r * 31 + c * 7 + k * 13, in: CGRect(
-                                    x: rect.minX + CGFloat(c) * WorldArt.tile,
-                                    y: rect.minY + CGFloat(r) * WorldArt.tile,
-                                    width: WorldArt.tile, height: WorldArt.tile))
-                                let pp = WorldMapGeometry.project(p)
-                                Circle()
-                                    .fill(Color.white.opacity(0.05))
-                                    .frame(width: 7, height: 7)
-                                    .offset(x: pp.x, y: pp.y)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 
-    // MARK: - Water
-
-    private var waterLayer: some View {
-        let theme = ThemePack.active
-        return ZStack(alignment: .topLeading) {
-            // River along the bottom edge (water-river.png): the tile
-            // is a vertical strip, rotated 90° so the water runs along
-            // the band. A second, unrotated run forms the river on the
-            // east edge. Falls back to the solid band if the art is out.
-            if let river = theme.worldWater("river"), UIImage(named: river) != nil {
-                riverTiles(river)
-                riverEast(river)
-            } else {
-                riverPath.fill(Color(hex: "587A98"))
-            }
-            // Frozen pond in the Frostfront (water-frozen-pond.png):
-            // the PNG is a diamond with transparent corners, so it
-            // composites straight onto the ice — no ellipse needed.
-            let pond = WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.frostfront.midX,
-                                                        y: WorldMapGeometry.frostfront.midY + 60))
-            if let pondName = theme.worldWater("pond"), UIImage(named: pondName) != nil {
-                Image(pondName).resizable()
-                    .frame(width: 200, height: 68)
-                    .offset(x: pond.x - 100, y: pond.y - 34)
-            } else {
-                Ellipse()
-                    .fill(Color(hex: "A4C6D6"))
-                    .frame(width: 200, height: 68)
-                    .offset(x: pond.x - 100, y: pond.y - 34)
-                    .overlay(
-                        Ellipse().stroke(Color.white.opacity(0.7), lineWidth: 3)
-                            .frame(width: 200, height: 68)
-                            .offset(x: pond.x - 100, y: pond.y - 34)
-                    )
-                // Pond cracks.
-                Path { p in
-                    let a = WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.frostfront.midX - 60,
-                                                             y: WorldMapGeometry.frostfront.midY + 100))
-                    let b = WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.frostfront.midX + 10,
-                                                             y: WorldMapGeometry.frostfront.midY + 120))
-                    let c = WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.frostfront.midX + 70,
-                                                             y: WorldMapGeometry.frostfront.midY + 105))
-                    p.move(to: a); p.addLine(to: b); p.addLine(to: c)
-                }
-                .stroke(Color(hex: "587A98"), lineWidth: 2)
-            }
-        }
-    }
-
-    /// The bottom river band: four rotated river tiles side by side.
-    /// The tile is a vertical strip (water top-to-bottom, transparent
-    /// sides); rotated 90° the water runs left-to-right and the
-    /// transparent sides become the soft banks. The band is 60 world
-    /// points tall, so the squashed tile is 60 * tilt tall on the
-    /// tilted plane. The seam between tiles is the tile's original
-    /// top/bottom edge — the screenshot is the check for it.
-    private func riverTiles(_ name: String) -> some View {
-        let y = WorldMapGeometry.project(CGPoint(x: 0, y: 1020)).y
-        let h = 60.0 * WorldMapGeometry.tilt
-        return ZStack(alignment: .topLeading) {
-            ForEach(0..<4, id: \.self) { i in
-                Image(name).resizable()
-                    .frame(width: 512, height: 512)
-                    .rotationEffect(.degrees(90))
-                    .scaleEffect(x: 1, y: h / 512.0)
-                    .frame(width: 512, height: h)
-                    .offset(x: CGFloat(i) * 512, y: y)
-            }
-        }
-    }
-
-    /// The river on the east edge, unrotated as the tile intends:
-    /// two 512-tall tiles stacked down the world's y axis, each
-    /// squashed by the tilt so they tile on the ground plane.
-    private func riverEast(_ name: String) -> some View {
-        let h = 512.0 * WorldMapGeometry.tilt
-        return ZStack(alignment: .topLeading) {
-            ForEach(0..<2, id: \.self) { i in
-                Image(name).resizable()
-                    .frame(width: 60, height: h)
-                    .offset(x: WorldMapGeometry.width - 60,
-                            y: WorldMapGeometry.project(CGPoint(x: 0, y: CGFloat(i) * 512)).y)
-            }
-        }
-    }
-
-    private var riverPath: Path {
-        var p = Path()
-        let top: (CGFloat) -> CGPoint = { x in
-            WorldMapGeometry.project(CGPoint(x: x, y: 1040 + 10 * sin(x / 240)))
-        }
-        p.move(to: top(0))
-        p.addLine(to: top(1920))
-        p.addLine(to: CGPoint(x: 1920, y: WorldMapGeometry.projectedHeight))
-        p.addLine(to: CGPoint(x: 0, y: WorldMapGeometry.projectedHeight))
-        p.closeSubpath()
-        return p
-    }
-
-    // MARK: - Roads (terrain-road-dirt.png strips)
+    // MARK: - Roads (terrain-road-dirt.png strips, in cells)
     //
-    // Roads are L-shaped (horizontal + vertical legs) so the square
-    // dirt tiles lay flat along them: a dirt bed stroke under, road
-    // tiles on top every 64 world points. The tiles tile along both
-    // axes (opposite edges match on disk); the screenshot is the
-    // visual check for the 3.9 left-right edge variation.
+    // Roads are L-shaped (horizontal + vertical legs) along cell
+    // polylines: a dirt bed stroke under, road tiles on top every
+    // 64 projected points. The tiles tile along both axes (opposite
+    // edges match on disk); the screenshot is the visual check for
+    // the 3.9 left-right edge variation.
 
     private var roadLayer: some View {
         let theme = ThemePack.active
@@ -542,38 +517,44 @@ struct WorldMapCanvas: View {
         }
     }
 
+    /// Roads as cell polylines (projected by roadPath/roadTiles).
     private var roadPolylines: [[CGPoint]] {
         [
             // Capital east gate -> Frost dens (L-shaped: east, then north).
-            [WorldMapGeometry.capitalGate, CGPoint(x: 880, y: 580),
-             CGPoint(x: 880, y: 310), CGPoint(x: 1160, y: 310)],
+            [WorldMapGeometry.capitalGateCell, CGPoint(x: 96, y: 64),
+             CGPoint(x: 96, y: 40)],
             // Capital south gate -> Alliance territory (south, then east).
-            [CGPoint(x: WorldMapGeometry.capital.midX, y: WorldMapGeometry.capital.maxY),
-             CGPoint(x: 440, y: 900), CGPoint(x: 1160, y: 900),
-             CGPoint(x: 1160, y: 800)],
+            [WorldMapGeometry.capitalSouthGateCell, CGPoint(x: 64, y: 88),
+             CGPoint(x: 96, y: 88)],
             // Frost dens -> Frostfront.
-            [CGPoint(x: WorldMapGeometry.frostDens.maxX, y: WorldMapGeometry.frostDens.midY),
-             CGPoint(x: WorldMapGeometry.frostfront.midX, y: WorldMapGeometry.frostfront.midY)],
+            [CGPoint(x: 96, y: 40), CGPoint(x: 116, y: 24)],
             // Alliance territory -> Thaw War.
-            [CGPoint(x: WorldMapGeometry.alliance.maxX, y: 800),
-             CGPoint(x: WorldMapGeometry.thawWar.midX, y: 800)],
+            [CGPoint(x: 96, y: 88), CGPoint(x: 116, y: 104)],
         ]
     }
 
-    /// Road tiles along a polyline, one 64pt tile per 64 world points,
-    /// centred on the path and squashed by the tilt like the terrain.
+    /// Road tiles along a polyline, one diamond tile per 64 projected
+    /// points, centred on the path. A Canvas draws the road texture
+    /// skewed into each 64x32 diamond (same transform as the terrain).
+    /// The dirt bed (roadPath) is under.
     private func roadTiles(along points: [CGPoint], image: String) -> some View {
-        ZStack(alignment: .topLeading) {
-            ForEach(Array(roadTilePoints(along: points).enumerated()), id: \.offset) { _, p in
-                let pp = WorldMapGeometry.project(p)
-                Image(image).resizable()
-                    .frame(width: 64, height: 64 * WorldMapGeometry.tilt)
-                    .offset(x: pp.x - 32, y: pp.y - 32 * WorldMapGeometry.tilt)
+        let projected = points.map { WorldMapGeometry.project($0) }
+        let centres = roadTilePoints(along: projected)
+        guard let uiImage = UIImage(named: image) else { return AnyView(EmptyView()) }
+        return AnyView(Canvas { context, _ in
+            for p in centres {
+                context.saveGState()
+                context.concatenate(CGAffineTransform(a: 32, b: 16, c: -32, d: 16, tx: p.x, ty: p.y - 16))
+                context.draw(Image(uiImage: uiImage), in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                context.restoreGState()
             }
         }
+        .frame(width: WorldMapGeometry.width, height: WorldMapGeometry.projectedHeight))
     }
 
-    /// Centres for the road tiles: walk each leg in 64pt steps.
+    /// Centres for the road tiles: walk each leg in 64 projected
+    /// points. Takes PROJECTED points (the polyline is projected
+    /// first, so the spacing is even on screen).
     private func roadTilePoints(along points: [CGPoint]) -> [CGPoint] {
         var out: [CGPoint] = []
         for i in 0..<(points.count - 1) {
@@ -623,8 +604,8 @@ struct WorldMapCanvas: View {
             // Thaw War: burnt trees and basalt rock.
             scatterFull(in: WorldMapGeometry.thawWar, count: 10, kinds: [.burnt, .basalt])
             // Wilds band between districts: mixed.
-            scatterFull(in: CGRect(x: 780, y: 540, width: 80, height: 420), count: 6, kinds: [.pine, .bush, .grass])
-            scatterFull(in: CGRect(x: 60, y: 60, width: 700, height: 220), count: 8, kinds: [.pine, .oak, .bush])
+            scatterFull(in: CGRect(x: 72, y: 48, width: 8, height: 32), count: 6, kinds: [.pine, .bush, .grass])
+            scatterFull(in: CGRect(x: 8, y: 8, width: 40, height: 24), count: 8, kinds: [.pine, .oak, .bush])
         }
     }
 
@@ -714,26 +695,27 @@ struct WorldMapCanvas: View {
     }
 
     private func regionLabel(for stage: WorldMapExpansion.Stage, at rect: CGRect, subtitle: String) -> some View {
-        let p = WorldMapGeometry.project(CGPoint(x: rect.minX + 14, y: rect.minY + 10))
+        // `rect` is in cells; the label sits at the region's projected
+        // bounding box, offset in projected points.
+        let bounds = WorldMapGeometry.projectedRect(for: rect)
         return VStack(alignment: .leading, spacing: 2) {
             Text(stage.title).font(.headline).bold().foregroundColor(.white)
                 .shadow(color: .black.opacity(0.6), radius: 2)
             Text(subtitle).font(.caption).foregroundColor(.white.opacity(0.85))
                 .shadow(color: .black.opacity(0.6), radius: 2)
         }
-        .offset(x: p.x, y: p.y)
+        .offset(x: bounds.minX + 14, y: bounds.minY + 10)
         .accessibilityIdentifier("worldmap-region-\(stage.rawValue)")
     }
 
     /// A locked region: greyed out, lock icon, requirement — never a
     /// dead button, just the expansion order stated on the map.
     private func lockedRegion(for stage: WorldMapExpansion.Stage, in rect: CGRect) -> some View {
-        let top = WorldMapGeometry.project(CGPoint(x: rect.minX, y: rect.minY))
-        let h = rect.height * WorldMapGeometry.tilt
+        let bounds = WorldMapGeometry.projectedRect(for: rect)
         return ZStack {
             RoundedRectangle(cornerRadius: 16)
                 .fill(Color.black.opacity(0.45))
-                .frame(width: rect.width, height: h)
+                .frame(width: bounds.width, height: bounds.height)
             VStack(spacing: 6) {
                 Image(systemName: "lock.fill").font(.title2).foregroundColor(.white.opacity(0.9))
                 Text(stage.title).font(.headline).bold().foregroundColor(.white)
@@ -742,9 +724,9 @@ struct WorldMapCanvas: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 12)
             }
-            .frame(width: rect.width, height: h)
+            .frame(width: bounds.width, height: bounds.height)
         }
-        .offset(x: top.x, y: top.y)
+        .offset(x: bounds.minX, y: bounds.minY)
         .accessibilityIdentifier("worldmap-region-\(stage.rawValue)")
     }
 
@@ -768,16 +750,18 @@ struct WorldMapCanvas: View {
         }
     }
 
+    /// Near-wilds resource nodes, in cell coordinates (projected by
+    /// the layer). Around the capital, in the near wilds.
     private var resourceNodes: [(name: String, icon: String, color: Color, point: CGPoint)] {
         [
-            ("Lumber Camp", "tree.fill", Color(hex: "7A5A2E"), CGPoint(x: 64, y: 260)),
-            ("Lumber Camp", "tree.fill", Color(hex: "7A5A2E"), CGPoint(x: 64, y: 640)),
-            ("Quarry", "mountain.2.fill", Color(hex: "6B7280"), CGPoint(x: 64, y: 920)),
-            ("Farmstead", "leaf.fill", Color(hex: "4ADE80"), CGPoint(x: 816, y: 170)),
-            ("Gold Vein", "dollarsign.circle.fill", Color(hex: "FBBF24"), CGPoint(x: 816, y: 560)),
-            ("Quarry", "mountain.2.fill", Color(hex: "6B7280"), CGPoint(x: 816, y: 780)),
-            ("Farmstead", "leaf.fill", Color(hex: "4ADE80"), CGPoint(x: 816, y: 960)),
-            ("Gold Vein", "dollarsign.circle.fill", Color(hex: "FBBF24"), CGPoint(x: 820, y: 60)),
+            ("Lumber Camp", "tree.fill", Color(hex: "7A5A2E"), CGPoint(x: 48, y: 40)),
+            ("Lumber Camp", "tree.fill", Color(hex: "7A5A2E"), CGPoint(x: 48, y: 72)),
+            ("Quarry", "mountain.2.fill", Color(hex: "6B7280"), CGPoint(x: 56, y: 24)),
+            ("Farmstead", "leaf.fill", Color(hex: "4ADE80"), CGPoint(x: 80, y: 56)),
+            ("Gold Vein", "dollarsign.circle.fill", Color(hex: "FBBF24"), CGPoint(x: 88, y: 64)),
+            ("Quarry", "mountain.2.fill", Color(hex: "6B7280"), CGPoint(x: 88, y: 80)),
+            ("Farmstead", "leaf.fill", Color(hex: "4ADE80"), CGPoint(x: 72, y: 80)),
+            ("Gold Vein", "dollarsign.circle.fill", Color(hex: "FBBF24"), CGPoint(x: 96, y: 48)),
         ]
     }
 
@@ -827,17 +811,17 @@ struct WorldMapCanvas: View {
         }
     }
 
-    /// The Walls are the fence around the district edge (prop-fence.png).
+    /// The Walls are the fence around the district edge (prop-fence.png):
+    /// four segments along the north edge (v = minY) and four along the
+    /// south edge (v = maxY), in cells.
     private var districtBase: some View {
         let r = WorldMapGeometry.capital
         return ZStack(alignment: .topLeading) {
             ForEach(0..<4, id: \.self) { i in
-                scatterProp(.fence, at: CGPoint(x: r.minX + 40 + CGFloat(i) * (WorldArt.fenceWidth + 8),
-                                                y: r.minY + 2))
+                scatterProp(.fence, at: CGPoint(x: r.minX + 2 + CGFloat(i) * 4, y: r.minY + 1))
             }
             ForEach(0..<4, id: \.self) { i in
-                scatterProp(.fence, at: CGPoint(x: r.minX + 40 + CGFloat(i) * (WorldArt.fenceWidth + 8),
-                                                y: r.maxY - 2))
+                scatterProp(.fence, at: CGPoint(x: r.minX + 2 + CGFloat(i) * 4, y: r.maxY - 1))
             }
         }
     }
@@ -906,26 +890,27 @@ struct WorldMapCanvas: View {
 
     /// The build grid: plot borders show ONLY in build/move mode.
     /// Tapping a plot selects its building, or offers to build on it.
+    /// Each plot is a 2x2-cell diamond (128x64 projected); the button's
+    /// hit area is the diamond itself (contentShape), so adjacent
+    /// plots' bounding boxes — which overlap — never steal a tap.
     private var buildGridLayer: some View {
         ZStack(alignment: .topLeading) {
             ForEach(0..<64, id: \.self) { slot in
-                let col = slot % 8, row = slot / 8
-                let origin = WorldMapGeometry.project(CGPoint(
-                    x: WorldMapGeometry.capital.minX + CGFloat(col) * WorldMapGeometry.cellWidth,
-                    y: WorldMapGeometry.capital.minY + CGFloat(row) * WorldMapGeometry.cellHeight))
+                let o = WorldMapGeometry.plotCell(slot: slot)
+                let top = WorldMapGeometry.project(o)
                 let building = districtBuildings.first { $0.slot == slot }
                 Button(action: {
                     if let b = building { onSelectBuilding?(b) } else { onSelectSlot?(slot) }
                 }) {
-                    Rectangle()
+                    plotDiamond
                         .fill((building != nil ? Color(hex: "E9AD51") : Color.white)
                             .opacity(building != nil ? 0.18 : 0.06))
-                        .overlay(Rectangle().stroke(Color.white.opacity(0.45), lineWidth: 1))
-                        .frame(width: WorldMapGeometry.cellWidth,
-                               height: WorldMapGeometry.cellHeight * WorldMapGeometry.tilt)
+                        .overlay(plotDiamond.stroke(Color.white.opacity(0.45), lineWidth: 1))
+                        .frame(width: 128, height: 64)
                 }
                 .buttonStyle(.plain)
-                .offset(x: origin.x, y: origin.y)
+                .contentShape(plotDiamond)
+                .offset(x: top.x - 64, y: top.y)
                 .accessibilityIdentifier("city-plot-\(slot)")
                 .accessibilityLabel(building.map {
                     "\(ThemePack.active.building($0.type).name), level \($0.level)"
@@ -936,6 +921,17 @@ struct WorldMapCanvas: View {
         // every plot button reported 'city-build-grid' instead of
         // 'city-plot-<slot>' (CI run 48296964822). The grid needs no
         // identifier — the plot buttons carry their own.
+    }
+
+    /// A 2x2-cell plot as a diamond path (128x64 in its frame).
+    private var plotDiamond: Path {
+        var p = Path()
+        p.move(to: CGPoint(x: 64, y: 0))
+        p.addLine(to: CGPoint(x: 128, y: 32))
+        p.addLine(to: CGPoint(x: 64, y: 64))
+        p.addLine(to: CGPoint(x: 0, y: 32))
+        p.closeSubpath()
+        return p
     }
 
     // MARK: - Frost dens nodes (live march targets)
@@ -986,7 +982,8 @@ struct WorldMapCanvas: View {
     private var windmillPoint: CGPoint {
         guard let g = groundPoint(for: .lumber),
               let lumber = districtBuildings.first(where: { $0.type == .lumber }) else {
-            return CGPoint(x: 458, y: 428)
+            // Lumber (slot 1) ground point, isometric: (4160, 1872).
+            return CGPoint(x: 4160, y: 1872)
         }
         return CGPoint(x: g.x, y: g.y - WorldMapGeometry.displaySize(type: .lumber, level: lumber.level) - 8)
     }
@@ -1004,15 +1001,16 @@ struct WorldMapCanvas: View {
                                       y: g.y - WorldMapGeometry.displaySize(type: type, level: b.level)))
             }
         }
-        points.append(WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.minX + 20,
-                                                       y: WorldMapGeometry.capital.minY + 20)))
-        points.append(WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.maxX - 20,
-                                                       y: WorldMapGeometry.capital.minY + 20)))
+        points.append(WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.minX + 1,
+                                                       y: WorldMapGeometry.capital.minY + 1)))
+        points.append(WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.maxX - 1,
+                                                       y: WorldMapGeometry.capital.minY + 1)))
         return points
     }
 
     private var brazierPoint: CGPoint {
-        let c = groundPoint(for: .citadel) ?? CGPoint(x: 440, y: 530)
+        // Citadel (slot 27) ground point, isometric: (4096, 2032).
+        let c = groundPoint(for: .citadel) ?? CGPoint(x: 4096, y: 2032)
         return CGPoint(x: c.x, y: c.y + 42)
     }
 
@@ -1026,31 +1024,29 @@ struct WorldMapCanvas: View {
             .offset(x: p.x - WorldArt.brazier / 2, y: p.y - WorldArt.brazier)
     }
 
-    /// The river band on the tilted plane (for the moving shimmer).
-    private var riverBand: CGRect {
-        let y = WorldMapGeometry.project(CGPoint(x: 0, y: 1020)).y
-        return CGRect(x: 0, y: y, width: WorldMapGeometry.width, height: 60 * WorldMapGeometry.tilt)
-    }
+    /// The river band (for the moving shimmer): the geometry's
+    /// projected bounding box of the diagonal river strip.
+    private var riverBand: CGRect { WorldMapGeometry.riverBand }
 
-    /// The frozen pond's centre on the tilted plane (for the glint).
+    /// The frozen pond's centre (for the glint).
     private var pondPoint: CGPoint {
-        WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.frostfront.midX,
-                                         y: WorldMapGeometry.frostfront.midY + 60))
+        WorldMapGeometry.project(WorldMapGeometry.pondCell)
     }
 
-    /// The patrol marches the capital road to the dens and back.
+    /// The patrol marches the capital road to the dens and back
+    /// (cell waypoints, projected).
     private var patrolRoad: [CGPoint] {
-        [WorldMapGeometry.capitalGate, CGPoint(x: 880, y: 580),
-         CGPoint(x: 880, y: 310), CGPoint(x: 1160, y: 310)]
+        [WorldMapGeometry.capitalGateCell, CGPoint(x: 96, y: 64),
+         CGPoint(x: 96, y: 40)]
             .map { WorldMapGeometry.project($0) }
     }
 
-    /// Walls patrol: guards walking the north fence line.
+    /// Walls patrol: guards walking the north fence line (cells).
     private var fencePatrol: (from: CGPoint, to: CGPoint) {
-        (WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.minX + 60,
-                                          y: WorldMapGeometry.capital.minY + 8)),
-         WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.maxX - 60,
-                                          y: WorldMapGeometry.capital.minY + 8)))
+        (WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.minX + 2,
+                                          y: WorldMapGeometry.capital.minY + 1)),
+         WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.maxX - 2,
+                                          y: WorldMapGeometry.capital.minY + 1)))
     }
 
     /// Active marches as (road waypoints, progress, troops) for the dots.
@@ -1061,9 +1057,9 @@ struct WorldMapCanvas: View {
             guard total > 0 else { return nil }
             let progress = min(1, max(0, now.timeIntervalSince(m.departsAt) / total))
             let target = WorldMapGeometry.project(densPoint(gridX: m.tx, gridY: m.ty))
-            return ([WorldMapGeometry.project(WorldMapGeometry.capitalGate),
-                     WorldMapGeometry.project(CGPoint(x: 880, y: 580)),
-                     WorldMapGeometry.project(CGPoint(x: 880, y: 310)),
+            return ([WorldMapGeometry.project(WorldMapGeometry.capitalGateCell),
+                     WorldMapGeometry.project(CGPoint(x: 96, y: 64)),
+                     WorldMapGeometry.project(CGPoint(x: 96, y: 40)),
                      target], progress, m.troops.values.reduce(0, +))
         }
     }

@@ -19,7 +19,7 @@ struct MapView: View {
     /// RootView sets the pending action and switches to the City tab.
     var onCityAction: (CityAction) -> Void = { _ in }
     /// Camera state: the world canvas is drawn at world size and scaled.
-    @State private var zoomScale: CGFloat = 0.22
+    @State private var zoomScale: CGFloat = CGFloat(WorldCamera.worldPreset)
     @State private var baseZoomScale: CGFloat = 0.22
     @State private var fitScale: CGFloat = 0.22
     @State private var zoomMode = "Whole world"
@@ -99,7 +99,7 @@ struct MapView: View {
                 .accessibilityIdentifier("worldmap-scroll")
                 .gesture(MagnificationGesture()
                     .onChanged { value in
-                        zoomScale = min(2.5, max(0.15, baseZoomScale * value))
+                        zoomScale = CGFloat(WorldCamera.clampZoom(Double(baseZoomScale * value)))
                         zoomMode = "Custom"
                     }
                     .onEnded { value in
@@ -139,13 +139,13 @@ struct MapView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// The scale that fits the whole world in the canvas area. The
-    /// HUD floats over the map, so the fit is against the whole
-    /// column, not the leftover strip.
+    /// The scale that fits the whole world in the canvas area (review
+    /// §3.3 fit formula, clamped to the 0.18-2.20 zoom range). The HUD
+    /// floats over the map, so the fit is against the whole column,
+    /// not the leftover strip.
     private func fitFrom(_ geo: GeometryProxy) {
-        let fit = min(geo.size.width / WorldMapGeometry.width,
-                      geo.size.height / WorldMapGeometry.projectedHeight)
-        let clamped = min(0.5, max(0.15, fit))
+        let clamped = CGFloat(WorldCamera.fitScale(viewportWidth: Double(geo.size.width),
+                                                   viewportHeight: Double(geo.size.height)))
         guard abs(clamped - fitScale) > 0.005 else { return }
         fitScale = clamped
         if zoomMode == "Whole world" {
@@ -177,8 +177,8 @@ struct MapView: View {
     private func zoomToCity(_ proxy: ScrollViewProxy) {
         zoomMode = "City"
         withAnimation(.easeInOut(duration: 0.6)) {
-            zoomScale = 1.1
-            baseZoomScale = 1.1
+            zoomScale = CGFloat(WorldCamera.cityPreset)
+            baseZoomScale = CGFloat(WorldCamera.cityPreset)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
             proxy.scrollTo("region-capital", anchor: .center)
@@ -188,8 +188,8 @@ struct MapView: View {
     private func zoomToRegion(_ proxy: ScrollViewProxy, anchor: String, mode: String) {
         zoomMode = mode
         withAnimation(.easeInOut(duration: 0.6)) {
-            zoomScale = 0.7
-            baseZoomScale = 0.7
+            zoomScale = 0.45
+            baseZoomScale = 0.45
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
             proxy.scrollTo(anchor, anchor: .center)

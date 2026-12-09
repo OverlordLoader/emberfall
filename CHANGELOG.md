@@ -20,6 +20,40 @@ Added a free public macOS compile/startup workflow, evidence capture, and a shar
 
 # Changelog
 
+## December 9, 2026 — Step 1 (review §7.1): 2:1 isometric world + camera (vertical slice)
+ChatGPT's four-question review (2.75/10 → 8.75/10 goal) is now the build plan
+(emberfall-review.md, 552 lines). Step 0 (baseline, Power shield fix, asset
+manifest, audit) landed as eafbda4 / tag emberfall-step0-baseline-20261209.
+This commit is Step 1: the single world state on a 2:1 isometric renderer.
+- PROJECTION: P(u,v) = (32*(u-v)+4096, 16*(u+v)); tile 64x32 at zoom 1.0;
+  world 128x128 cells, canvas 8192x4096 (WorldMapGeometry + WorldCamera,
+  pure math, offline-tested incl. project/unproject round-trip). Replaces
+  the 0.62 tilt. Camera: zoom 0.18–2.20, City preset 0.65, World preset
+  0.30, +/− step x1.20 (review §3.3).
+- TERRAIN: a Canvas draws one diamond tile per cell (16,384 diamonds),
+  biome by region (city ground / snow / ice / grassland), the World Pack
+  texture skewed into each diamond by an affine transform; the river is
+  a diagonal band of river tiles, the frozen pond one diamond image.
+  The old rect-based square tile grid and the water layer are gone.
+- REGIONS: Capital 16x16 cells at the world centre; Near Wilds north,
+  Frost Dens northeast, Alliance southeast, Frostfront / Thaw War at the
+  far edges. Roads are cell polylines (dirt bed + diamond road tiles).
+  Scatter, resource nodes, dens nodes, fences, patrols and marches are
+  all in cell coordinates. The build grid is diamond plots (contentShape
+  = the diamond, so adjacent plots never steal a tap).
+- TEST HARNESS: the plot/district taps now wait a fixed 3s for the
+  camera scroll to settle, then tap directly. Polling the frame is too
+  slow (each AX re-resolve takes ~3.4s, run 48329955207), and isHittable
+  throws on off-screen elements (run 48322979969). Run 48329955207:
+  offline 249 pass, retention 4/6 (the two failures are these two taps),
+  GameFlow line 59 (known slot:27). The expectLabel direct-poll fix
+  (2ec1d54) works — the worldmap test now passes the zoom-label assert.
+- NOT YET (follow-ups, not in this commit): chunk streaming / LOD /
+  performance profiling on a real device (Step 7); the 8-action bottom
+  bar (City, World, Build, Train, March, Wardens, Alliance, Quests —
+  the bar still has the 5 MAP-SPEC actions); world-cell placement with
+  footprints (Step 2); the free season track (Step 5).
+
 ## December 9, 2026 — world map + camera + Batch 1 / World Pack wiring (MAP-SPEC, Henry-approved)
 Henry approved the world-map mock Dec 9 ~03:05 PT and gave the map/camera/
 expansion spec (EMBERFALL-MAP-SPEC-2026-12-09.md). This build lands it.

@@ -466,19 +466,39 @@ struct OfflineSimulationTests {
         expect(WorldMapExpansion.Stage.alliance.requirement == "Unlocks with Alliance (Package B)",
                "the locked alliance stage names Package B")
 
-        // Camera math (MAP-SPEC §1): tilt projection, fit scale, zoom steps.
-        expect(abs(WorldCamera.project(x: 440, y: 580).y - (580 * 0.62 + 120)) < 0.001,
-               "camera tilt projects the ground plane")
-        expect(abs(WorldCamera.projectedHeight - (1080 * 0.62 + 120 + 40)) < 0.001,
-               "projected world height is 829.6pt")
-        expect(abs(WorldCamera.fitScale(viewportWidth: 768, viewportHeight: 360) - 0.4) < 0.001,
-               "fit scale fits the world in a landscape phone viewport")
-        expect(WorldCamera.clampZoom(3.0) == 2.5 && WorldCamera.clampZoom(0.1) == 0.15,
-               "pinch zoom clamps to the world")
-        expect(abs(WorldCamera.zoomed(1.5, closer: true) - 1.875) < 0.001,
-               "zoom-in steps by 1.25x")
-        expect(abs(WorldCamera.zoomed(1.5, closer: false) - 1.2) < 0.001,
-               "zoom-out steps by 1/1.25x")
+        // Camera math (review §3.3): 2:1 isometric P(u,v) =
+        // (32*(u-v)+4096, 16*(u+v)); tile 64x32; world 128x128 cells,
+        // canvas 8192x4096; zoom 0.18-2.20, City 0.65, World 0.30.
+        expect(abs(WorldCamera.project(x: 64, y: 64).x - 4096) < 0.001 &&
+               abs(WorldCamera.project(x: 64, y: 64).y - 2048) < 0.001,
+               "isometric projection centres the world at (4096, 2048)")
+        expect(abs(WorldCamera.project(x: 0, y: 0).x - 4096) < 0.001 &&
+               abs(WorldCamera.project(x: 0, y: 0).y - 0) < 0.001,
+               "isometric north corner projects to (4096, 0)")
+        expect(abs(WorldCamera.project(x: 128, y: 128).x - 4096) < 0.001 &&
+               abs(WorldCamera.project(x: 128, y: 128).y - 4096) < 0.001,
+               "isometric south corner projects to (4096, 4096)")
+        expect(abs(WorldCamera.project(x: 128, y: 0).x - 8192) < 0.001 &&
+               abs(WorldCamera.project(x: 0, y: 128).x - 0) < 0.001,
+               "isometric east/west corners project to x 8192 / 0")
+        let rt = WorldCamera.unproject(x: WorldCamera.project(x: 37, y: 91).x,
+                                       y: WorldCamera.project(x: 37, y: 91).y)
+        expect(abs(rt.u - 37) < 0.001 && abs(rt.v - 91) < 0.001,
+               "unproject is the inverse of project")
+        expect(abs(WorldCamera.projectedHeight - 4096) < 0.001,
+               "projected world height is 4096pt")
+        expect(abs(WorldCamera.fitScale(viewportWidth: 1920, viewportHeight: 1080) - 0.230769) < 0.001,
+               "fit scale fits the world in a 1920x1080 viewport")
+        expect(abs(WorldCamera.fitScale(viewportWidth: 768, viewportHeight: 360) - 0.18) < 0.001,
+               "fit scale clamps to the minimum zoom on a phone viewport")
+        expect(WorldCamera.cityPreset == 0.65 && WorldCamera.worldPreset == 0.30,
+               "City preset 0.65, World preset 0.30 (review §3.3)")
+        expect(WorldCamera.clampZoom(3.0) == 2.2 && WorldCamera.clampZoom(0.1) == 0.18,
+               "pinch zoom clamps to 0.18-2.20")
+        expect(abs(WorldCamera.zoomed(0.65, closer: true) - 0.78) < 0.001,
+               "zoom-in steps by 1.20x")
+        expect(abs(WorldCamera.zoomed(0.65, closer: false) - 0.541667) < 0.001,
+               "zoom-out steps by 1/1.20x")
 
         let corruptURL = root.appendingPathComponent(UUID().uuidString + ".json")
         let corrupt = Data("original damaged save".utf8)
