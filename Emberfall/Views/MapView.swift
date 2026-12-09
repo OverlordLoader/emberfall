@@ -447,29 +447,40 @@ struct MarchSheet: View {
                                     Text("Have \(have)").font(.caption).foregroundColor(theme.textDim)
                                 }
                                 Spacer()
-                                // Explicit +/- buttons, not a Stepper: a
-                                // Stepper's sub-buttons do not reliably
-                                // register taps inside the sheet's
-                                // ScrollView (CI run 48362163726: two
-                                // Increment taps left the count at 0, so
-                                // March! stayed disabled at 0 troops).
-                                // Plain Buttons fire directly.
-                                Button(action: { counts[type] = max(0, (counts[type] ?? 0) - 1) }) {
-                                    Image(systemName: "minus.circle.fill")
-                                        .font(.title3).foregroundColor(theme.textDim)
-                                }
-                                .buttonStyle(.plain)
-                                .disabled((counts[type] ?? 0) <= 0)
-                                .accessibilityIdentifier("march-\(type.rawValue)-Decrement")
-                                .accessibilityLabel("March \(type.rawValue), Decrement")
-                                Button(action: { counts[type] = min(have, (counts[type] ?? 0) + 1) }) {
-                                    Image(systemName: "plus.circle.fill")
-                                        .font(.title3).foregroundColor(theme.primary)
-                                }
-                                .buttonStyle(.plain)
-                                .disabled((counts[type] ?? 0) >= have)
-                                .accessibilityIdentifier("march-\(type.rawValue)-Increment")
-                                .accessibilityLabel("March \(type.rawValue), Increment")
+                                // Explicit +/- controls, not a Stepper and
+                                // not plain Buttons: neither reliably
+                                // registers a tap inside the sheet's
+                                // ScrollView (CI runs 48362163726 and
+                                // 48389650447: Increment taps left the
+                                // count at 0, so March! stayed disabled).
+                                // A high-priority gesture takes precedence
+                                // over the ScrollView's pan gesture (the
+                                // district-marker fix that landed
+                                // testWorldMap). The button trait keeps
+                                // them discoverable as buttons for tests
+                                // and VoiceOver.
+                                Image(systemName: "minus.circle.fill")
+                                    .font(.title3).foregroundColor(theme.textDim)
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                                    .opacity((counts[type] ?? 0) <= 0 ? 0.4 : 1)
+                                    .highPriorityGesture(TapGesture().onEnded {
+                                        counts[type] = max(0, (counts[type] ?? 0) - 1)
+                                    })
+                                    .accessibilityIdentifier("march-\(type.rawValue)-Decrement")
+                                    .accessibilityLabel("March \(type.rawValue), Decrement")
+                                    .accessibilityAddTraits(.isButton)
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.title3).foregroundColor(theme.primary)
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                                    .opacity((counts[type] ?? 0) >= have ? 0.4 : 1)
+                                    .highPriorityGesture(TapGesture().onEnded {
+                                        counts[type] = min(have, (counts[type] ?? 0) + 1)
+                                    })
+                                    .accessibilityIdentifier("march-\(type.rawValue)-Increment")
+                                    .accessibilityLabel("March \(type.rawValue), Increment")
+                                    .accessibilityAddTraits(.isButton)
                                 Text("\(counts[type] ?? 0)").foregroundColor(theme.text).frame(width: 40)
                             }
                             .padding(8).background(theme.surface).cornerRadius(10)
