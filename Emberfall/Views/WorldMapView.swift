@@ -23,14 +23,13 @@ import SwiftUI
 // (MAP-SPEC 2026-12-09, Henry-approved) via theme.buildingSprite.
 //
 // World Pack drop-in contract (points; assets are 512/384/256px):
-//   terrain tile 512px -> 128pt square    (WorldArt.tile)
+//   terrain tile 512px -> 64x32 diamond   (WorldMapGeometry.tileW/tileH)
 //   tree 384px         -> 96pt square     (WorldArt.tree)
 //   prop 256px         -> 64pt square     (WorldArt.prop)
 //   brazier 384px      -> 96pt square
 //   fence 512x256px    -> 128x64pt
-//   water 512px        -> 128pt square
+//   water 512px        -> diamond tile (river) / 4x4-cell diamond (pond)
 enum WorldArt {
-    static let tile: CGFloat = 128
     static let tree: CGFloat = 96
     static let prop: CGFloat = 64
     static let brazier: CGFloat = 96
@@ -458,7 +457,9 @@ struct WorldMapCanvas: View {
     private func drawDiamondTile(_ context: inout GraphicsContext, u: Int, v: Int,
                                  image: UIImage?, colors: [Color]) {
         let p = WorldMapGeometry.project(CGPoint(x: CGFloat(u), y: CGFloat(v)))
-        context.saveGState()
+        // GraphicsContext has no save/restore: scope the transform by
+        // saving it and putting it back after the draw.
+        let saved = context.transform
         context.concatenate(CGAffineTransform(a: 32, b: 16, c: -32, d: 16, tx: p.x, ty: p.y))
         if let image {
             context.draw(Image(uiImage: image), in: CGRect(x: 0, y: 0, width: 1, height: 1))
@@ -466,7 +467,7 @@ struct WorldMapCanvas: View {
             context.fill(Path(CGRect(x: 0, y: 0, width: 1, height: 1)),
                          with: .color(colors[(u + v) % colors.count]))
         }
-        context.restoreGState()
+        context.transform = saved
     }
 
     /// Draw one image as a diamond spanning `cells` x `cells` cells
@@ -475,10 +476,10 @@ struct WorldMapCanvas: View {
                                   cells: Int, image: UIImage) {
         let p = WorldMapGeometry.project(CGPoint(x: CGFloat(u0), y: CGFloat(v0)))
         let s = CGFloat(cells)
-        context.saveGState()
+        let saved = context.transform
         context.concatenate(CGAffineTransform(a: 32 * s, b: 16 * s, c: -32 * s, d: 16 * s, tx: p.x, ty: p.y))
         context.draw(Image(uiImage: image), in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        context.restoreGState()
+        context.transform = saved
     }
 
     /// Crop rows: alternating green/gold strips, the farm's fields,
@@ -543,10 +544,10 @@ struct WorldMapCanvas: View {
         guard let uiImage = UIImage(named: image) else { return AnyView(EmptyView()) }
         return AnyView(Canvas { context, _ in
             for p in centres {
-                context.saveGState()
+                let saved = context.transform
                 context.concatenate(CGAffineTransform(a: 32, b: 16, c: -32, d: 16, tx: p.x, ty: p.y - 16))
                 context.draw(Image(uiImage: uiImage), in: CGRect(x: 0, y: 0, width: 1, height: 1))
-                context.restoreGState()
+                context.transform = saved
             }
         }
         .frame(width: WorldMapGeometry.width, height: WorldMapGeometry.projectedHeight))
