@@ -433,9 +433,18 @@ struct MarchSheet: View {
                             let def = theme.troop(type)
                             let have = game.snapshot?.troops[tier]?[type] ?? 0
                             HStack {
-                                // Troop hook: v2 art drops in via theme art names.
-                                themedImage(theme.troopSprite(type: type, tier: tier),
-                                            systemFallback: def.icon, size: 28)
+                                // The role silhouette (review §6(h)): a
+                                // soldier in the Inferno uniform, not an
+                                // SF Symbol. v2 art drops in via theme
+                                // art names when it exists.
+                                if let sprite = theme.troopSprite(type: type, tier: tier),
+                                   UIImage(named: sprite) != nil {
+                                    themedImage(sprite, systemFallback: def.icon, size: 28)
+                                } else {
+                                    TroopFigure(index: (TroopType.allCases.firstIndex(of: type) ?? 0) + tier * 10,
+                                                role: type, scale: 1.6)
+                                        .frame(width: 26, height: 40, alignment: .bottom)
+                                }
                                 VStack(alignment: .leading) {
                                     Text(def.name).foregroundColor(theme.text)
                                     Text("Have \(have)").font(.caption).foregroundColor(theme.textDim)
@@ -478,6 +487,9 @@ struct MarchSheet: View {
                                 Text("\(counts[type] ?? 0)").foregroundColor(theme.text).frame(width: 40)
                             }
                             .padding(8).background(theme.surface).cornerRadius(10)
+                        }
+                        if total > 0 {
+                            FormationPreview(counts: counts)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -558,6 +570,36 @@ struct MarchSheet: View {
     }
 
     private var total: Int { counts.values.reduce(0, +) }
+}
+
+/// The army the player is about to march, as soldiers — not numbers
+/// (review §6(h)): one row per type in the march, up to six figures
+/// per row, with the real count label. Shown only once troops are
+/// picked, so the empty composer is unchanged.
+struct FormationPreview: View {
+    let counts: [TroopType: Int]
+
+    var body: some View {
+        let theme = ThemePack.active
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Your formation").font(.headline).foregroundColor(theme.text)
+            ForEach(TroopType.allCases, id: \.self) { type in
+                if let count = counts[type], count > 0 {
+                    HStack(alignment: .bottom, spacing: 2) {
+                        ForEach(0..<min(count, 6), id: \.self) { i in
+                            TroopFigure(index: i * 3 + (TroopType.allCases.firstIndex(of: type) ?? 0),
+                                        role: type, scale: 1.8)
+                        }
+                        Text("×\(count) \(theme.troop(type).name)")
+                            .font(.caption).bold().foregroundColor(theme.text)
+                            .padding(.leading, 4)
+                    }
+                    .accessibilityIdentifier("formation-\(type.rawValue)")
+                }
+            }
+        }
+        .padding(8).background(theme.surface).cornerRadius(10)
+    }
 }
 
 // MARK: - Battle reports

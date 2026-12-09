@@ -623,8 +623,12 @@ struct TrainSheet: View {
                         ForEach(TroopType.allCases, id: \.self) { type in
                             let def = theme.troop(type)
                             HStack {
-                                Image(systemName: def.icon).foregroundColor(theme.primary)
-                                    .frame(width: 28)
+                                // The role silhouette (review §6(h)): a
+                                // soldier in the Inferno uniform, not an
+                                // SF Symbol.
+                                TroopFigure(index: (TroopType.allCases.firstIndex(of: type) ?? 0) + tier * 10,
+                                            role: type, scale: 1.6)
+                                    .frame(width: 26, height: 40, alignment: .bottom)
                                 VStack(alignment: .leading) {
                                     Text(def.name).foregroundColor(theme.text)
                                     Text(def.description).font(.caption).foregroundColor(theme.textDim)

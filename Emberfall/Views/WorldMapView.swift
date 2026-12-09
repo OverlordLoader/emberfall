@@ -1472,8 +1472,28 @@ struct WorldMapLife: View {
 // shield shape and skin tone, hashed from the soldier's index so a
 // squad reads as individuals, not clones. (Clash of Clans clones its
 // troops identically; this follows RoK, per Henry's examples.)
+/// One soldier (review §6(h)): a single Inferno uniform (orange
+/// tunic) with per-soldier variation — plume colour, skin tone, shield
+/// shape, scale — hashed from the index, so the same soldier always
+/// looks the same. Role variants give distinct silhouettes: infantry
+/// (shield + spear), archers (bow + quiver), cavalry (mounted),
+/// siege (trebuchet). The count label next to a formation is the real
+/// troop count, not the number of figures drawn. `scale` renders the
+/// figure larger (the layout frame scales with it, so formations stay
+/// aligned): scale 4 makes a foot soldier ~72pt tall.
 struct TroopFigure: View {
     let index: Int
+    var role: TroopType = .infantry
+    var scale: CGFloat = 1
+
+    /// Natural size in points (cavalry is taller: horse + rider).
+    private var naturalSize: CGSize {
+        switch role {
+        case .cavalry: return CGSize(width: 16, height: 24)
+        case .siege: return CGSize(width: 16, height: 18)
+        default: return CGSize(width: 14, height: 18)
+        }
+    }
 
     var body: some View {
         let h = UInt64(index &* 2654435761) ^ 0x9E3779B97F4A7C15
@@ -1482,26 +1502,90 @@ struct TroopFigure: View {
         let skin = [Color(hex: "E8B98A"), Color(hex: "C98A5A"),
                     Color(hex: "8A5A3B")][Int(h >> 8) % 3]
         let roundShield = (h >> 12) % 2 == 0
+        let vary = 0.9 + 0.1 * CGFloat(h % 3)
         return ZStack(alignment: .top) {
-            // Tunic: the Inferno uniform, same on every soldier.
+            if role == .cavalry {
+                // The mount, drawn first so the rider sits on it.
+                Ellipse().fill(Color(hex: "5A3A22"))
+                    .frame(width: 13, height: 7).offset(y: 13)
+                Circle().fill(Color(hex: "5A3A22"))
+                    .frame(width: 4, height: 4).offset(x: 4.5, y: 8)
+                RoundedRectangle(cornerRadius: 1).fill(Color(hex: "5A3A22"))
+                    .frame(width: 3, height: 6).offset(x: 3, y: 9)
+                    .rotationEffect(.degrees(25))
+                ForEach([-5, -1.5, 2, 5.5] as [CGFloat], id: \.self) { dx in
+                    Rectangle().fill(Color(hex: "5A3A22"))
+                        .frame(width: 1.5, height: 5).offset(x: dx, y: 19)
+                }
+                Rectangle().fill(Color(hex: "5A3A22"))
+                    .frame(width: 1.5, height: 5).offset(x: -6.5, y: 14)
+                    .rotationEffect(.degrees(-20))
+            }
+            if role == .siege {
+                // The trebuchet, drawn first so the soldier stands at it.
+                Circle().fill(Color(hex: "5A3A22"))
+                    .frame(width: 5, height: 5).offset(x: -4, y: 13)
+                Circle().fill(Color(hex: "5A3A22"))
+                    .frame(width: 5, height: 5).offset(x: 4, y: 13)
+                Rectangle().fill(Color(hex: "8A6A45"))
+                    .frame(width: 12, height: 3).offset(y: 11)
+                Rectangle().fill(Color(hex: "8A6A45"))
+                    .frame(width: 2, height: 11).offset(x: 3, y: 1)
+                    .rotationEffect(.degrees(30))
+            }
+            // The soldier: tunic, head, plume — the same Inferno
+            // uniform on every role. The rider sits on the mount
+            // (tunic bottom at the body's top); the siege soldier
+            // stands at his engine.
             RoundedRectangle(cornerRadius: 2)
                 .fill(Color(hex: "FF7A29"))
-                .frame(width: 10, height: 10).offset(y: 8)
-            // Head.
-            Circle().fill(skin).frame(width: 7, height: 7).offset(y: 2)
-            // Helmet plume: the per-soldier variation.
-            Triangle().fill(plume).frame(width: 5, height: 5).offset(y: -2)
-            // Shield: round or square, gold-trimmed.
-            if roundShield {
-                Circle().fill(Color(hex: "FBBF24")).frame(width: 6, height: 6)
-                    .offset(x: -7, y: 10)
-            } else {
-                RoundedRectangle(cornerRadius: 1).fill(Color(hex: "FBBF24"))
-                    .frame(width: 6, height: 7).offset(x: -7, y: 10)
+                .frame(width: role == .cavalry ? 7 : 10, height: role == .cavalry ? 6 : 10)
+                .offset(x: role == .cavalry ? -0.5 : 0, y: role == .cavalry ? 7 : 8)
+            Circle().fill(skin)
+                .frame(width: role == .cavalry ? 5 : 7, height: role == .cavalry ? 5 : 7)
+                .offset(x: role == .cavalry ? -0.5 : 0, y: role == .cavalry ? 1 : 2)
+            Triangle().fill(plume)
+                .frame(width: role == .cavalry ? 4 : 5, height: role == .cavalry ? 4 : 5)
+                .offset(x: role == .cavalry ? -0.5 : 0, y: -2)
+            if role == .infantry {
+                // Shield: round or square, gold-trimmed.
+                if roundShield {
+                    Circle().fill(Color(hex: "FBBF24")).frame(width: 6, height: 6)
+                        .offset(x: -7, y: 10)
+                } else {
+                    RoundedRectangle(cornerRadius: 1).fill(Color(hex: "FBBF24"))
+                        .frame(width: 6, height: 7).offset(x: -7, y: 10)
+                }
+                // Spear, held upright on the right.
+                Rectangle().fill(Color(hex: "8A6A45"))
+                    .frame(width: 2, height: 16).offset(x: 6, y: 1)
+                Triangle().fill(Color(hex: "9AA3AD"))
+                    .frame(width: 4, height: 4).offset(x: 5, y: -3)
+            }
+            if role == .archers {
+                // Bow: a left-bulging arc (the left half of a circle)
+                // with a string, and a quiver on the back.
+                Circle().trim(from: 0.25, to: 0.75)
+                    .stroke(Color(hex: "8A6A45"), lineWidth: 1.5)
+                    .frame(width: 12, height: 16).offset(x: -5, y: 1)
+                Rectangle().fill(Color(hex: "F5EFE6"))
+                    .frame(width: 1, height: 14).offset(x: -5, y: 2)
+                RoundedRectangle(cornerRadius: 1).fill(Color(hex: "8A6A45"))
+                    .frame(width: 3, height: 8).offset(x: 6, y: 8)
+                    .rotationEffect(.degrees(20))
+            }
+            if role == .cavalry {
+                // Lance, held upright.
+                Rectangle().fill(Color(hex: "8A6A45"))
+                    .frame(width: 1.5, height: 12).offset(x: 5, y: 1)
+                Triangle().fill(Color(hex: "9AA3AD"))
+                    .frame(width: 3, height: 3).offset(x: 5, y: -2)
             }
         }
-        .frame(width: 14, height: 18)
-        .scaleEffect(0.9 + 0.1 * CGFloat(h % 3))
+        .frame(width: naturalSize.width, height: naturalSize.height)
+        .scaleEffect(vary)
+        .scaleEffect(scale)
+        .frame(width: naturalSize.width * scale, height: naturalSize.height * scale)
     }
 }
 
@@ -1760,5 +1844,159 @@ struct FenceProp: View {
             Rectangle().fill(Color(hex: "5A3A22")).frame(width: 12, height: WorldArt.fenceHeight)
         }
         .frame(width: WorldArt.fenceWidth, height: WorldArt.fenceHeight)
+    }
+}
+
+// MARK: - Evidence labs (review §6(g)/(h))
+//
+// Deterministic screens that prove what a still of the live game
+// cannot: the same building type at stages 1/2/3 side by side, the
+// district-ground before/after, and a troop close-up. Launched by
+// --show-stage-lab / --show-troop-lab (RootView); the retention
+// suite captures them as "stage-side-by-side", "terrain-ab" and
+// "troop-formation". They are fixtures, not gameplay — the labels
+// say so.
+
+/// Stage evidence (review §6(g)): one building type at stages 1/2/3
+/// side by side at identical size and light, a multi-type stage 2/3
+/// cluster, and the district-ground before/after A/B. Stage mapping
+/// for the slice: Stage 1 levels 1–2, Stage 2 levels 3–4, Stage 3
+/// level 5 (maxBuildingLevel = 5).
+struct StageLabView: View {
+    @EnvironmentObject var game: GameState
+
+    var body: some View {
+        let theme = ThemePack.active
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Building stages — same type, same light, same scale")
+                .font(.headline).foregroundColor(theme.text)
+            Text("Stage 1: Lv 1–2 · Stage 2: Lv 3–4 · Stage 3: Lv 5 (max Lv 5) — a stage changes the silhouette, detail, gold and glow")
+                .font(.caption).foregroundColor(theme.textDim)
+            // Farm at Lv 2 / 3 / 5 — the same type at all three stages.
+            HStack(alignment: .bottom, spacing: 28) {
+                stageCell(key: .farm, level: 2, stage: 1, size: 110, theme: theme)
+                stageCell(key: .farm, level: 3, stage: 2, size: 110, theme: theme)
+                stageCell(key: .farm, level: 5, stage: 3, size: 110, theme: theme)
+            }
+            .frame(maxWidth: .infinity)
+            // A stage 2/3 cluster across types.
+            HStack(alignment: .bottom, spacing: 20) {
+                stageCell(key: .citadel, level: 5, stage: 3, size: 76, theme: theme)
+                stageCell(key: .barracks, level: 3, stage: 2, size: 76, theme: theme)
+                stageCell(key: .academy, level: 4, stage: 2, size: 76, theme: theme)
+                stageCell(key: .farm, level: 3, stage: 2, size: 76, theme: theme)
+            }
+            .frame(maxWidth: .infinity)
+            terrainAB(theme)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.background)
+        .accessibilityIdentifier("stage-lab")
+    }
+
+    private func stageCell(key: BuildingKey, level: Int, stage: Int, size: CGFloat, theme: ThemePack) -> some View {
+        VStack(spacing: 2) {
+            BuildingBlock(key: key, level: level, size: size)
+            Text("\(theme.building(key).name) — Lv \(level) · Stage \(stage)")
+                .font(.caption2).bold().foregroundColor(theme.text)
+        }
+        .padding(6)
+        .background(Color(hex: "A97E52").opacity(0.25))
+        .cornerRadius(10)
+        .accessibilityIdentifier("stage-\(key.rawValue)-\(level)")
+    }
+
+    /// The district ground, before and after (review §6(a)): the same
+    /// tile, the same diamond, only the treatment differs. Before is
+    /// the raw tile at full opacity (the old look); after is the warm
+    /// base #A97E52 with the tile at 0.45 opacity, compositing to
+    /// ≈#76543C.
+    private func terrainAB(_ theme: ThemePack) -> some View {
+        let city = theme.terrain("city").flatMap { UIImage(named: $0) }
+        return HStack(spacing: 28) {
+            terrainDiamond(image: city, base: nil, opacity: 1.0,
+                           label: "District ground — before (raw tile)", theme: theme)
+            terrainDiamond(image: city, base: Color(hex: "A97E52"), opacity: 0.45,
+                           label: "District ground — after (warm earth ≈#76543C)", theme: theme)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func terrainDiamond(image: UIImage?, base: Color?, opacity: Double,
+                                label: String, theme: ThemePack) -> some View {
+        VStack(spacing: 4) {
+            Canvas { context, size in
+                // The unit square skewed into a diamond (the same
+                // transform drawDiamondTile uses, at this size).
+                let saved = context.transform
+                context.concatenate(CGAffineTransform(a: size.width / 2, b: size.height / 2,
+                                                      c: -size.width / 2, d: size.height / 2,
+                                                      tx: size.width / 2, ty: 0))
+                if let base {
+                    context.fill(Path(CGRect(x: 0, y: 0, width: 1, height: 1)), with: .color(base))
+                }
+                if let image {
+                    let savedOpacity = context.opacity
+                    context.opacity = opacity
+                    context.draw(Image(uiImage: image), in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                    context.opacity = savedOpacity
+                }
+                context.transform = saved
+            }
+            .frame(width: 200, height: 100)
+            Text(label).font(.caption2).foregroundColor(theme.textDim)
+        }
+    }
+}
+
+/// Troop close-up evidence (review §6(h)): 12 soldiers in one
+/// Inferno uniform — 6 infantry, 3 archers, 3 cavalry — at 72pt tall,
+/// with plume/skin/shield/scale variation, distinct role silhouettes,
+/// the count label and the assigned Warden. Fixture: 12 of a
+/// 20-troop march.
+struct TroopLabView: View {
+    @EnvironmentObject var game: GameState
+
+    var body: some View {
+        let theme = ThemePack.active
+        let primary = game.commanders.first { $0.id == game.marchPrimaryId } ?? game.commanders.first
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Troop formation — one Inferno uniform, every soldier different")
+                .font(.headline).foregroundColor(theme.text)
+            Text("Fixture: 12 of a 20-troop march • 6 Ashguard, 3 Sparkshot Archers, 3 Ember Riders")
+                .font(.caption).foregroundColor(theme.textDim)
+            HStack(alignment: .bottom, spacing: 8) {
+                ForEach(0..<6, id: \.self) { i in
+                    TroopFigure(index: i, role: .infantry, scale: 4)
+                }
+                ForEach(0..<3, id: \.self) { i in
+                    TroopFigure(index: 10 + i, role: .archers, scale: 4)
+                }
+                ForEach(0..<3, id: \.self) { i in
+                    TroopFigure(index: 20 + i, role: .cavalry, scale: 3)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            RoundedRectangle(cornerRadius: 2).fill(Color(hex: "5A3A22").opacity(0.35))
+                .frame(height: 4)
+            HStack(spacing: 16) {
+                Text("Ashguard ×6").font(.caption).bold().foregroundColor(theme.text)
+                Text("Sparkshot Archers ×3").font(.caption).bold().foregroundColor(theme.text)
+                Text("Ember Riders ×3").font(.caption).bold().foregroundColor(theme.text)
+                Spacer()
+                if let c = primary {
+                    Text("Led by \(c.key) • Lv \(c.level)").font(.caption).foregroundColor(theme.gold)
+                }
+            }
+            Text("12 soldiers shown • 20 in this march — the count label is the real troop count, not the figures drawn")
+                .font(.caption2).foregroundColor(theme.textDim)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.background)
+        .accessibilityIdentifier("troop-lab")
     }
 }

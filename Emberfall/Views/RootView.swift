@@ -12,6 +12,10 @@ struct RootView: View {
     /// (MAP-SPEC §5): the bar works on both tabs; CityView consumes
     /// it once and clears it.
     @State private var cityAction = CityAction.none
+    /// Evidence labs (review §6(g)/(h)): deterministic screens that
+    /// prove the stage side-by-side and the troop close-up.
+    @State private var showStageLab = ProcessInfo.processInfo.arguments.contains("--show-stage-lab")
+    @State private var showTroopLab = ProcessInfo.processInfo.arguments.contains("--show-troop-lab")
 
     /// Retention acceptance launches straight to the screen under test.
     static func initialTab() -> Int {
@@ -53,6 +57,8 @@ struct RootView: View {
             }
             .tint(theme.primary)
             .sheet(isPresented: $showQueues) { QueuesView() }
+            .fullScreenCover(isPresented: $showStageLab) { StageLabView() }
+            .fullScreenCover(isPresented: $showTroopLab) { TroopLabView() }
 
             if !game.onboardingDone {
                 OnboardingView()
