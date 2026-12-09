@@ -783,23 +783,30 @@ struct WorldMapCanvas: View {
         ZStack(alignment: .topLeading) {
             districtContent
             if onSelectBuilding == nil {
-                Button(action: onOpenCity) {
-                    Text("Capital")
-                        .font(.caption).bold()
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(Color.black.opacity(0.55))
-                        .foregroundColor(.white)
-                        .cornerRadius(8)
-                }
-                .buttonStyle(.plain)
-                .frame(width: 160, height: 64)
-                .contentShape(Rectangle())
-                .accessibilityIdentifier("worldmap-city-district")
-                .accessibilityLabel("Capital district — open your city")
-                .position(x: WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.midX,
-                                                              y: WorldMapGeometry.capital.midY)).x,
-                          y: WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.midX,
-                                                              y: WorldMapGeometry.capital.midY)).y)
+                // The district marker: a tap target at the district
+                // centre that opens the City tab. A plain Text with an
+                // explicit tap gesture (not a Button): a Button inside
+                // the scaled ScrollView does not reliably fire — the
+                // tap synthesises but the tab never switches (CI runs
+                // 48290609287 through 48341050804). The tap gesture
+                // fires directly, and the button trait keeps it
+                // discoverable as a button for tests and VoiceOver.
+                Text("Capital")
+                    .font(.caption).bold()
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(Color.black.opacity(0.55))
+                    .foregroundColor(.white)
+                    .cornerRadius(8)
+                    .frame(width: 160, height: 64, alignment: .center)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onOpenCity)
+                    .accessibilityIdentifier("worldmap-city-district")
+                    .accessibilityLabel("Capital district — open your city")
+                    .accessibilityAddTraits(.isButton)
+                    .position(x: WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.midX,
+                                                                  y: WorldMapGeometry.capital.midY)).x,
+                              y: WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.midX,
+                                                                  y: WorldMapGeometry.capital.midY)).y)
             }
         }
     }

@@ -67,7 +67,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
         settle(seconds: 3)
         plot.tap()
         XCTAssertTrue(app.navigationBars["Build"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Farm"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Sunfield Farm"].waitForExistence(timeout: 5))
         app.buttons["Cancel"].tap()
         // Build mode off again, then the World switch.
         app.buttons["city-bar-build"].tap()

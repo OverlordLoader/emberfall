@@ -156,11 +156,17 @@ struct MapView: View {
 
     /// Zoom presets animate (MAP-SPEC §1: seamless zoom with a zoom
     /// animation on transition). The pinch gesture stays live.
+    /// "Whole world" never zooms below the World preset (0.30): the
+    /// whole 128x128 world cannot fit a phone's visible map area
+    /// (the AP rail + expansion strip + zoom row leave ~160pt), so
+    /// the fit would shrink it to an unreadable postage stamp. The
+    /// World preset (district + surroundings, review §3.3) is the
+    /// useful whole-world view on a phone.
     private func zoomToWorld(_ proxy: ScrollViewProxy) {
         zoomMode = "Whole world"
         withAnimation(.easeInOut(duration: 0.6)) {
-            zoomScale = fitScale
-            baseZoomScale = fitScale
+            zoomScale = max(fitScale, CGFloat(WorldCamera.worldPreset))
+            baseZoomScale = zoomScale
         }
         // Scroll AFTER the zoom animation: scrolling on the next
         // runloop races the layout update, so the offset is computed
