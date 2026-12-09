@@ -431,20 +431,21 @@ struct WorldMapCanvas: View {
             world.addLine(to: WorldMapGeometry.project(CGPoint(x: 128, y: 128)))
             world.addLine(to: WorldMapGeometry.project(CGPoint(x: 0, y: 128)))
             world.closeSubpath()
-            context.fill(world, with: .color(Color(hex: "E2EDF4")))
+            context.fill(world, with: .color(Color(hex: "DCE9F5")))
             // One diamond tile per cell, biome by region.
             for v in 0..<128 {
                 for u in 0..<128 {
-                    let (img, cols) = terrainTileFor(u: u, v: v, city: city, cityAlt: cityAlt, snow: snow, ice: ice)
-                    drawDiamondTile(&context, u: u, v: v, image: img, colors: cols)
+                    let (img, cols, opacity) = terrainTileFor(u: u, v: v, city: city, cityAlt: cityAlt, snow: snow, ice: ice)
+                    drawDiamondTile(&context, u: u, v: v, image: img, colors: cols, imageOpacity: opacity)
                 }
             }
-            // Plaza stone: the Citadel's 3x3 cells.
+            // Plaza stone: the Citadel's 3x3 cells. Stone paving
+            // (review §6(a) #8A8C83), not the near-black it was.
             let c = WorldMapGeometry.plotCell(slot: 27)
             for dv in -1...1 {
                 for du in -1...1 {
                     drawDiamondTile(&context, u: Int(c.x) + du, v: Int(c.y) + dv, image: plaza,
-                                    colors: [Color(hex: "30231D"), Color(hex: "2A2018")])
+                                    colors: [Color(hex: "8A8C83")], imageOpacity: 0.5)
                 }
             }
             // River band: diagonal strip u+v in [200,204).
@@ -470,43 +471,66 @@ struct WorldMapCanvas: View {
     /// Alternates the city tile with its variant so the ground does
     /// not look stamped. The river band and the pond draw on top of
     /// the snow underneath (see terrainLayer).
+    ///
+    /// Warm-earth palette (review §6(a)): the district tile art is
+    /// too dark — its measured average is #2F1C0F — so the base colour
+    /// sets the midtone and the texture rides on top at reduced
+    /// opacity instead of BEING the tile. Composite math (base over
+    /// tile): base #A97E52 at 0.45 tile opacity lands at ≈#725234,
+    /// the addendum's visible district midtone #76543C. Grass patches
+    /// are irregular (~1 in 7 cells, a hash — not a checkerboard),
+    /// base #71864A at 0.25 opacity. Deep occlusion #493629 is
+    /// reserved for under-building contact shadows, never the whole
+    /// district tile. Snow is the addendum's #DCE9F5.
     private func terrainTileFor(u: Int, v: Int, city: UIImage?, cityAlt: UIImage?,
                                 snow: UIImage?, ice: UIImage?)
-    -> (image: UIImage?, colors: [Color]) {
+    -> (image: UIImage?, colors: [Color], imageOpacity: Double) {
         let pt = CGPoint(x: CGFloat(u), y: CGFloat(v))
         let alt = (u + v) % 2 == 0
+        let grassPatch = (u * 31 + v * 17) % 7 == 0
         if WorldMapGeometry.capital.contains(pt) {
-            return (alt ? city : cityAlt, [Color(hex: "65754C"), Color(hex: "5E6E46")])
+            if grassPatch {
+                return (alt ? city : cityAlt, [Color(hex: "71864A")], 0.25)
+            }
+            return (alt ? city : cityAlt, [Color(hex: "A97E52")], 0.45)
         }
         if WorldMapGeometry.frostfront.contains(pt) {
-            return (ice, [Color(hex: "A4C6D6"), Color(hex: "9ABED2")])
+            return (ice, [Color(hex: "92CFEB"), Color(hex: "DCE9F5")], 0.6)
         }
         if WorldMapGeometry.alliance.contains(pt) {
-            return (alt ? city : cityAlt, [Color(hex: "5E6E46"), Color(hex: "65754C")])
+            if grassPatch {
+                return (alt ? city : cityAlt, [Color(hex: "71864A")], 0.25)
+            }
+            return (alt ? city : cityAlt, [Color(hex: "A97E52")], 0.45)
         }
         if WorldMapGeometry.nearWilds.contains(pt) {
-            return (alt ? cityAlt : city, [Color(hex: "70442E"), Color(hex: "7A4E33")])
+            return (alt ? cityAlt : city, [Color(hex: "71864A"), Color(hex: "76543C")], 0.3)
         }
-        return (snow, [Color(hex: "E2EDF4"), Color(hex: "D8E5F0")])
+        return (snow, [Color(hex: "DCE9F5"), Color(hex: "D8E5F0")], 1.0)
     }
 
     /// Draw one terrain tile as a diamond: the square texture skewed
     /// into the cell's diamond by an affine transform. (1,0) maps to
     /// the east edge (32,16), (0,1) to the west edge (-32,16), so the
-    /// unit square becomes the 64x32 diamond. No image: a flat
-    /// diamond in the region colour, so the ground never blanks.
+    /// unit square becomes the 64x32 diamond. The base colour fills
+    /// the diamond FIRST (review §6(a): the base sets the midtone),
+    /// then the texture draws on top at imageOpacity — 1.0 keeps the
+    /// old behaviour (snow, river). No image: the flat base diamond,
+    /// so the ground never blanks.
     private func drawDiamondTile(_ context: inout GraphicsContext, u: Int, v: Int,
-                                 image: UIImage?, colors: [Color]) {
+                                 image: UIImage?, colors: [Color], imageOpacity: Double = 1.0) {
         let p = WorldMapGeometry.project(CGPoint(x: CGFloat(u), y: CGFloat(v)))
         // GraphicsContext has no save/restore: scope the transform by
         // saving it and putting it back after the draw.
         let saved = context.transform
         context.concatenate(CGAffineTransform(a: 32, b: 16, c: -32, d: 16, tx: p.x, ty: p.y))
+        context.fill(Path(CGRect(x: 0, y: 0, width: 1, height: 1)),
+                     with: .color(colors[(u + v) % colors.count]))
         if let image {
+            let savedOpacity = context.opacity
+            context.opacity = imageOpacity
             context.draw(Image(uiImage: image), in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        } else {
-            context.fill(Path(CGRect(x: 0, y: 0, width: 1, height: 1)),
-                         with: .color(colors[(u + v) % colors.count]))
+            context.opacity = savedOpacity
         }
         context.transform = saved
     }
