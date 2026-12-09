@@ -28,6 +28,12 @@ final class GameState: ObservableObject {
     @Published var quests: [Quest] = []
     @Published var welcomeDays: [WelcomeDay] = []
     @Published var inventory: [InventoryItem] = []
+    // Retention Package A (MATCH 4): Action Points, published for the AP bar.
+    @Published var actionPoints: Int = ActionPoints.cap
+    @Published var apFullInSeconds: TimeInterval = 0
+    /// Default march commanders (primary / secondary), published for pickers.
+    @Published var marchPrimaryId: String?
+    @Published var marchSecondaryId: String?
     @Published var worlds: [World] = []
     @Published var pity: Int = 30
     @Published private(set) var onlineConfig: ServerGameConfig?
@@ -53,6 +59,11 @@ final class GameState: ObservableObject {
     private var wasBackgrounded = false
 
     private init() {
+        // Retention acceptance: a launch-arg-only seeded mid-run realm for
+        // the UI test. Never runs in normal play; never overwrites progress.
+        if ProcessInfo.processInfo.arguments.contains("--emberfall-acceptance") {
+            local.seedAcceptance()
+        }
         onboardingDone = local.state.onboardingDone
         refreshLocal()
         // Away sheet: gains since last session.
@@ -129,13 +140,21 @@ final class GameState: ObservableObject {
             InventoryItem(id: k, itemKey: k, name: itemDisplayName(k),
                           description: itemDisplayDescription(k), qty: v)
         }
+        actionPoints = local.currentAP()
+        apFullInSeconds = local.secondsUntilAPFull()
+        marchPrimaryId = local.state.marchPrimaryId
+        marchSecondaryId = local.state.marchSecondaryId
     }
 
     private func itemDisplayName(_ key: String) -> String {
         switch key {
         case "speedup_15m": return "15-min Speedup"
         case "speedup_1h": return "1-hour Speedup"
-        default: return key
+        default:
+            if key.hasPrefix("tome_") {
+                return key.dropFirst(5).replacingOccurrences(of: "-", with: " ").capitalized + " Tome"
+            }
+            return key
         }
     }
 
@@ -369,10 +388,15 @@ final class GameState: ObservableObject {
         lastError = "Research on the server arrives with the phase-1 server build."
     }
 
-    func launchMarch(troops: [TroopType: Int], tier: Int, node: NodeView) async {
+    func launchMarch(troops: [TroopType: Int], tier: Int, node: NodeView,
+                     primaryCommanderId: String? = nil, secondaryCommanderId: String? = nil) async {
         if mode == .offline {
-            if !local.launchMarch(troops: troops, tier: tier, nodeId: node.id) {
-                lastError = "Not enough troops for that march."
+            if !local.launchMarch(troops: troops, tier: tier, nodeId: node.id,
+                                 primaryCommanderId: primaryCommanderId,
+                                 secondaryCommanderId: secondaryCommanderId) {
+                lastError = local.currentAP() < ActionPoints.marchCost
+                    ? "Out of Action Points — the bar refills on its own. Come back soon!"
+                    : "Not enough troops for that march."
             }
             refreshLocal()
             return
@@ -407,6 +431,55 @@ final class GameState: ObservableObject {
             lastError = (error as? APIError)?.errorDescription ?? error.localizedDescription
             return []
         }
+    }
+
+    // MARK: - Retention Package A: commander progression (offline only)
+
+    func drillCommander(id: String) async {
+        if mode == .offline {
+            if !local.drillCommander(id: id) { lastError = "That warden can't train right now." }
+            refreshLocal()
+            return
+        }
+        lastError = "Commander training lives in your offline realm for now."
+    }
+
+    func upgradeCommanderSkill(id: String, slot: Int) async {
+        if mode == .offline {
+            if !local.upgradeCommanderSkill(id: id, slot: slot) {
+                lastError = "Not enough tomes or gold for that skill yet."
+            }
+            refreshLocal()
+            return
+        }
+        lastError = "Commander skills live in your offline realm for now."
+    }
+
+    func spendTalentPoint(id: String, branch: String) async {
+        if mode == .offline {
+            if !local.spendTalentPoint(id: id, branch: branch) {
+                lastError = "No talent points to spend — wardens earn one per level."
+            }
+            refreshLocal()
+            return
+        }
+        lastError = "Talents live in your offline realm for now."
+    }
+
+    func setCommanderRole(id: String, role: String) async {
+        if mode == .offline { _ = local.setCommanderRole(id: id, role: role); refreshLocal(); return }
+        lastError = "Commander roles live in your offline realm for now."
+    }
+
+    func setMarchCommanders(primaryId: String?, secondaryId: String?) async {
+        if mode == .offline {
+            if !local.setMarchCommanders(primaryId: primaryId, secondaryId: secondaryId) {
+                lastError = "Pick two different wardens to lead the march."
+            }
+            refreshLocal()
+            return
+        }
+        lastError = "March commanders live in your offline realm for now."
     }
 
     func claimQuest(id: String) async {

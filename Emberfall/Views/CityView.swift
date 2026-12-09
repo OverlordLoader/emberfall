@@ -41,6 +41,12 @@ struct CityView: View {
             }
             .sheet(isPresented: $showTrain) { TrainSheet() }
             .sheet(isPresented: $showResearch) { ResearchSheet() }
+            .onAppear {
+                // Retention acceptance opens the Train sheet directly.
+                if ProcessInfo.processInfo.arguments.contains("--show-troops") {
+                    showTrain = true
+                }
+            }
         }
     }
 
@@ -228,6 +234,17 @@ struct TrainSheet: View {
                     Text(game.mode == .offline ? "Higher tiers unlock via Academy research." : "This server currently reports troops without separate tiers. Only Tier 1 is available here.")
                         .font(.caption).foregroundColor(theme.textDim)
                 }
+                // MATCH 3: tier gates, stated plainly.
+                if game.mode == .offline {
+                    ForEach(2...3, id: \.self) { t in
+                        if let reason = game.local.tierLockReason(tier: t) {
+                            Text("\(theme.tierName(t)) locked — \(reason)")
+                                .font(.caption).foregroundColor(theme.gold)
+                                .accessibilityIdentifier("tier-lock-\(t)")
+                        }
+                    }
+                }
+                CounterLegendView()
                 ForEach(TroopType.allCases, id: \.self) { type in
                     let def = theme.troop(type)
                     HStack {
@@ -265,6 +282,11 @@ struct TrainSheet: View {
             .padding()
             .navigationTitle("Train Troops")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
         }
         .presentationDetents([.large])
     }

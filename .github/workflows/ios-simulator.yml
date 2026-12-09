@@ -9,6 +9,7 @@ on:
       - "scripts/simulator-smoke.py"
       - "scripts/test-offline.sh"
       - "scripts/test-game-ui.py"
+      - "scripts/retention-acceptance.py"
       - "Tests/**"
       - ".github/workflows/ios-simulator.yml"
 permissions:
@@ -29,6 +30,11 @@ jobs:
         run: bash scripts/test-offline.sh
       - name: Compile and launch the actual game without signing
         run: python3 scripts/simulator-smoke.py
+      - name: Retention acceptance UI test (Package A)
+        # Runs even when the GameFlow journey above fails at the known
+        # Citadel blocker: retention acceptance is its own green signal.
+        if: always()
+        run: python3 scripts/retention-acceptance.py
       - name: Preserve simulator app, startup screenshot and build log
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

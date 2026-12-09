@@ -67,6 +67,9 @@ final class LocalSim: ObservableObject {
         // Old saves credited survivors immediately and have no pending return.
         // New saves keep survivors here until the return reaches the city.
         var pendingReturn: [String: Int]? = nil
+        // Retention Package A (MATCH 2): commanders leading this march.
+        var primaryCommanderId: String? = nil
+        var secondaryCommanderId: String? = nil
     }
     struct QuestRec: Codable, Identifiable {
         var id: String
@@ -98,6 +101,13 @@ final class LocalSim: ObservableObject {
         var onboardingStep: Int
         var onboardingDone: Bool
         var cityName: String
+        // Retention Package A (MATCH 4): Action Points for wilds fights.
+        // Defaulted so saves from before Package A still decode.
+        var actionPoints: Int = ActionPoints.cap
+        var apUpdatedAt: Date = Date()
+        // Retention Package A (MATCH 2): default march commanders.
+        var marchPrimaryId: String? = nil
+        var marchSecondaryId: String? = nil
     }
 
     let config = GameConfig.bundled()
@@ -210,7 +220,9 @@ final class LocalSim: ObservableObject {
             welcomeClaimed: [], welcomeStart: now,
             lossesByLevel: [:], reliefOfferedFor: [],
             lastSeenAt: now, onboardingStep: 0, onboardingDone: false,
-            cityName: ThemePack.active.cityName)
+            cityName: ThemePack.active.cityName,
+            actionPoints: ActionPoints.cap, apUpdatedAt: now,
+            marchPrimaryId: nil, marchSecondaryId: nil)
     }
 
     func save() {
@@ -246,6 +258,7 @@ final class LocalSim: ObservableObject {
 
     func tick() {
         let now = clock()
+        regenerateAP(now: now)
         // Reset before awarding completions so today's completed work counts.
         if state.questDay != LocalSim.dayString(now) {
             state.questDay = LocalSim.dayString(now)
@@ -339,7 +352,8 @@ final class LocalSim: ObservableObject {
     @discardableResult
     func build(type: BuildingKey, slot: Int) -> Bool {
         guard (0..<(Self.gridSize * Self.gridSize)).contains(slot),
-              state.buildQueues.count < 2 else { return false }
+              // MATCH 1: exactly ONE building queue. A second build waits.
+              state.buildQueues.count < 1 else { return false }
         let existing = state.buildings.first { $0.slot == slot }
         if let existing {
             guard existing.type == type.rawValue,
@@ -462,14 +476,31 @@ final class LocalSim: ObservableObject {
     // MARK: - Train
 
     func maxTier() -> Int {
-        if state.research.contains("inferno_arms") { return 3 }
-        if state.research.contains("tier2_arms") { return 2 }
+        // MATCH 3: tiers are gated by Academy level AND the matching research.
+        let academy = state.buildings.first { $0.type == "academy" }?.level ?? 0
+        if academy >= 5, state.research.contains("inferno_arms") { return 3 }
+        if academy >= 3, state.research.contains("tier2_arms") { return 2 }
         return 1
+    }
+
+    /// Human-readable reason a tier is locked, for the Train sheet.
+    func tierLockReason(tier: Int) -> String? {
+        guard tier > maxTier() else { return nil }
+        let academy = state.buildings.first { $0.type == "academy" }?.level ?? 0
+        let needLevel = tier == 2 ? 3 : 5
+        let researchKey = tier == 2 ? "tier2_arms" : "inferno_arms"
+        let researchName = ThemePack.active.research(researchKey)?.name ?? researchKey
+        if academy < needLevel {
+            return "Needs Academy Lv \(needLevel) (now Lv \(academy))"
+        }
+        return "Needs research: \(researchName)"
     }
 
     @discardableResult
     func train(troops: [TroopType: Int], tier: Int) -> Bool {
         guard (1...maxTier()).contains(tier),
+              // MATCH 1: one troop queue per Barracks (there is one Barracks).
+              state.trainQueues.count < 1,
               troops.values.allSatisfy({ $0 >= 0 && $0 <= 500 }) else { return false }
         let total = troops.values.reduce(0, +)
         guard total > 0, total <= 500 else { return false }
@@ -544,10 +575,21 @@ final class LocalSim: ObservableObject {
 
     // MARK: - Marches & battles (offline)
 
-    func launchMarch(troops: [TroopType: Int], tier: Int, nodeId: String) -> Bool {
+    func launchMarch(troops: [TroopType: Int], tier: Int, nodeId: String,
+                     primaryCommanderId: String? = nil, secondaryCommanderId: String? = nil) -> Bool {
         guard !troops.isEmpty, (1...maxTier()).contains(tier),
               !state.marches.contains(where: { $0.nodeId == nodeId && !$0.returning }) else { return false }
         guard let node = state.nodes.first(where: { $0.id == nodeId && !$0.defeated }) else { return false }
+        // MATCH 4: a wilds march costs Action Points. Never a paywall —
+        // the bar refills on its own and the march simply waits if empty.
+        guard currentAP() >= ActionPoints.marchCost else { return false }
+        let primaryId = primaryCommanderId ?? state.marchPrimaryId
+        let secondaryId = secondaryCommanderId ?? state.marchSecondaryId
+        guard primaryId != secondaryId else { return false }
+        if let p = primaryId, state.commanders.first(where: { $0.id == p }) == nil { return false }
+        if let s = secondaryId, state.commanders.first(where: { $0.id == s }) == nil { return false }
+        state.actionPoints = currentAP() - ActionPoints.marchCost
+        state.apUpdatedAt = clock()
         // Deduct troops from city
         var dict = state.troops[String(tier)] ?? [:]
         for (t, n) in troops {
@@ -565,7 +607,8 @@ final class LocalSim: ObservableObject {
         for (t, n) in troops { strDict[t.rawValue] = n }
         state.marches.append(MarchRec(id: UUID().uuidString, troops: strDict, tier: tier, nodeId: nodeId,
                                       departsAt: now, arrivesAt: now.addingTimeInterval(minutes * 60),
-                                      returning: false, returnsAt: nil))
+                                      returning: false, returnsAt: nil,
+                                      primaryCommanderId: primaryId, secondaryCommanderId: secondaryId))
         save(); objectWillChange.send()
         return true
     }
@@ -588,16 +631,34 @@ final class LocalSim: ObservableObject {
         guard let node = state.nodes.first(where: { $0.id == m.nodeId }) else { return }
         let theme = ThemePack.active
         let tierMult: [Int: Double] = [1: 1.0, 2: 1.6, 3: 2.5]
-        // Attacker power
+        // Attacker power. MATCH 3: each troop type fights at a counter
+        // multiplier against the node's dominant garrison type.
+        let dominant = TroopCounters.dominantType(nodeLevel: node.level)
         var atk: Double = 0
         var atkCounts: [String: Int] = [:]
         for (t, n) in m.troops {
             guard let type = TroopType(rawValue: t), let s = config.troopStats(type) else { continue }
-            atk += Double(n) * Double(s.basePower) * (tierMult[m.tier] ?? 1.0)
+            let counter = TroopCounters.multiplier(attacker: type, defender: dominant)
+            atk += Double(n) * Double(s.basePower) * (tierMult[m.tier] ?? 1.0) * counter
             atkCounts[t] = n
         }
-        // Triangle bonuses vs the node's mixed garrison (approx: node fields all types)
-        atk *= 1.0
+        // MATCH 2: commanders add their level/skill power. Primary-only
+        // talents and role bonuses apply on top.
+        let primary = m.primaryCommanderId.flatMap { id in state.commanders.first { $0.id == id } }
+        let secondary = m.secondaryCommanderId.flatMap { id in state.commanders.first { $0.id == id } }
+        if let p = primary {
+            var power = CommanderProgression.battlePower(level: p.level, skillLevels: p.skills, primary: true)
+            let might = Double(p.talents["might"] ?? 0) * 0.02
+            let vigor = Double(p.talents["vigor"] ?? 0) * 0.02
+            let cunning = Double(p.talents["cunning"] ?? 0) * 0.03
+            power *= 1.0 + might + vigor + cunning
+            if p.role == "field" { power *= 1.05 }
+            if p.role == "wilds" { power *= 1.10 }
+            atk += power
+        }
+        if let s = secondary {
+            atk += CommanderProgression.battlePower(level: s.level, skillLevels: s.skills, primary: false)
+        }
         if state.research.contains("war_drills") { atk *= 1.10 }
         // Node power: scripted garrison scaled by level
         let garrison = 8 + 6 * node.level
@@ -635,6 +696,9 @@ final class LocalSim: ObservableObject {
             loot = ["wood": per, "food": per]
             grant(["wood": per, "food": per])
             bumpQuest("battle")
+            // MATCH 2: commanders who led the fight learn from it.
+            if let p = primary { grantCommanderXP(id: p.id, amount: CommanderProgression.victoryXP(primary: true)) }
+            if let s = secondary { grantCommanderXP(id: s.id, amount: CommanderProgression.victoryXP(primary: false)) }
         } else {
             let key = String(node.level)
             state.lossesByLevel[key] = (state.lossesByLevel[key] ?? 0) + 1
@@ -686,6 +750,240 @@ final class LocalSim: ObservableObject {
         for (k, v) in amounts {
             if var r = state.resources[k] { r.amount = min(r.cap, r.amount + Double(v)); r.updatedAt = now; state.resources[k] = r }
         }
+    }
+
+    // MARK: - Retention Package A: Action Points (MATCH 4)
+
+    /// Current AP, including regeneration since the last stored update.
+    /// Never sold, never a paywall: the bar refills on its own.
+    func currentAP(now: Date? = nil) -> Int {
+        let at = now ?? clock()
+        return ActionPoints.regenerated(current: state.actionPoints,
+                                        elapsed: at.timeIntervalSince(state.apUpdatedAt))
+    }
+
+    func secondsUntilAPFull(now: Date? = nil) -> TimeInterval {
+        ActionPoints.secondsUntilFull(current: currentAP(now: now))
+    }
+
+    private func regenerateAP(now: Date) {
+        let elapsed = now.timeIntervalSince(state.apUpdatedAt)
+        guard elapsed > 0, state.actionPoints < ActionPoints.cap else { return }
+        let gained = Int(elapsed / ActionPoints.regenSecondsPerPoint)
+        guard gained > 0 else { return }
+        state.actionPoints = min(ActionPoints.cap, state.actionPoints + gained)
+        // Keep the fractional remainder so regen timing stays exact.
+        state.apUpdatedAt = state.apUpdatedAt.addingTimeInterval(Double(gained) * ActionPoints.regenSecondsPerPoint)
+    }
+
+    // MARK: - Retention Package A: queue discipline (MATCH 1)
+
+    /// Warm "keep every queue busy" nudge: one line per idle queue.
+    /// Never a punishment visual — idle time is an invitation, not a failure.
+    func idleQueueNudges() -> [String] {
+        var out: [String] = []
+        if state.buildQueues.isEmpty { out.append("Build queue is free — raise a building") }
+        if state.researchQueue == nil { out.append("Academy bench is free — start a discovery") }
+        if state.trainQueues.isEmpty { out.append("Barracks is idle — train some troops") }
+        return out
+    }
+
+    // MARK: - Retention Package A: commander depth (MATCH 2)
+
+    func commanderLevelCap(_ commander: Commander) -> Int {
+        CommanderProgression.levelCap(stars: commander.stars)
+    }
+
+    /// Adds XP, levelling up while the cap allows. Each level gained grants
+    /// one talent point. XP past the cap is kept but never levels further.
+    @discardableResult
+    func grantCommanderXP(id: String, amount: Int) -> Bool {
+        guard amount > 0, let i = state.commanders.firstIndex(where: { $0.id == id }) else { return false }
+        var c = state.commanders[i]
+        c.xp += amount
+        let cap = commanderLevelCap(c)
+        var gained = 0
+        while c.level < cap, c.xp >= CommanderProgression.xpForLevel(c.level) {
+            c.xp -= CommanderProgression.xpForLevel(c.level)
+            c.level += 1
+            gained += 1
+        }
+        if c.level >= cap {
+            // At the cap, bank XP only up to the next level's cost — no
+            // silent hoard that would jump several levels after a star-up.
+            c.xp = min(c.xp, CommanderProgression.xpForLevel(c.level))
+        }
+        c.talentPoints += gained * CommanderProgression.talentPointsPerLevel
+        state.commanders[i] = c
+        save(); objectWillChange.send()
+        return true
+    }
+
+    /// Repeatable drill: spend food to train a commander (+50 XP). The
+    /// level cap still applies, so drilling can never overshoot the stars.
+    @discardableResult
+    func drillCommander(id: String) -> Bool {
+        guard let i = state.commanders.firstIndex(where: { $0.id == id }) else { return false }
+        let c = state.commanders[i]
+        guard c.level < commanderLevelCap(c) else { return false }
+        let cost = LevelCost(wood: 0, stone: 0, food: 100, gold: 0, seconds: 0)
+        guard canAfford(cost) else { return false }
+        spend(cost)
+        _ = grantCommanderXP(id: id, amount: 50)
+        return true
+    }
+
+    /// Raises one of the commander's four skills with commander-specific
+    /// materials (tomes) plus gold. Max Lv 5 per skill.
+    @discardableResult
+    func upgradeCommanderSkill(id: String, slot: Int) -> Bool {
+        guard let i = state.commanders.firstIndex(where: { $0.id == id }),
+              (0..<CommanderProgression.skillNames.count).contains(slot) else { return false }
+        var c = state.commanders[i]
+        guard c.skills.count == CommanderProgression.skillNames.count else { return false }
+        let current = c.skills[slot]
+        guard current < CommanderProgression.maxSkillLevel else { return false }
+        let cost = CommanderProgression.skillUpgradeCost(currentLevel: current)
+        let matKey = CommanderProgression.materialKey(for: c.key)
+        guard (state.inventory[matKey] ?? 0) >= cost.materials else { return false }
+        let goldCost = LevelCost(wood: 0, stone: 0, food: 0, gold: cost.gold, seconds: 0)
+        guard canAfford(goldCost) else { return false }
+        state.inventory[matKey]! -= cost.materials
+        spend(goldCost)
+        c.skills[slot] = current + 1
+        state.commanders[i] = c
+        save(); objectWillChange.send()
+        return true
+    }
+
+    /// Spends one talent point on a branch. Talents only apply when the
+    /// commander marches as primary.
+    @discardableResult
+    func spendTalentPoint(id: String, branch: String) -> Bool {
+        guard let b = CommanderProgression.TalentBranch(rawValue: branch),
+              let i = state.commanders.firstIndex(where: { $0.id == id }) else { return false }
+        var c = state.commanders[i]
+        guard c.talentPoints > 0, (c.talents[branch] ?? 0) < b.maxPoints else { return false }
+        c.talentPoints -= 1
+        c.talents[branch] = (c.talents[branch] ?? 0) + 1
+        state.commanders[i] = c
+        save(); objectWillChange.send()
+        return true
+    }
+
+    @discardableResult
+    func setCommanderRole(id: String, role: String) -> Bool {
+        guard CommanderProgression.CommanderRole(rawValue: role) != nil,
+              let i = state.commanders.firstIndex(where: { $0.id == id }) else { return false }
+        state.commanders[i].role = role
+        save(); objectWillChange.send()
+        return true
+    }
+
+    /// Sets the default primary/secondary commanders for future marches.
+    /// Passing nil clears a slot. Primary and secondary must differ.
+    @discardableResult
+    func setMarchCommanders(primaryId: String?, secondaryId: String?) -> Bool {
+        if let p = primaryId, state.commanders.first(where: { $0.id == p }) == nil { return false }
+        if let s = secondaryId, state.commanders.first(where: { $0.id == s }) == nil { return false }
+        guard primaryId != secondaryId else { return false }
+        state.marchPrimaryId = primaryId
+        state.marchSecondaryId = secondaryId
+        save(); objectWillChange.send()
+        return true
+    }
+
+    /// Grants commander-specific skill materials (used by the acceptance
+    /// seed; real sources arrive with later packages).
+    func grantCommanderMaterials(id: String, count: Int) {
+        guard let c = state.commanders.first(where: { $0.id == id }), count > 0 else { return }
+        let key = CommanderProgression.materialKey(for: c.key)
+        state.inventory[key, default: 0] += count
+        save(); objectWillChange.send()
+    }
+
+    // MARK: - Retention acceptance seed (launch-arg only, never in normal play)
+
+    /// Builds a realistic mid-run realm for the retention acceptance UI
+    /// test: busy queues, levelled commanders, troops, a march out, full AP.
+    /// Only runs on a fresh realm so it never overwrites real progress.
+    func seedAcceptance() {
+        guard state.commanders.isEmpty, state.buildings.count <= 1 else { return }
+        let now = clock()
+        for kind in ResourceKind.allCases {
+            state.resources[kind.rawValue]?.amount = 50_000
+            state.resources[kind.rawValue]?.cap = 100_000
+            state.resources[kind.rawValue]?.ratePerSec = 0
+            state.resources[kind.rawValue]?.updatedAt = now
+        }
+        state.buildings = [
+            BuildingRec(id: "citadel-0", type: "citadel", level: 3, slot: 27, state: "active"),
+            BuildingRec(id: "acc-farm", type: "farm", level: 3, slot: 0, state: "active"),
+            BuildingRec(id: "acc-lumber", type: "lumber", level: 3, slot: 1, state: "active"),
+            BuildingRec(id: "acc-quarry", type: "quarry", level: 2, slot: 2, state: "active"),
+            BuildingRec(id: "acc-goldmint", type: "goldmint", level: 2, slot: 3, state: "active"),
+            BuildingRec(id: "acc-barracks", type: "barracks", level: 3, slot: 4, state: "active"),
+            BuildingRec(id: "acc-academy", type: "academy", level: 4, slot: 5, state: "active"),
+            BuildingRec(id: "acc-walls", type: "walls", level: 2, slot: 6, state: "building"),
+        ]
+        state.research = ["iron_tools", "harvest", "tier2_arms"]
+        state.buildQueues = [QueueRec(id: "acc-build", kind: "build", refId: "acc-walls",
+                                      label: "Stone Walls → Lv 3", extra: "walls:3",
+                                      startsAt: now, endsAt: now.addingTimeInterval(45 * 60))]
+        state.researchQueue = QueueRec(id: "acc-research", kind: "research", refId: "war_drills",
+                                       label: "War Drills", extra: "war_drills",
+                                       startsAt: now, endsAt: now.addingTimeInterval(30 * 60))
+        state.trainQueues = [QueueRec(id: "acc-train", kind: "train", refId: "",
+                                      label: "10× Ashguard, 5× Sparkshot Archers (Blazing)",
+                                      extra: "2:infantry=10,cavalry=0,archers=5,siege=0",
+                                      startsAt: now, endsAt: now.addingTimeInterval(20 * 60))]
+        state.troops = ["1": ["infantry": 40, "archers": 25, "cavalry": 20, "siege": 5],
+                        "2": ["infantry": 25, "archers": 15, "cavalry": 5, "siege": 0],
+                        "3": [:]]
+        let theme = ThemePack.active
+        let epicName = theme.commanderPool(rarity: .epic).first ?? "Pyra the Dawnkeeper"
+        let rareName = theme.commanderPool(rarity: .rare).first ?? "Kaelis"
+        let commonName = theme.commanderPool(rarity: .common).first ?? "Bram"
+        var pyra = Commander(id: "acc-pyra", key: epicName, level: 12, xp: 40, stars: 5,
+                             rarity: CommanderRarity.epic.rawValue)
+        pyra.skills = [3, 2, 1, 0]
+        pyra.talentPoints = 2
+        pyra.talents = ["might": 4, "cunning": 3, "vigor": 2]
+        pyra.role = "wilds"
+        var kaelis = Commander(id: "acc-kaelis", key: rareName, level: 8, xp: 120, stars: 3,
+                               rarity: CommanderRarity.rare.rawValue)
+        kaelis.skills = [2, 1, 0, 0]
+        kaelis.talentPoints = 1
+        kaelis.talents = ["might": 2]
+        kaelis.role = "field"
+        var bram = Commander(id: "acc-bram", key: commonName, level: 5, xp: 0, stars: 1,
+                             rarity: CommanderRarity.common.rawValue)
+        bram.skills = [1, 0, 0, 0]
+        bram.role = "gathering"
+        state.commanders = [pyra, kaelis, bram]
+        state.marchPrimaryId = "acc-pyra"
+        state.marchSecondaryId = "acc-kaelis"
+        for c in state.commanders {
+            state.inventory[CommanderProgression.materialKey(for: c.key), default: 0] += 25
+        }
+        state.inventory["speedup_15m"] = 2
+        state.actionPoints = ActionPoints.cap
+        state.apUpdatedAt = now
+        if let node = state.nodes.first(where: { !$0.defeated }) {
+            state.marches = [MarchRec(id: "acc-march", troops: ["infantry": 15, "archers": 5],
+                                      tier: 2, nodeId: node.id,
+                                      departsAt: now.addingTimeInterval(-60),
+                                      arrivesAt: now.addingTimeInterval(120),
+                                      returning: false, returnsAt: nil,
+                                      primaryCommanderId: "acc-pyra",
+                                      secondaryCommanderId: "acc-kaelis")]
+            state.troops["2"]?["infantry"] = max(0, (state.troops["2"]?["infantry"] ?? 0) - 15)
+            state.troops["2"]?["archers"] = max(0, (state.troops["2"]?["archers"] ?? 0) - 5)
+        }
+        state.onboardingDone = true
+        state.onboardingStep = 3
+        applyProduction()
+        save(); objectWillChange.send()
     }
 
     // MARK: - Summon (offline gacha with pity)

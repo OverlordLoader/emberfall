@@ -243,6 +243,149 @@ struct OfflineSimulationTests {
         expect(event.decode(Notice.self)?.text == "Granted", "inline WebSocket payload is retained")
         expect(ServerEvent.parse(Data("{}".utf8)) == nil, "untyped WebSocket frames ignored")
 
+        // Retention Package A (MATCH 1): exactly one queue of each kind.
+        let (queues, _) = try fixture()
+        expect(queues.idleQueueNudges().count == 3, "fresh realm nudges all three idle queues")
+        expect(queues.build(type: .lumber, slot: 1), "second building is instant")
+        expect(queues.build(type: .quarry, slot: 2), "third building queues")
+        expect(!queues.build(type: .farm, slot: 3), "second concurrent build rejected: one building queue")
+        expect(queues.train(troops: [.infantry: 10], tier: 1), "first training queues")
+        expect(!queues.train(troops: [.archers: 10], tier: 1), "second concurrent training rejected: one troop queue per Barracks")
+        expect(queues.startResearch(key: "harvest"), "research starts")
+        expect(queues.idleQueueNudges().isEmpty, "busy queues produce no nudge")
+        expect(!queues.startResearch(key: "iron_tools"), "second concurrent research rejected: one research queue")
+
+        // Retention Package A (MATCH 2): commander depth math.
+        expect(CommanderProgression.levelCap(stars: 1) == 10, "one star caps at level 10")
+        expect(CommanderProgression.levelCap(stars: 3) == 30, "three stars cap at level 30")
+        expect(CommanderProgression.levelCap(stars: 5) == 50, "five stars cap at level 50")
+        expect(CommanderProgression.levelCap(stars: 6) == 60, "six stars cap at level 60, the hard cap")
+        expect(CommanderProgression.levelCap(stars: 9) == 60, "stars beyond six never raise the cap past 60")
+        expect(CommanderProgression.xpForLevel(1) == 100 && CommanderProgression.xpForLevel(5) == 500, "XP curve is 100 per level")
+        let (cmds, _) = try fixture {
+            $0.commanders = [Commander(id: "cmd-1", key: "Bram", level: 1, xp: 0, stars: 1,
+                                       rarity: CommanderRarity.common.rawValue)]
+        }
+        expect(cmds.grantCommanderXP(id: "cmd-1", amount: 250), "XP grant accepted")
+        let bram = cmds.state.commanders[0]
+        expect(bram.level == 2 && bram.xp == 150, "250 XP buys level 2 with 150 left over")
+        expect(bram.talentPoints == 1, "one talent point per level gained")
+        expect(cmds.spendTalentPoint(id: "cmd-1", branch: "might"), "talent point spends")
+        expect(cmds.state.commanders[0].talents["might"] == 1 && cmds.state.commanders[0].talentPoints == 0, "talent recorded and point consumed")
+        expect(!cmds.spendTalentPoint(id: "cmd-1", branch: "might"), "talent spend without points rejected")
+        expect(!cmds.spendTalentPoint(id: "cmd-1", branch: "nope"), "unknown talent branch rejected")
+        expect(cmds.grantCommanderXP(id: "cmd-1", amount: 100_000), "large XP grant accepted")
+        expect(cmds.state.commanders[0].level == 10, "level stops at the one-star cap of 10")
+        expect(!cmds.drillCommander(id: "cmd-1"), "drill at the star cap rejected")
+        expect(cmds.setCommanderRole(id: "cmd-1", role: "wilds"), "role change accepted")
+        expect(cmds.state.commanders[0].role == "wilds", "wilds role recorded")
+        expect(!cmds.setCommanderRole(id: "cmd-1", role: "nope"), "unknown role rejected")
+        expect(cmds.setMarchCommanders(primaryId: "cmd-1", secondaryId: nil), "primary assignment accepted")
+        expect(!cmds.setMarchCommanders(primaryId: "cmd-1", secondaryId: "cmd-1"), "same commander cannot lead both slots")
+        expect(!cmds.setMarchCommanders(primaryId: "ghost", secondaryId: nil), "unknown commander rejected")
+        // Skill upgrades spend commander-specific tomes + gold.
+        let matKey = CommanderProgression.materialKey(for: "Bram")
+        expect(matKey == "tome_bram", "material key is the commander slug")
+        cmds.state.inventory[matKey] = 30
+        expect(cmds.upgradeCommanderSkill(id: "cmd-1", slot: 0), "skill upgrade spends tomes")
+        expect(cmds.state.commanders[0].skills[0] == 2, "first skill rises to level 2")
+        expect(cmds.state.inventory[matKey] == 20, "skill upgrade costs 10 tomes at level 2")
+        expect(!cmds.upgradeCommanderSkill(id: "cmd-1", slot: 9), "skill slot out of range rejected")
+
+        // Drill: repeatable XP for food, still capped by stars.
+        let (drill, _) = try fixture {
+            $0.commanders = [Commander(id: "cmd-2", key: "Sella", level: 1, xp: 0, stars: 1,
+                                       rarity: CommanderRarity.common.rawValue)]
+        }
+        let foodBefore = drill.state.resources["food"]!.amount
+        expect(drill.drillCommander(id: "cmd-2"), "drill accepted")
+        expect(drill.state.commanders[0].xp == 50, "drill grants 50 XP")
+        expect(drill.state.resources["food"]!.amount == foodBefore - 100, "drill costs 100 food")
+
+        // Retention Package A (MATCH 3): counter triangle + tier gating.
+        expect(TroopCounters.multiplier(attacker: .infantry, defender: .cavalry) == 1.25, "infantry counter cavalry")
+        expect(TroopCounters.multiplier(attacker: .cavalry, defender: .archers) == 1.25, "cavalry counter archers")
+        expect(TroopCounters.multiplier(attacker: .archers, defender: .infantry) == 1.25, "archers counter infantry")
+        expect(TroopCounters.multiplier(attacker: .siege, defender: .infantry) == 1.25, "siege bombards infantry")
+        expect(TroopCounters.multiplier(attacker: .infantry, defender: .archers) == 0.8, "infantry weak into archers")
+        expect(TroopCounters.multiplier(attacker: .siege, defender: .cavalry) == 0.8, "cavalry runs siege down")
+        expect(TroopCounters.multiplier(attacker: .infantry, defender: .infantry) == 1.0, "mirror match is even")
+        expect(TroopCounters.weakAgainst(.cavalry) == .infantry, "bring infantry against cavalry")
+        expect(TroopCounters.strongAgainst(.cavalry) == .archers, "cavalry beats archers")
+        expect(TroopCounters.strongAgainst(.infantry) == .cavalry, "infantry beats cavalry")
+        expect(TroopCounters.weakAgainst(.infantry) == .archers, "infantry loses to archers")
+        expect(TroopCounters.dominantType(nodeLevel: 1) == .infantry && TroopCounters.dominantType(nodeLevel: 2) == .cavalry
+               && TroopCounters.dominantType(nodeLevel: 5) == .infantry, "node dominant type cycles every four levels")
+        // The counter decides a close fight: 10 archers beat a level-1 den
+        // (1.25x vs its infantry garrison) where 10 infantry lose.
+        let (counterWin, _) = try fixture { $0.troops["1"] = ["archers": 10] }
+        let node1 = counterWin.state.nodes.first { $0.level == 1 }!
+        expect(counterWin.launchMarch(troops: [.archers: 10], tier: 1, nodeId: node1.id), "archer march launches")
+        now = counterWin.state.marches[0].arrivesAt.addingTimeInterval(10)
+        counterWin.tick()
+        expect(counterWin.state.reports[0].outcome == "victory", "counter troops win the close fight")
+        let (counterLose, _) = try fixture { $0.troops["1"] = ["infantry": 10] }
+        let node1b = counterLose.state.nodes.first { $0.level == 1 }!
+        expect(counterLose.launchMarch(troops: [.infantry: 10], tier: 1, nodeId: node1b.id), "infantry march launches")
+        now = counterLose.state.marches[0].arrivesAt.addingTimeInterval(10)
+        counterLose.tick()
+        expect(counterLose.state.reports[0].outcome == "defeat", "even troops lose the same fight")
+        // Tier gating: Academy level first, research second.
+        let (gating, _) = try fixture { $0.research = ["tier2_arms", "inferno_arms"] }
+        expect(gating.maxTier() == 1, "research alone does not unlock tier 2 without the Academy")
+        expect(gating.tierLockReason(tier: 2) == "Needs Academy Lv 3 (now Lv 0)", "tier 2 lock names the Academy level")
+        expect(!gating.train(troops: [.infantry: 5], tier: 2), "tier 2 training rejected below Academy 3")
+        gating.state.buildings.append(LocalSim.BuildingRec(id: "acc", type: "academy", level: 3, slot: 5, state: "active"))
+        expect(gating.maxTier() == 2, "Academy 3 plus research unlocks tier 2")
+        expect(gating.tierLockReason(tier: 3)?.contains("Academy Lv 5") == true, "tier 3 lock names Academy 5")
+        gating.state.buildings[1].level = 5
+        expect(gating.maxTier() == 3, "Academy 5 plus research unlocks tier 3")
+
+        // Commanders earn victory XP when they lead a march.
+        let (led, _) = try fixture {
+            $0.troops["1"] = ["infantry": 100]
+            $0.commanders = [Commander(id: "cmd-3", key: "Mira", level: 1, xp: 0, stars: 1,
+                                       rarity: CommanderRarity.common.rawValue),
+                             Commander(id: "cmd-4", key: "Odo", level: 1, xp: 0, stars: 1,
+                                       rarity: CommanderRarity.common.rawValue)]
+            $0.marchPrimaryId = "cmd-3"
+            $0.marchSecondaryId = "cmd-4"
+        }
+        let ledNode = led.state.nodes.first { $0.level == 1 }!
+        expect(led.launchMarch(troops: [.infantry: 100], tier: 1, nodeId: ledNode.id), "commander-led march launches")
+        now = led.state.marches[0].arrivesAt.addingTimeInterval(10)
+        led.tick()
+        expect(led.state.reports[0].outcome == "victory", "overwhelming march wins")
+        let ledPrimary = led.state.commanders.first { $0.id == "cmd-3" }!
+        expect(ledPrimary.level == 2 && ledPrimary.xp == 0 && ledPrimary.talentPoints == 1, "primary earns 100 XP: level 2 plus one talent point")
+        expect(led.state.commanders.first { $0.id == "cmd-4" }?.xp == 50, "secondary earns 50 XP for the victory")
+
+        // Retention Package A (MATCH 4): Action Points.
+        expect(ActionPoints.cap == 100 && ActionPoints.marchCost == 10, "AP cap 100, march costs 10")
+        expect(ActionPoints.regenerated(current: 90, elapsed: 600) == 92, "one AP every five minutes")
+        expect(ActionPoints.regenerated(current: 99, elapsed: 3600) == 100, "regen never exceeds the cap")
+        expect(ActionPoints.regenerated(current: 50, elapsed: -60) == 50, "negative elapsed time regens nothing")
+        expect(ActionPoints.secondsUntilFull(current: 100) == 0, "full bar needs no wait")
+        expect(ActionPoints.secondsUntilFull(current: 98) == 600, "two missing AP take ten minutes")
+        let (ap, _) = try fixture()
+        expect(ap.currentAP() == 100, "fresh realm starts with a full AP bar")
+        let apNode = ap.state.nodes[0]
+        expect(ap.launchMarch(troops: [.infantry: 5], tier: 1, nodeId: apNode.id), "march launches on a full bar")
+        expect(ap.currentAP() == 90, "march spends exactly 10 AP")
+        ap.state.actionPoints = 5
+        ap.state.apUpdatedAt = now
+        expect(!ap.launchMarch(troops: [.infantry: 5], tier: 1, nodeId: ap.state.nodes[1].id), "march rejected below 10 AP")
+        expect(ap.state.marches.count == 1, "rejected march leaves no march behind")
+        // Regen is exact across a relaunch: 90 AP + 10 minutes away = 92.
+        let (apRegen, apRegenURL) = try fixture {
+            $0.actionPoints = 90
+            $0.apUpdatedAt = now.addingTimeInterval(-600)
+        }
+        expect(apRegen.currentAP() == 92, "ten minutes away regens two AP")
+        now = now.addingTimeInterval(3600)
+        let apReload = LocalSim(saveURL: apRegenURL, startTimer: false, clock: { now })
+        expect(apReload.currentAP() == 100, "an hour away refills the bar to the cap")
+
         let corruptURL = root.appendingPathComponent(UUID().uuidString + ".json")
         let corrupt = Data("original damaged save".utf8)
         try corrupt.write(to: corruptURL)

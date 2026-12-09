@@ -34,6 +34,7 @@ SWIFT_SOURCES = [
     ("Net/WSClient.swift", ["Net"]),
     ("Net/LocalSim.swift", ["Net"]),
     ("Game/GameState.swift", ["Game"]),
+    ("Game/RetentionSystems.swift", ["Game"]),
     ("Game/StoreManager.swift", ["Game"]),
     ("Game/Haptics.swift", ["Game"]),
     ("Game/SoundManager.swift", ["Game"]),
@@ -45,6 +46,7 @@ SWIFT_SOURCES = [
     ("Views/MapView.swift", ["Views"]),
     ("Views/SummonView.swift", ["Views"]),
     ("Views/QuestsView.swift", ["Views"]),
+    ("Views/RetentionViews.swift", ["Views"]),
     ("Views/SettingsView.swift", ["Views"]),
 ]
 # (relative path, lastKnownFileType, group segments)

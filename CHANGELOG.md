@@ -20,6 +20,25 @@ Added a free public macOS compile/startup workflow, evidence capture, and a shar
 
 # Changelog
 
+## December 8, 2026 — retention Package A (MATCH 1–4, offline-first)
+
+- One queue of each kind (build / research / one troop queue per Barracks),
+  all visible on a single Queues tab with timers and a warm "keep every
+  queue busy" nudge — never a punishment visual.
+- Commander depth underneath the portraits: star-tied level caps (1★ = Lv 10,
+  +10/star to 60), XP + drills, 4 skills upgraded with commander-specific
+  tomes, talent trees (1 point/level, primary-only in a march), primary +
+  secondary march slots, field / wilds-hunting / gathering roles.
+- Troop counter triangle (infantry > cavalry > archers > infantry, siege
+  bombards infantry, cavalry runs siege down) shown where troops are picked
+  and stated in the march composer; T2/T3 gated by Academy level + research.
+- Action Points: 100 cap, 1 per 5 minutes, 10 per wilds march, bar + regen
+  timer on the Wilds tab; never sold, never the only way to play.
+- Retention acceptance UI suite (launch-arg driven, never the Citadel tap)
+  with its own runner script and CI step; offline regression tests cover
+  every new sim rule.
+- Train sheet gains a Cancel button; march composer gains commander pickers.
+
 ## December 8, 2026 — progression, server adapters and native rendering
 
 - Replay production-changing completions chronologically; migrate saved research

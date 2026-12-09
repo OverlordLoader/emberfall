@@ -4,7 +4,17 @@ import SwiftUI
 /// "while you were away" sheet, and a gentle error banner.
 struct RootView: View {
     @EnvironmentObject var game: GameState
-    @State private var tab = 0
+    @State private var tab = RootView.initialTab()
+
+    /// Retention acceptance launches straight to the screen under test.
+    static func initialTab() -> Int {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--show-queues") { return 5 }
+        if args.contains("--show-commanders") { return 2 }
+        if args.contains("--show-ap") || args.contains("--show-march") { return 1 }
+        if args.contains("--show-troops") { return 0 }
+        return 0
+    }
 
     var body: some View {
         let theme = ThemePack.active
@@ -26,6 +36,9 @@ struct RootView: View {
                 SettingsView().tabItem {
                     Label("Settings", systemImage: "gearshape.fill")
                 }.tag(4)
+                QueuesView().tabItem {
+                    Label("Queues", systemImage: "timer")
+                }.tag(5)
             }
             .tint(theme.primary)
 

@@ -309,10 +309,16 @@ struct BattleReport: Codable, Identifiable {
 struct Commander: Codable, Identifiable {
     let id: String
     let key: String           // display name key from theme pool
-    let level: Int
-    let xp: Int
+    var level: Int
+    var xp: Int
     let stars: Int
     let rarity: String        // common | rare | epic
+    // Retention Package A (MATCH 2): depth underneath the portrait.
+    // All defaulted so saves from before Package A still decode.
+    var skills: [Int] = [1, 0, 0, 0]   // 4 skill slots, max Lv 5 each
+    var talentPoints: Int = 0          // unspent points, 1 per level gained
+    var talents: [String: Int] = [:]   // branch key -> points spent (max 10)
+    var role: String = "field"         // field | wilds | gathering
 }
 
 struct SummonResult: Codable {

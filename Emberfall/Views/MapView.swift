@@ -16,6 +16,7 @@ struct MapView: View {
         NavigationStack {
             VStack(spacing: 10) {
                 ResourceBar(game: game)
+                APBarView()
                 mapGrid(theme)
                 marchesSection(theme)
             }
@@ -23,6 +24,17 @@ struct MapView: View {
             .background(theme.background)
             .navigationTitle("The Wilds")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                // Retention acceptance opens the march composer directly —
+                // never by tapping a tiny map cell.
+                if ProcessInfo.processInfo.arguments.contains("--show-march"),
+                   selectedNode == nil,
+                   let node = game.nodes.first(where: { n in
+                       !n.defeated && !game.marches.contains { $0.tx == n.x && $0.ty == n.y }
+                   }) {
+                    selectedNode = node
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button(action: { showReports = true }) {
@@ -135,6 +147,10 @@ struct MarchSheet: View {
     @Environment(\.dismiss) var dismiss
     @State private var counts: [TroopType: Int] = [:]
     @State private var tier = 1
+    @State private var primaryId: String?
+    @State private var secondaryId: String?
+
+    private var dominant: TroopType { TroopCounters.dominantType(nodeLevel: node.level) }
 
     var body: some View {
         let theme = ThemePack.active
@@ -144,6 +160,20 @@ struct MarchSheet: View {
                 Text(node.name).font(.title3).bold().foregroundColor(theme.text)
                 Text("Level \(node.level) \(theme.enemy.plural.singularized()) den")
                     .font(.caption).foregroundColor(theme.textDim)
+                // MATCH 3: the counter, stated before the player commits.
+                let counter = TroopCounters.weakAgainst(dominant)
+                Text("This den fields mostly \(theme.troop(dominant).name) — \(theme.troop(counter).name) are strong against them.")
+                    .font(.caption).foregroundColor(theme.gold)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("march-counter-hint")
+                // MATCH 4: the AP cost, stated before the player commits.
+                HStack(spacing: 6) {
+                    Image(systemName: "bolt.fill").foregroundColor(theme.gold)
+                    Text("Costs \(ActionPoints.marchCost) Action Points — you have \(game.actionPoints)")
+                        .font(.caption).foregroundColor(theme.text)
+                }
+                .accessibilityIdentifier("march-ap-cost")
+                commanderPickers(theme)
                 if game.mode == .offline,
                    let losses = game.local.state.lossesByLevel[String(node.level)], losses > 0 {
                     Text("Scouts warn this pack has beaten you \(losses)×. Bring more troops — or find an easier den.")
@@ -179,24 +209,31 @@ struct MarchSheet: View {
                             set: { counts[type] = max(0, min(have, $0)) }
                         ), in: 0...max(have, 0))
                         .labelsHidden()
+                        .accessibilityLabel("March \(type.rawValue)")
+                        .accessibilityIdentifier("march-\(type.rawValue)")
                         Text("\(counts[type] ?? 0)").foregroundColor(theme.text).frame(width: 40)
                     }
                     .padding(8).background(theme.surface).cornerRadius(10)
                 }
-                ThemedButton(title: "March! (\(total) troops)") {
+                ThemedButton(title: "March! (\(total) troops)", enabled: total > 0 && game.actionPoints >= ActionPoints.marchCost) {
                     Task {
-                        await game.launchMarch(troops: counts.filter { $0.value > 0 }, tier: tier, node: node)
+                        await game.launchMarch(troops: counts.filter { $0.value > 0 }, tier: tier, node: node,
+                                               primaryCommanderId: primaryId, secondaryCommanderId: secondaryId)
                         SoundManager.shared.play(.march)
                         Haptics.heavy()
                         dismiss()
                     }
                 }
-                .disabled(total == 0)
+                .accessibilityIdentifier("march-go")
                 Spacer()
             }
             .padding()
             .navigationTitle("Attack")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                if primaryId == nil { primaryId = game.marchPrimaryId }
+                if secondaryId == nil { secondaryId = game.marchSecondaryId }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -204,6 +241,48 @@ struct MarchSheet: View {
             }
         }
         .presentationDetents([.large])
+    }
+
+    /// MATCH 2: primary + secondary commander for this march. Primary
+    /// talents and role apply; the secondary lends half their power.
+    private func commanderPickers(_ theme: ThemePack) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Wardens leading this march").font(.headline).foregroundColor(theme.text)
+            if game.commanders.isEmpty {
+                Text("No wardens yet — recruit some from the Wardens tab and they can lead your marches.")
+                    .font(.caption).foregroundColor(theme.textDim)
+            }
+            ForEach([("Primary", true), ("Secondary", false)], id: \.0) { label, isPrimary in
+                HStack {
+                    Text(label).font(.caption).bold().foregroundColor(theme.text).frame(width: 70, alignment: .leading)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(game.commanders) { c in
+                                let selected = isPrimary ? primaryId == c.id : secondaryId == c.id
+                                Button(action: {
+                                    if isPrimary {
+                                        primaryId = c.id
+                                        if secondaryId == c.id { secondaryId = nil }
+                                    } else {
+                                        secondaryId = c.id
+                                        if primaryId == c.id { primaryId = nil }
+                                    }
+                                }) {
+                                    Text(c.key)
+                                        .font(.caption).bold()
+                                        .padding(.horizontal, 10).padding(.vertical, 6)
+                                        .background(selected ? theme.primary : theme.surface)
+                                        .foregroundColor(selected ? .white : theme.text)
+                                        .cornerRadius(8)
+                                }
+                                .accessibilityIdentifier("march-\(isPrimary ? "primary" : "secondary")-\(c.id)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(10).background(theme.surface).cornerRadius(10)
     }
 
     private var total: Int { counts.values.reduce(0, +) }
