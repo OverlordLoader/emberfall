@@ -283,7 +283,7 @@
       "stone": "emberfall_icon_stone",
       "food": "emberfall_icon_food",
       "gold": "emberfall_icon_gold",
-      "power": "emberfall_icon_power"
+      "power": "emberfall_ui_badge_shield"
     },
     "terrain": {
       "city": "emberfall_terrain_city",
