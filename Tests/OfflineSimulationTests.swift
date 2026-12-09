@@ -512,8 +512,76 @@ struct OfflineSimulationTests {
         let densFocus = WorldCamera.focusRegion(bounds: nodeBounds, viewportWidth: 800, viewportHeight: 300)
         expect(abs(densFocus.centerX - 5750) < 0.001 && abs(densFocus.centerY - 2150) < 0.001,
                "region focus centres on the POI bounds centroid")
-        expect(abs(densFocus.zoom - 0.45) < 0.001,
-               "region focus never zooms below the 0.45 legibility floor for a region-sized bounds")
+        // Codex v2 Priority 1: the old 0.45 legibility floor is REMOVED
+        // — it prevented fitting the intended cluster (fit here is
+        // (300-64)/660 = 0.3576). The caller selects a readable cluster
+        // instead (MapCamera.cluster); this function only clamps to the
+        // camera zoom range.
+        expect(abs(densFocus.zoom - 0.357576) < 0.001,
+               "region focus fits the bounds without a 0.45 floor (v2)")
+
+        // Deterministic offset camera (Codex v2 Priority 1): one camera
+        // target — screen = viewportCentre + zoom * (world - centre).
+        let camCenter = (x: 4096.0, y: 2048.0)
+        let camViewport = (width: 844.0, height: 294.0)
+        let camOffset = MapCamera.offset(center: camCenter, zoom: 0.65, viewport: camViewport)
+        expect(abs(camOffset.x - (422 - 0.65 * 4096)) < 0.001 && abs(camOffset.y - (147 - 0.65 * 2048)) < 0.001,
+               "camera offset is viewport centre minus zoom times centre")
+        let screenPt = MapCamera.screenPoint(world: (4096, 2048), center: camCenter, zoom: 0.65, viewport: camViewport)
+        expect(abs(screenPt.x - 422) < 0.001 && abs(screenPt.y - 147) < 0.001,
+               "the camera centre projects to the viewport centre")
+        let back = MapCamera.worldPoint(screen: screenPt, center: camCenter, zoom: 0.65, viewport: camViewport)
+        expect(abs(back.x - 4096) < 0.001 && abs(back.y - 2048) < 0.001,
+               "worldPoint is the exact inverse of screenPoint (picking)")
+        let vis = MapCamera.visibleRect(center: camCenter, zoom: 0.65, viewport: camViewport)
+        expect(abs(vis.width - 844 / 0.65) < 0.001 && abs(vis.height - 294 / 0.65) < 0.001,
+               "visible rect is the viewport over zoom, centred on the camera")
+        let clamped = MapCamera.clampCenter((x: 0, y: 0), zoom: 0.65, viewport: camViewport)
+        expect(abs(clamped.x - 844 / 1.3) < 0.001 && abs(clamped.y - 294 / 1.3) < 0.001,
+               "clamping a corner centre keeps the viewport inside the world")
+        let wideClamp = MapCamera.clampCenter((x: 100, y: 100), zoom: 0.18, viewport: (width: 2000, height: 1000))
+        expect(abs(wideClamp.x - 4096) < 0.001 && abs(wideClamp.y - 2048) < 0.001,
+               "a viewport wider than the world centres on the world")
+        let pinch = MapCamera.pinchCenter(anchorWorld: (4096, 2048), centroid: (500, 200), newZoom: 1.3, viewport: camViewport)
+        let pinchBack = MapCamera.screenPoint(world: (4096, 2048), center: pinch, zoom: 1.3, viewport: camViewport)
+        expect(abs(pinchBack.x - 500) < 0.001 && abs(pinchBack.y - 200) < 0.001,
+               "pinch keeps the world point under the gesture centroid")
+        let panned = MapCamera.pannedCenter(camCenter, translation: (x: 65, y: -32.5), zoom: 0.65)
+        expect(abs(panned.x - (4096 - 100)) < 0.001 && abs(panned.y - (2048 + 50)) < 0.001,
+               "panning moves the centre by the negative screen delta over zoom")
+        let fit = MapCamera.fitBounds((x: 5000, y: 1800, width: 1800, height: 900), viewport: camViewport)
+        expect(abs(fit.centerX - 5900) < 0.001 && abs(fit.centerY - 2250) < 0.001,
+               "fitBounds centres on the bounds centroid")
+        expect(abs(fit.zoom - min((844 - 64) / 1800, (294 - 64) / 900)) < 0.001,
+               "fitBounds fits the bounds without a legibility floor")
+        let clusterPts: [(x: Double, y: Double)] = [(100, 100), (150, 120), (120, 90), (5000, 5000), (5050, 5050)]
+        let cluster = MapCamera.cluster(points: clusterPts, radius: 100)
+        expect(cluster.members.count == 3 && abs(cluster.seed.x - 100) < 0.001,
+               "cluster picks the densest group within the radius")
+        let emptyCluster = MapCamera.cluster(points: [], radius: 100)
+        expect(emptyCluster.members.isEmpty && abs(emptyCluster.seed.x - 4096) < 0.001,
+               "an empty point set clusters to the world centre")
+
+        // Continuous material field (Codex v2 Priority 3): region table
+        // and chunk math. The visual masks are irregular; this table is
+        // the logical biome used for detail tints.
+        expect(TerrainField.biomeAt(u: 64, v: 64) == .earth, "the capital cell is earth")
+        expect(TerrainField.biomeAt(u: 60, v: 40) == .grass, "the near wilds are grass")
+        expect(TerrainField.biomeAt(u: 96, v: 88) == .grass, "alliance territory is grass")
+        expect(TerrainField.biomeAt(u: 112, v: 24) == .ice, "the frostfront is ice")
+        expect(TerrainField.biomeAt(u: 96, v: 40) == .snow, "the frost dens read as snow")
+        expect(TerrainField.biomeAt(u: 10, v: 10) == .snow, "outside the regions is snow")
+        expect(TerrainField.chunkID(u: 0, v: 0) == "c0-0" && TerrainField.chunkID(u: 17, v: 33) == "c1-2",
+               "a cell belongs to exactly one 16x16 chunk")
+        expect(TerrainField.chunksPerSide == 8, "eight 16-cell chunks span the 128-cell world")
+        let smallChunks = TerrainField.chunksIntersecting(canvasRect: (x: 4096, y: 2100, width: 64, height: 32))
+        expect(smallChunks.count == 1 && smallChunks[0] == "c4-4",
+               "a tiny canvas rect touches exactly one chunk")
+        let wideChunks = TerrainField.chunksIntersecting(canvasRect: (x: 0, y: 0, width: 8192, height: 4096))
+        expect(wideChunks.count == 64, "the whole world canvas touches all 64 chunks")
+        expect(abs(TerrainField.variationHash(3, 5, 7) - TerrainField.variationHash(3, 5, 7)) < 0.000001
+               && TerrainField.variationHash(3, 5, 7) >= 0 && TerrainField.variationHash(3, 5, 7) < 1,
+               "the variation hash is deterministic and in [0, 1)")
         let smallFocus = WorldCamera.focusRegion(bounds: (x: 100, y: 100, width: 200, height: 100),
                                                  viewportWidth: 800, viewportHeight: 300)
         expect(abs(smallFocus.centerX - 200) < 0.001 && abs(smallFocus.centerY - 150) < 0.001,

@@ -341,15 +341,208 @@ enum WorldCamera {
     /// viewport, clamped to the legible range. The view applies the
     /// zoom and scrolls the centroid anchor into the viewport centre
     /// as ONE camera move — no scroll-view offset is the source of
-    /// truth. Region focus never zooms below the established region
-    /// zoom (0.45): fitting a whole region would shrink its nodes to
-    /// unreadable dots, so the centroid is what must land in frame.
+    /// truth.
+    ///
+    /// Codex v2 (Priority 1) CORRECTS the old 0.45 legibility floor:
+    /// the unconditional max(fit, 0.45) floor is REMOVED when it
+    /// prevents fitting the intended cluster — fitting the whole
+    /// Frost Dens node set at 0.45 crops its edges off-screen, which
+    /// is exactly how the old wilds capture failed. The caller
+    /// selects a readable cluster (MapCamera.cluster) when all nodes
+    /// cannot fit at readable scale; this function only clamps to the
+    /// camera zoom range.
     static func focusRegion(bounds: (x: Double, y: Double, width: Double, height: Double),
                             viewportWidth: Double, viewportHeight: Double,
                             padding: Double = 64) -> (centerX: Double, centerY: Double, zoom: Double) {
         let fit = min((viewportWidth - padding) / max(1, bounds.width),
                       (viewportHeight - padding) / max(1, bounds.height))
-        let zoom = clampZoom(max(fit, 0.45))
+        let zoom = clampZoom(fit)
         return (bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, zoom)
+    }
+}
+
+/// One deterministic world camera (Codex v2 Priority 1): a single
+/// camera target — projected world centre + zoom + usable viewport +
+/// transition generation — drives both tabs and the capture gates.
+///   screen = viewportCentre + zoom * (world - centre)
+/// Picking uses the exact inverse. No ScrollView offset, no delayed
+/// scrollTo, no independent scale/scroll values are ever a source of
+/// truth. The views hold (centre, zoom, generation) as @State and
+/// position the canvas with .offset() + .scaleEffect().
+enum MapCamera {
+    /// Offset that places the canvas (drawn at world size, topLeading
+    /// origin) under the viewport for a camera centre + zoom:
+    /// offset = viewportCentre - zoom * centre.
+    static func offset(center: (x: Double, y: Double), zoom: Double,
+                       viewport: (width: Double, height: Double)) -> (x: Double, y: Double) {
+        (viewport.width / 2 - zoom * center.x, viewport.height / 2 - zoom * center.y)
+    }
+
+    /// Screen point for a world (canvas) point.
+    static func screenPoint(world: (x: Double, y: Double), center: (x: Double, y: Double),
+                            zoom: Double, viewport: (width: Double, height: Double)) -> (x: Double, y: Double) {
+        let o = offset(center: center, zoom: zoom, viewport: viewport)
+        return (zoom * world.x + o.x, zoom * world.y + o.y)
+    }
+
+    /// Inverse of `screenPoint`: a screen point back to world (canvas)
+    /// coordinates — the exact picking inverse.
+    static func worldPoint(screen: (x: Double, y: Double), center: (x: Double, y: Double),
+                           zoom: Double, viewport: (width: Double, height: Double)) -> (x: Double, y: Double) {
+        let o = offset(center: center, zoom: zoom, viewport: viewport)
+        return ((screen.x - o.x) / zoom, (screen.y - o.y) / zoom)
+    }
+
+    /// The world rect visible through the viewport at this camera.
+    static func visibleRect(center: (x: Double, y: Double), zoom: Double,
+                            viewport: (width: Double, height: Double)) -> (x: Double, y: Double, width: Double, height: Double) {
+        let w = viewport.width / zoom, h = viewport.height / zoom
+        return (center.x - w / 2, center.y - h / 2, w, h)
+    }
+
+    /// Clamp the centre so the viewport never shows outside-world
+    /// canvas: when the viewport is wider than the world at this zoom,
+    /// the centre is the world centre on that axis.
+    static func clampCenter(_ center: (x: Double, y: Double), zoom: Double,
+                            viewport: (width: Double, height: Double)) -> (x: Double, y: Double) {
+        func clamp1(_ c: Double, view: Double, world: Double) -> Double {
+            let half = view / (2 * zoom)
+            if half * 2 >= world { return world / 2 }
+            return min(max(c, half), world - half)
+        }
+        return (clamp1(center.x, view: viewport.width, world: WorldCamera.worldWidth),
+                clamp1(center.y, view: viewport.height, world: WorldCamera.worldHeight))
+    }
+
+    /// Fit a world-space bounds rect in the viewport (no legibility
+    /// floor — see focusRegion). Zoom clamps to the camera range.
+    static func fitBounds(_ bounds: (x: Double, y: Double, width: Double, height: Double),
+                          viewport: (width: Double, height: Double), padding: Double = 64) -> (centerX: Double, centerY: Double, zoom: Double) {
+        let fit = min((viewport.width - padding) / max(1, bounds.width),
+                      (viewport.height - padding) / max(1, bounds.height))
+        return (bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, WorldCamera.clampZoom(fit))
+    }
+
+    /// Pinch about the gesture centroid (v2): the world point under
+    /// the centroid stays under it.
+    /// centre2 = worldAnchor - (centroid - viewportCentre) / newZoom.
+    static func pinchCenter(anchorWorld: (x: Double, y: Double), centroid: (x: Double, y: Double),
+                            newZoom: Double, viewport: (width: Double, height: Double)) -> (x: Double, y: Double) {
+        (anchorWorld.x - (centroid.x - viewport.width / 2) / newZoom,
+         anchorWorld.y - (centroid.y - viewport.height / 2) / newZoom)
+    }
+
+    /// Pan: the centre moves by the negative screen delta over zoom.
+    static func pannedCenter(_ center: (x: Double, y: Double),
+                             translation: (x: Double, y: Double), zoom: Double) -> (x: Double, y: Double) {
+        (center.x - translation.x / zoom, center.y - translation.y / zoom)
+    }
+
+    /// The densest cluster of points within `radius` of one of them
+    /// (v2: when all nodes cannot fit at readable scale, focus an
+    /// explicit reachable cluster and identify it). Returns the seed
+    /// point and its members. Ties keep the first seed found.
+    static func cluster(points: [(x: Double, y: Double)], radius: Double) -> (seed: (x: Double, y: Double), members: [(x: Double, y: Double)]) {
+        guard !points.isEmpty else {
+            return ((WorldCamera.worldWidth / 2, WorldCamera.worldHeight / 2), [])
+        }
+        var best: [(x: Double, y: Double)] = []
+        var bestSeed = points[0]
+        for p in points {
+            let members = points.filter { hypot($0.x - p.x, $0.y - p.y) <= radius }
+            if members.count > best.count { best = members; bestSeed = p }
+        }
+        return (bestSeed, best)
+    }
+}
+
+/// The continuous world-coordinate material field (Codex v2 Priority 3).
+/// The 128x128 logical grid stays the simulation/picking grid, but the
+/// GROUND is no longer per-cell diamonds — it is broad irregular
+/// material coverage (earth / grass / snow / ice) authored in world
+/// coordinates, with transition bands at biome edges. Pure math, so the
+/// offline harness locks the region table and the chunk math.
+///
+/// Palette provenance (v2 §3): the five requested values — base
+/// #8A6B48, mid #A97E52, highlight #C79A67, shadow #6B4E36,
+/// snow-neutral shadow #5B4A3C — are Henry's direction, NOT a quotation
+/// from the ChatGPT addendum (the grep finds nothing there). They are
+/// applied here as material tonal ROLES, not a blind constant swap:
+/// the addendum's specified visible district midtone is #76543C, and
+/// the requested mid #A97E52 composited over the old dark tile only
+/// reaches ≈#735234 — swapping only the underlay to #8A6B48 would land
+/// ≈#61482F, actually darker. The real fix is the new unprojected
+/// earth material below; the requested values shape its variation.
+enum TerrainField {
+    enum Biome: String { case earth, grass, snow, ice }
+
+    /// Region rects in cells — the SINGLE source of truth for the
+    /// region table; WorldMapGeometry aliases these (same values as
+    /// MAP-SPEC §1). (x, y, w, h) in cell coordinates.
+    static let capital = (x: 56.0, y: 56.0, w: 16.0, h: 16.0)
+    static let nearWilds = (x: 48.0, y: 32.0, w: 32.0, h: 24.0)
+    static let frostDens = (x: 80.0, y: 24.0, w: 32.0, h: 32.0)
+    static let alliance = (x: 80.0, y: 72.0, w: 32.0, h: 32.0)
+    static let frostfront = (x: 104.0, y: 8.0, w: 24.0, h: 32.0)
+    static let thawWar = (x: 104.0, y: 88.0, w: 24.0, h: 32.0)
+
+    /// Chunk size in cells (v2 proposal: 16x16-cell chunks, 8x8 across
+    /// the world). Terrain detail is generated per chunk and culled to
+    /// the visible rect + a one-chunk prefetch ring.
+    static let chunkCells = 16.0
+    static var chunksPerSide: Int { Int(WorldCamera.cells / chunkCells) }
+
+    /// Logical biome at a cell — used only to pick detail tints per
+    /// chunk. The VISUAL masks are irregular (the field drawing), so
+    /// this never draws a hard region edge. Frost Dens reads as snow
+    /// (its identity is the den nodes + label, not a fill edge).
+    static func biomeAt(u: Int, v: Int) -> Biome {
+        let x = Double(u), y = Double(v)
+        func inside(_ r: (x: Double, y: Double, w: Double, h: Double)) -> Bool {
+            x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
+        }
+        if inside(capital) { return .earth }
+        if inside(nearWilds) || inside(alliance) { return .grass }
+        if inside(frostfront) { return .ice }
+        return .snow
+    }
+
+    /// Chunk id for a cell ("c<x>-<y>", chunk indices from the north
+    /// corner). One owner per output pixel: a cell belongs to exactly
+    /// one chunk.
+    static func chunkID(u: Int, v: Int) -> String {
+        "c\(Int(Double(u) / chunkCells))-\(Int(Double(v) / chunkCells))"
+    }
+
+    /// Chunk ids intersecting a world rect in CANVAS points (the
+    /// camera's visible rect, already expanded by the caller to the
+    /// prefetch ring). Corners are unprojected to cells, then chunked.
+    static func chunksIntersecting(canvasRect: (x: Double, y: Double, width: Double, height: Double)) -> [String] {
+        let corners = [
+            WorldCamera.unproject(x: canvasRect.x, y: canvasRect.y),
+            WorldCamera.unproject(x: canvasRect.x + canvasRect.width, y: canvasRect.y),
+            WorldCamera.unproject(x: canvasRect.x + canvasRect.width, y: canvasRect.y + canvasRect.height),
+            WorldCamera.unproject(x: canvasRect.x, y: canvasRect.y + canvasRect.height),
+        ]
+        let us = corners.map(\.u), vs = corners.map(\.v)
+        let minU = max(0, Int(floor(us.min()! / chunkCells)))
+        let maxU = min(chunksPerSide - 1, Int(floor(us.max()! / chunkCells)))
+        let minV = max(0, Int(floor(vs.min()! / chunkCells)))
+        let maxV = min(chunksPerSide - 1, Int(floor(vs.max()! / chunkCells)))
+        guard minU <= maxU, minV <= maxV else { return [] }
+        var out: [String] = []
+        for cy in minV...maxV {
+            for cx in minU...maxU { out.append("c\(cx)-\(cy)") }
+        }
+        return out
+    }
+
+    /// Deterministic hash in [0, 1) for seeded low-frequency variation
+    /// (blob placement, opacity, size). Same inputs always give the
+    /// same value, so the field never reshuffles.
+    static func variationHash(_ a: Int, _ b: Int, _ c: Int) -> Double {
+        var h = UInt64(bitPattern: Int64(a &* 2654435761 ^ b &* 40503 ^ c &* 97 ^ 0x9E3779B9))
+        h ^= h >> 29; h &*= 0xBF58476D1CE4E5B9; h ^= h >> 32
+        return Double(h % 1000) / 1000
     }
 }
