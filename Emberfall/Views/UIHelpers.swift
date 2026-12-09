@@ -28,10 +28,17 @@ struct ResourceBar: View {
                             Text(short(r.interpolated))
                                 .font(.caption2).bold()
                                 .foregroundColor(theme.text)
+                                // Never wrap a number mid-value ("580 /
+                                // 0"): shrink it to fit instead (CI run
+                                // 48302943892 city-hud).
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                         }
                         Text("/ \(short(r.cap))")
                             .font(.caption2)
                             .foregroundColor(theme.textDim)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -40,6 +47,8 @@ struct ResourceBar: View {
                 themedImage(theme.powerIcon(), systemFallback: "bolt.fill")
                 Text("\(game.snapshot?.power ?? 0)")
                     .font(.caption2).bold().foregroundColor(theme.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
         }
         .padding(.vertical, 6)

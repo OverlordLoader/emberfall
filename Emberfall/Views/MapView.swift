@@ -108,11 +108,16 @@ struct MapView: View {
                 .cornerRadius(12)
                 .onAppear { fitFrom(geo) }
                 .onChange(of: geo.size) { _, _ in fitFrom(geo) }
-                // Top edge: expansion strip + zoom row.
+                // Top edge: expansion strip + zoom row + the pinch hint
+                // on its own line (it crowded the zoom row and squeezed
+                // HOME to "HOM / E", CI run 48302943892).
                 .overlay(alignment: .top) {
                     VStack(spacing: 8) {
                         expansionStrip(theme, proxy: proxy)
                         zoomRow(theme, proxy: proxy)
+                        Text("Pinch to zoom • drag to pan")
+                            .font(.caption2).foregroundColor(theme.textDim)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(8)
@@ -157,7 +162,12 @@ struct MapView: View {
             zoomScale = fitScale
             baseZoomScale = fitScale
         }
-        DispatchQueue.main.async {
+        // Scroll AFTER the zoom animation: scrolling on the next
+        // runloop races the layout update, so the offset is computed
+        // for the OLD canvas size and the district never centers (CI
+        // run 48302943892: the district tap's hit point was off-screen
+        // at y 455). The layout is at the new zoom by 0.65s.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
             withAnimation(.easeInOut(duration: 0.6)) {
                 proxy.scrollTo("world-origin", anchor: .topLeading)
             }
@@ -170,7 +180,7 @@ struct MapView: View {
             zoomScale = 1.1
             baseZoomScale = 1.1
         }
-        DispatchQueue.main.async {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
             withAnimation(.easeInOut(duration: 0.6)) {
                 proxy.scrollTo("region-capital", anchor: .center)
             }
@@ -183,7 +193,7 @@ struct MapView: View {
             zoomScale = 0.7
             baseZoomScale = 0.7
         }
-        DispatchQueue.main.async {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
             withAnimation(.easeInOut(duration: 0.6)) {
                 proxy.scrollTo(anchor, anchor: .center)
             }
@@ -263,11 +273,15 @@ struct MapView: View {
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .background(theme.surface).foregroundColor(theme.text).cornerRadius(8)
                 .accessibilityIdentifier("worldmap-zoom-world")
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
             Button("City") { zoomToCity(proxy) }
                 .font(.caption).bold()
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .background(theme.surface).foregroundColor(theme.text).cornerRadius(8)
                 .accessibilityIdentifier("worldmap-zoom-city")
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
             Text(zoomMode).font(.caption).foregroundColor(theme.textDim)
                 .accessibilityIdentifier("worldmap-zoom-label")
             Spacer()
@@ -288,7 +302,10 @@ struct MapView: View {
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .background(theme.surface).foregroundColor(theme.text).cornerRadius(8)
                 .accessibilityIdentifier("worldmap-zoom-home")
-            Text("Pinch to zoom • drag to pan").font(.caption2).foregroundColor(theme.textDim)
+                // Never wrap mid-word: the crowded row squeezed HOME
+                // to "HOM / E" (CI run 48302943892 screenshot).
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
     }
 

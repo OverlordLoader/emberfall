@@ -99,8 +99,13 @@ struct CityView: View {
                                     .accessibilityIdentifier("city-build-hint")
                             }
                             activeQueueBanner(theme)
+                                // Clear the zoom column on the right edge:
+                                // the banner's Speed up button sat under
+                                // the HOME zoom button (CI run 48302943892
+                                // city-hud).
+                                .padding(.trailing, 56)
                             BottomActionBar(buildMode: buildMode,
-                                            onBuild: { buildMode.toggle(); Haptics.tap() },
+                                            onBuild: { toggleBuildMode(proxy) },
                                             onArmy: { showTrain = true },
                                             onResearch: { showResearch = true },
                                             onAlliance: { zoomToAlliance(proxy) },
@@ -193,7 +198,9 @@ struct CityView: View {
             zoomScale = CGFloat(WorldCamera.defaultCityZoom)
             baseZoomScale = zoomScale
         }
-        DispatchQueue.main.async {
+        // Scroll after the zoom animation (see MapView.zoomToCity):
+        // scrolling on the next runloop races the layout update.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
             withAnimation(.easeInOut(duration: 0.6)) {
                 proxy.scrollTo("region-capital", anchor: .center)
             }
@@ -207,9 +214,29 @@ struct CityView: View {
             zoomScale = 0.7
             baseZoomScale = 0.7
         }
-        DispatchQueue.main.async {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
             withAnimation(.easeInOut(duration: 0.6)) {
                 proxy.scrollTo("region-alliance", anchor: .center)
+            }
+        }
+    }
+
+    /// Entering build mode shows the district so plots are visible
+    /// and tappable. At the default 1.5x city zoom most plots are
+    /// off-screen (CI run 48302943892: plot 26 sat at x -584, its tap
+    /// had no hit point). Zoom out to the district fit and scroll to
+    /// the capital once the layout settles.
+    private func toggleBuildMode(_ proxy: ScrollViewProxy) {
+        buildMode.toggle()
+        Haptics.tap()
+        guard buildMode else { return }
+        withAnimation(.easeInOut(duration: 0.6)) {
+            zoomScale = 0.8
+            baseZoomScale = 0.8
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+            withAnimation(.easeInOut(duration: 0.6)) {
+                proxy.scrollTo("region-capital", anchor: .center)
             }
         }
     }
@@ -288,6 +315,9 @@ struct CityView: View {
                 Image(systemName: "sparkles").foregroundColor(theme.gold)
                 if let c = primary {
                     Text("\(c.key) • Lv \(c.level)").font(.caption).bold().foregroundColor(theme.text)
+                        // Truncate, never wrap or push the resource bar
+                        // off the top band (CI run 48302943892 city-hud).
+                        .lineLimit(1)
                 } else {
                     Text("Recruit a Warden").font(.caption).bold().foregroundColor(theme.text)
                 }

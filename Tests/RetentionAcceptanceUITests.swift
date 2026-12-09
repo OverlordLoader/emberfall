@@ -75,8 +75,12 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Stone Walls → Lv 3"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["War Drills"].waitForExistence(timeout: 5))
         capture("queues", app)
-        // Every queue row has a working speedup.
-        let speedup = app.buttons["Speed up"].firstMatch
+        // Every queue row has a working speedup. Scope to the Queues
+        // sheet: the City tab's active-queue banner also has a
+        // "Speed up" button behind the sheet, and a bare firstMatch
+        // finds that clipped one first (CI run 48302943892: the tap
+        // failed scrolling a 14pt-tall button into view).
+        let speedup = app.sheets.firstMatch.buttons["Speed up"].firstMatch
         XCTAssertTrue(speedup.waitForExistence(timeout: 5))
         speedup.tap()
         XCTAssertTrue(app.staticTexts["Stone Walls → Lv 3"].waitForExistence(timeout: 5))
@@ -192,8 +196,28 @@ final class RetentionAcceptanceUITests: XCTestCase {
         app.buttons["Cancel"].tap()
         // The capital district opens the City tab (compact badge, no nav bar).
         app.buttons["worldmap-zoom-city"].tap()
-        app.buttons["worldmap-city-district"].tap()
+        // The zoom + scroll animation settles ~1.25s after the tap; the
+        // district button is huge, so its center is only hittable once
+        // the scroll has centered it (CI run 48302943892: the tap's hit
+        // point was y 455, off-screen, mid-animation). Wait for it to
+        // be hittable instead of tapping a mid-animation position.
+        let district = app.buttons["worldmap-city-district"]
+        XCTAssertTrue(waitHittable(district, timeout: 10))
+        district.tap()
         XCTAssertTrue(app.staticTexts["Emberhold"].waitForExistence(timeout: 5))
+    }
+
+    /// Poll until the element is hittable (on screen with a valid hit
+    /// point), up to `timeout` seconds. waitForExistence only proves
+    /// the element is in the tree; a huge or mid-animation element can
+    /// exist without being tappable.
+    private func waitHittable(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if element.isHittable { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        return element.isHittable
     }
 
     private func dismissWelcomeBack(_ app: XCUIApplication) {
