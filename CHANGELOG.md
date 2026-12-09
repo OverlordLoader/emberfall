@@ -34,6 +34,12 @@ landscape-first (RoK / Clash of Clans / Kingshot are all landscape).
   punishing (a missed day restarts the count at 1; nothing expires).
 - Acceptance screenshots are landscape, enforced by the harness
   (`retention-acceptance.py` fails any portrait capture).
+- Run 48262949105 (screen recording) + screenshot review found two
+  more defects, fixed here: the commander Skills intro truncated with
+  an ellipsis in the two-column layout (now wraps), and the side
+  panel's economy card sat below the fold (now a compact 2x2 rate
+  strip; the acceptance test scrolls the panel to it and verifies the
+  food rate, with its own capture).
 - Acceptance auto-opens (march composer, Train sheet, commander detail)
   now present on the next runloop and retry when state settles — the
   synchronous `onAppear` presentation was dropped on warm relaunches

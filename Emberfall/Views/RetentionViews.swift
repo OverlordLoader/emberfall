@@ -300,6 +300,7 @@ struct CommanderDetailView: View {
             Text("Skills").font(.headline).foregroundColor(theme.text)
             Text("Upgraded with \(live.key) tomes + gold. Each skill level adds march power.")
                 .font(.caption).foregroundColor(theme.textDim)
+                .fixedSize(horizontal: false, vertical: true)
             ForEach(Array(CommanderProgression.skillNames.enumerated()), id: \.offset) { slot, name in
                 let level = live.skills.count > slot ? live.skills[slot] : 0
                 let cost = CommanderProgression.skillUpgradeCost(currentLevel: level)
@@ -381,6 +382,7 @@ struct CommanderDetailView: View {
             }
             Text("Primary talents and role apply in battle; the secondary lends half their power.")
                 .font(.caption2).foregroundColor(theme.textDim)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(10).background(theme.surface).cornerRadius(12)
     }

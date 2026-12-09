@@ -19,7 +19,7 @@ OUTPUT = ROOT / ".ai/tmp/retention-verification"
 
 # Every named capture the acceptance suite must produce. Portrait frames
 # do not count as visual proof for this landscape-first game.
-CAPTURE_NAMES = ["city-side-panel", "queues", "troops-counter-from-queues",
+CAPTURE_NAMES = ["city-side-panel", "city-side-panel-economy", "queues", "troops-counter-from-queues",
                  "research-from-queues", "commander-detail",
                  "commander-detail-after-actions", "march-composer",
                  "wilds-after-march", "troops-train"]

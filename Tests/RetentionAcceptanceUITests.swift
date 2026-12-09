@@ -27,6 +27,11 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["7-day streak"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.scrollViews["side-panel"].waitForExistence(timeout: 5))
         capture("city-side-panel", app)
+        // The economy card sits at the bottom of the panel: scroll it into
+        // view and verify a real production rate (food: Farm Lv 3 + harvest).
+        app.scrollViews["side-panel"].swipeUp()
+        XCTAssertTrue(app.staticTexts["+2405/hr"].waitForExistence(timeout: 5))
+        capture("city-side-panel-economy", app)
         // The quest card opens the Quests tab.
         app.buttons["side-panel-quest"].tap()
         XCTAssertTrue(app.navigationBars["Quests"].waitForExistence(timeout: 5))

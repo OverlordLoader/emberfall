@@ -15,13 +15,13 @@ struct SidePanelView: View {
     var body: some View {
         let theme = ThemePack.active
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 questCard(theme)
                 unlockCard(theme)
                 streakCard(theme)
                 economyCard(theme)
             }
-            .padding(10)
+            .padding(8)
         }
         .background(theme.surface)
         .cornerRadius(14)
@@ -98,21 +98,24 @@ struct SidePanelView: View {
     }
 
     /// What the kingdom earns per hour, from real production rates.
+    /// A 2x2 strip of icon + rate so the card stays short enough to peek
+    /// into view without scrolling the panel.
     private func economyCard(_ theme: ThemePack) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "chart.line.uptrend.xyaxis").foregroundColor(theme.primary)
                 Text("Economy").font(.caption).bold().foregroundColor(theme.text)
             }
-            ForEach(ResourceKind.allCases, id: \.self) { kind in
-                if let r = game.local.state.resources[kind.rawValue], r.ratePerSec > 0 {
-                    HStack(spacing: 6) {
-                        themedImage(theme.resourceIcon(kind), systemFallback: kind.icon, size: 14)
-                        Text(kind.rawValue.capitalized).font(.caption).foregroundColor(theme.text)
-                        Spacer()
-                        Text("+\(compact(r.ratePerSec * 3600))/hr")
-                            .font(.caption).bold().foregroundColor(theme.success)
-                            .monospacedDigit()
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                ForEach(ResourceKind.allCases, id: \.self) { kind in
+                    if let r = game.local.state.resources[kind.rawValue], r.ratePerSec > 0 {
+                        HStack(spacing: 4) {
+                            themedImage(theme.resourceIcon(kind), systemFallback: kind.icon, size: 14)
+                            Text("+\(compact(r.ratePerSec * 3600))/hr")
+                                .font(.caption).bold().foregroundColor(theme.success)
+                                .monospacedDigit()
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
