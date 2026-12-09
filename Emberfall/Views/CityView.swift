@@ -44,6 +44,10 @@ struct CityView: View {
     /// sheet is never dropped during the first layout commit.
     @State private var autoOpened = false
 
+    /// The first den that can still be marched on — the March bar
+    /// action's target, and the March button's enabled state.
+    private var firstUndefeatedDen: NodeView? { game.nodes.first { !$0.defeated } }
+
     var body: some View {
         let theme = ThemePack.active
         ScrollViewReader { proxy in
@@ -81,6 +85,7 @@ struct CityView: View {
                             topBand(theme)
                             HStack(alignment: .top, spacing: 8) {
                                 questStrip(theme)
+                                nextUnlockChip(theme)
                                 Spacer()
                                 builderStatus(theme)
                             }
@@ -104,14 +109,20 @@ struct CityView: View {
                                 // the HOME zoom button (CI run 48302943892
                                 // city-hud).
                                 .padding(.trailing, 56)
+                            if !game.marches.isEmpty {
+                                MarchStripView()
+                                    .padding(.trailing, 56)
+                            }
                             BottomActionBar(buildMode: buildMode,
+                                            marchAvailable: firstUndefeatedDen != nil,
+                                            onCity: { zoomHome(proxy) },
+                                            onWorld: onOpenWorld,
                                             onBuild: { toggleBuildMode(proxy) },
-                                            onArmy: { showTrain = true },
-                                            onResearch: { showResearch = true },
+                                            onTrain: { showTrain = true },
+                                            onMarch: { selectedNode = firstUndefeatedDen },
+                                            onWardens: onOpenWardens,
                                             onAlliance: { zoomToAlliance(proxy) },
-                                            onWorld: onOpenWorld)
-                                .padding(.horizontal, 10)
-                                .padding(.bottom, 8)
+                                            onQuests: onOpenQuests)
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -250,78 +261,10 @@ struct CityView: View {
 
     // MARK: - Top band: badge + resources + streak + hero
 
+    /// The shared §5.4 top band (TopBandView in UIHelpers): the same
+    /// 48pt band on the City and World Map tabs, with AP in the badge.
     private func topBand(_ theme: ThemePack) -> some View {
-        HStack(spacing: 8) {
-            cityBadge(theme)
-            ResourceBar(game: game)
-            streakChip(theme)
-            heroChip(theme)
-            if game.mode == .offline {
-                Text("Offline").font(.caption2).bold()
-                    .padding(.horizontal, 8).padding(.vertical, 6)
-                    .background(theme.surface).foregroundColor(theme.textDim)
-                    .cornerRadius(8)
-                    .accessibilityIdentifier("city-offline-pill")
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.top, 8)
-    }
-
-    /// The compact player/city badge (replaces the oversized
-    /// "Emberfall" heading): city name + Citadel level.
-    private func cityBadge(_ theme: ThemePack) -> some View {
-        let citadel = game.snapshot?.buildings.first { $0.type == .citadel }?.level ?? 1
-        return HStack(spacing: 6) {
-            Image(systemName: "crown.fill").foregroundColor(theme.gold)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(game.snapshot?.cityName ?? theme.cityName)
-                    .font(.caption).bold().foregroundColor(theme.text)
-                Text("Citadel Lv \(citadel)").font(.caption2).foregroundColor(theme.textDim)
-            }
-        }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(theme.surface)
-        .cornerRadius(10)
-        .accessibilityIdentifier("city-badge")
-    }
-
-    private func streakChip(_ theme: ThemePack) -> some View {
-        let days = game.local.state.streakDays
-        return HStack(spacing: 4) {
-            Image(systemName: "flame.fill").foregroundColor(theme.primary)
-            Text("\(days)").font(.caption).bold().foregroundColor(theme.text)
-        }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(theme.surface)
-        .cornerRadius(10)
-        .accessibilityIdentifier("city-streak")
-    }
-
-    /// The hero entry point, visible on the map (MAP-SPEC §5): the
-    /// primary warden, or a recruit prompt when there is none. The
-    /// customization screen itself is a named open question — the
-    /// entry point is what this build lands.
-    private func heroChip(_ theme: ThemePack) -> some View {
-        let primary = game.commanders.first { $0.id == game.marchPrimaryId }
-            ?? game.commanders.first
-        return Button(action: onOpenWardens) {
-            HStack(spacing: 4) {
-                Image(systemName: "sparkles").foregroundColor(theme.gold)
-                if let c = primary {
-                    Text("\(c.key) • Lv \(c.level)").font(.caption).bold().foregroundColor(theme.text)
-                        // Truncate, never wrap or push the resource bar
-                        // off the top band (CI run 48302943892 city-hud).
-                        .lineLimit(1)
-                } else {
-                    Text("Recruit a Warden").font(.caption).bold().foregroundColor(theme.text)
-                }
-            }
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(theme.surface)
-            .cornerRadius(10)
-        }
-        .accessibilityIdentifier("city-hero-chip")
+        TopBandView(theme: theme, onOpenWardens: onOpenWardens)
     }
 
     // MARK: - Quest strip (collapsible, upper-left)
@@ -371,6 +314,25 @@ struct CityView: View {
         .background(theme.surface.opacity(0.94))
         .cornerRadius(12)
         .frame(width: 340)
+    }
+
+    /// Compact always-visible next-unlock chip (review §5.4): the
+    /// player must see what to unlock next WITHOUT expanding the
+    /// quest strip. Tapping it expands the strip, which shows the
+    /// full unlock detail.
+    private func nextUnlockChip(_ theme: ThemePack) -> some View {
+        let unlock = game.local.nextUnlock()
+        return Button(action: { questExpanded = true; Haptics.tap() }) {
+            HStack(spacing: 6) {
+                Image(systemName: "lock.open.fill").foregroundColor(theme.gold)
+                Text("Next: \(unlock.title)").font(.caption).bold().foregroundColor(theme.text)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(theme.surface.opacity(0.94))
+            .cornerRadius(12)
+        }
+        .accessibilityIdentifier("city-next-unlock")
     }
 
     /// The nearest unlock: troop tier gate, next research, or Citadel level.

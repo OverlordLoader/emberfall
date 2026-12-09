@@ -15,41 +15,53 @@ struct MapView: View {
     @State private var autoOpened = false
     /// Opens the City tab (passed down from RootView, which owns the tab).
     var onOpenCity: () -> Void = {}
-    /// A City-tab action from the bottom bar (Build/Army/Research):
+    /// A City-tab action from the bottom bar (Build/Train):
     /// RootView sets the pending action and switches to the City tab.
     var onCityAction: (CityAction) -> Void = { _ in }
+    /// Opens the Wardens tab (the hero entry point on the top band).
+    var onOpenWardens: () -> Void = {}
+    /// Opens the Quests tab (the bottom bar's Quests action).
+    var onOpenQuests: () -> Void = {}
     /// Camera state: the world canvas is drawn at world size and scaled.
     @State private var zoomScale: CGFloat = CGFloat(WorldCamera.worldPreset)
     @State private var baseZoomScale: CGFloat = 0.22
     @State private var fitScale: CGFloat = 0.22
     @State private var zoomMode = "Whole world"
 
+    /// The first den that can still be marched on — the March bar
+    /// action's target, and the March button's enabled state.
+    private var firstUndefeatedDen: NodeView? { game.nodes.first { !$0.defeated } }
+
     var body: some View {
         let theme = ThemePack.active
-        NavigationStack {
-            // LANDSCAPE: the world map on the left, AP + marches in a
-            // rail on the right. Both columns fill the tab height —
-            // the map column must stretch, or its ScrollView collapses
-            // (CI run 48290609287: 406x61.3 viewport).
-            HStack(alignment: .top, spacing: 12) {
-                VStack(spacing: 10) {
-                    ResourceBar(game: game)
-                    mapCamera(theme)
+        // §5.4 layout (review addendum fix 2): the top band (48pt) and
+        // the 8-action bottom bar (48pt) frame a FULL-WIDTH map
+        // viewport (294pt). The 300pt AP/Marches rail is gone — AP
+        // lives in the top band, marches live on the map and in the
+        // active-march strip. No NavigationStack: its nav bar broke
+        // the 48pt top band. The ScrollViewReader sits above the
+        // VStack so the bottom bar can drive the camera (World,
+        // Alliance) instead of floating over the map.
+        ScrollViewReader { proxy in
+            VStack(spacing: 0) {
+                TopBandView(theme: theme, onOpenWardens: onOpenWardens,
+                            onOpenReports: { showReports = true })
+                mapCamera(theme, proxy: proxy)
+                if !game.marches.isEmpty {
+                    MarchStripView()
                 }
-                .frame(maxHeight: .infinity)
-                ScrollView {
-                    VStack(spacing: 10) {
-                        APBarView()
-                        marchesSection(theme)
-                    }
-                }
-                .frame(width: 300)
+                BottomActionBar(marchAvailable: firstUndefeatedDen != nil,
+                                onCity: onOpenCity,
+                                onWorld: { zoomToWorld(proxy) },
+                                onBuild: { onCityAction(.build) },
+                                onTrain: { onCityAction(.train) },
+                                onMarch: { selectedNode = firstUndefeatedDen },
+                                onWardens: onOpenWardens,
+                                onAlliance: { zoomToRegion(proxy, anchor: "region-alliance", mode: "Alliance Territory") },
+                                onQuests: onOpenQuests)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding()
             .background(theme.background)
-            .navigationTitle("World Map")
-            .navigationBarTitleDisplayMode(.inline)
             .task {
                 // Retention acceptance opens the march composer directly —
                 // never by tapping a tiny map cell. Yield first so the
@@ -59,13 +71,6 @@ struct MapView: View {
             }
             .onChange(of: game.nodes.count) { _, _ in tryAutoOpenMarch() }
             .onChange(of: game.marches.count) { _, _ in tryAutoOpenMarch() }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button(action: { showReports = true }) {
-                        Label("Reports", systemImage: "newspaper.fill")
-                    }
-                }
-            }
             .sheet(item: $selectedNode) { node in
                 MarchSheet(node: node)
             }
@@ -77,63 +82,52 @@ struct MapView: View {
 
     // MARK: - Camera: expansion strip + zoom row + scroll/zoom canvas
     //
-    // The map fills the column; the HUD sits on its EDGES as overlays
-    // (strip + zoom row on top, action bar at the bottom) — never as a
-    // full-size VStack over the canvas. A full-size overlay VStack
-    // swallows taps in its empty middle (CI run 48296964822: the
-    // district tap synthesized but the tab never switched, no sheet,
-    // no selection — the tap never reached the canvas). Edge overlays
-    // are sized to their content, so the middle of the world is
-    // tappable: district, buildings, dens.
+    // The map fills the middle row; the HUD sits on its EDGES as
+    // overlays (strip + zoom row on top) — never as a full-size
+    // VStack over the canvas. A full-size overlay VStack swallows taps
+    // in its empty middle (CI run 48296964822: the district tap
+    // synthesized but the tab never switched, no sheet, no selection
+    // — the tap never reached the canvas). Edge overlays are sized to
+    // their content, so the middle of the world is tappable: district,
+    // buildings, dens. The bottom bar is NOT an overlay here — it is
+    // the VStack's bottom row (§5.4), so it never covers the map's
+    // bottom edge. The ScrollViewReader lives in the body, so the bar
+    // can drive the camera.
 
-    private func mapCamera(_ theme: ThemePack) -> some View {
+    private func mapCamera(_ theme: ThemePack, proxy: ScrollViewProxy) -> some View {
         GeometryReader { geo in
-            ScrollViewReader { proxy in
-                ScrollView([.horizontal, .vertical]) {
-                    WorldMapCanvas(selectedNode: $selectedNode, onOpenCity: onOpenCity)
-                        .scaleEffect(zoomScale, anchor: .topLeading)
-                        .frame(width: WorldMapGeometry.width * zoomScale,
-                               height: WorldMapGeometry.projectedHeight * zoomScale,
-                               alignment: .topLeading)
+            ScrollView([.horizontal, .vertical]) {
+                WorldMapCanvas(selectedNode: $selectedNode, onOpenCity: onOpenCity)
+                    .scaleEffect(zoomScale, anchor: .topLeading)
+                    .frame(width: WorldMapGeometry.width * zoomScale,
+                           height: WorldMapGeometry.projectedHeight * zoomScale,
+                           alignment: .topLeading)
+            }
+            .accessibilityIdentifier("worldmap-scroll")
+            .gesture(MagnificationGesture()
+                .onChanged { value in
+                    zoomScale = CGFloat(WorldCamera.clampZoom(Double(baseZoomScale * value)))
+                    zoomMode = "Custom"
                 }
-                .accessibilityIdentifier("worldmap-scroll")
-                .gesture(MagnificationGesture()
-                    .onChanged { value in
-                        zoomScale = CGFloat(WorldCamera.clampZoom(Double(baseZoomScale * value)))
-                        zoomMode = "Custom"
-                    }
-                    .onEnded { value in
-                        baseZoomScale = min(2.5, max(0.15, baseZoomScale * value))
-                    })
-                .cornerRadius(12)
-                .onAppear { fitFrom(geo) }
-                .onChange(of: geo.size) { _, _ in fitFrom(geo) }
-                // Top edge: expansion strip + zoom row + the pinch hint
-                // on its own line (it crowded the zoom row and squeezed
-                // HOME to "HOM / E", CI run 48302943892).
-                .overlay(alignment: .top) {
-                    VStack(spacing: 8) {
-                        expansionStrip(theme, proxy: proxy)
-                        zoomRow(theme, proxy: proxy)
-                        Text("Pinch to zoom • drag to pan")
-                            .font(.caption2).foregroundColor(theme.textDim)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(8)
+                .onEnded { value in
+                    baseZoomScale = min(2.5, max(0.15, baseZoomScale * value))
+                })
+            .cornerRadius(12)
+            .onAppear { fitFrom(geo) }
+            .onChange(of: geo.size) { _, _ in fitFrom(geo) }
+            // Top edge: expansion strip + zoom row + the pinch hint
+            // on its own line (it crowded the zoom row and squeezed
+            // HOME to "HOM / E", CI run 48302943892).
+            .overlay(alignment: .top) {
+                VStack(spacing: 8) {
+                    expansionStrip(theme, proxy: proxy)
+                    zoomRow(theme, proxy: proxy)
+                    Text("Pinch to zoom • drag to pan")
+                        .font(.caption2).foregroundColor(theme.textDim)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                // Bottom edge: the same bottom action bar as the City
-                // tab (MAP-SPEC §5): Build/Army/Research hand off to
-                // the City tab; Alliance flies to the locked territory;
-                // World fits the whole world.
-                .overlay(alignment: .bottom) {
-                    BottomActionBar(onBuild: { onCityAction(.build) },
-                                    onArmy: { onCityAction(.train) },
-                                    onResearch: { onCityAction(.research) },
-                                    onAlliance: { zoomToRegion(proxy, anchor: "region-alliance", mode: "Alliance Territory") },
-                                    onWorld: { zoomToWorld(proxy) })
-                        .padding(8)
-                }
+                .frame(maxWidth: .infinity)
+                .padding(8)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -324,49 +318,6 @@ struct MapView: View {
         selectedNode = node
     }
 
-    private func marchesSection(_ theme: ThemePack) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionTitle(text: "Marches")
-            if game.marches.isEmpty {
-                Text("No marches out. Tap a \(theme.enemy.plural) node to attack it.")
-                    .font(.caption).foregroundColor(theme.textDim)
-            }
-            ForEach(game.marches) { m in
-                HStack {
-                    Image(systemName: "figure.march").foregroundColor(theme.primary)
-                    VStack(alignment: .leading) {
-                        Text("\(m.troops.values.reduce(0, +)) troops → (\(m.tx), \(m.ty))")
-                            .font(.subheadline).foregroundColor(theme.text)
-                        if m.status == "marching" || m.status == "attack" {
-                            ProgressView(value: marchProgress(m))
-                                .tint(theme.primary)
-                        } else {
-                            Text(m.status.capitalized).font(.caption).foregroundColor(theme.textDim)
-                        }
-                    }
-                    Spacer()
-                    if m.status == "marching" {
-                        Button("Recall") {
-                            Task { await game.recallMarch(id: m.id) }
-                        }
-                        .font(.caption).bold()
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(theme.surface2).foregroundColor(theme.text)
-                        .cornerRadius(8)
-                    }
-                }
-                .padding(8)
-                .background(theme.surface)
-                .cornerRadius(10)
-            }
-        }
-    }
-
-    private func marchProgress(_ m: MarchView) -> Double {
-        let total = m.arrivesAt.timeIntervalSince(m.departsAt)
-        guard total > 0 else { return 1 }
-        return min(1, max(0, Date().timeIntervalSince(m.departsAt) / total))
-    }
 }
 
 // MARK: - March composer

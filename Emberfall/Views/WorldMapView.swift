@@ -58,39 +58,55 @@ enum CityAction: Equatable {
     case none, train, research, build
 }
 
-/// The bottom action bar (design review): Build, Army, Research,
-/// Alliance, World — the same bar on the City tab and the World Map
-/// tab, so the player never hunts for the action. Build reads "Done"
-/// while build mode is on.
+/// The §5.4 eight-action bottom bar (48pt, full width): City, World,
+/// Build, Train, March, Wardens, Alliance, Quests — the same bar on
+/// the City and World Map tabs (MAP-SPEC §5: the bar works on both).
+/// Research is NOT one of the eight (review §5.4): it is reachable by
+/// Academy selection and Build detail. Build reads "Done" while build
+/// mode is on. March is disabled, with a reason, when no den is left
+/// to march on. The Train button's visible label IS "Train" (the
+/// GameFlow journey taps a "Train" button — CI run 48290609287).
 struct BottomActionBar: View {
     var buildMode: Bool = false
-    var onBuild: () -> Void = {}
-    var onArmy: () -> Void = {}
-    var onResearch: () -> Void = {}
-    var onAlliance: () -> Void = {}
+    var marchAvailable: Bool = true
+    var onCity: () -> Void = {}
     var onWorld: () -> Void = {}
+    var onBuild: () -> Void = {}
+    var onTrain: () -> Void = {}
+    var onMarch: () -> Void = {}
+    var onWardens: () -> Void = {}
+    var onAlliance: () -> Void = {}
+    var onQuests: () -> Void = {}
 
     var body: some View {
         let theme = ThemePack.active
-        HStack(spacing: 8) {
-            barButton(theme, icon: "hammer.fill", label: buildMode ? "Done" : "Build",
-                      id: "city-bar-build", action: onBuild)
-            barButton(theme, icon: "shield.fill", label: "Army",
-                      id: "city-bar-army", accessibilityLabel: "Train", action: onArmy)
-            barButton(theme, icon: "book.fill", label: "Research",
-                      id: "city-bar-research", action: onResearch)
-            barButton(theme, icon: "person.3.fill", label: "Alliance",
-                      id: "city-bar-alliance", action: onAlliance)
+        HStack(spacing: 4) {
+            barButton(theme, icon: "crown.fill", label: "City",
+                      id: "city-bar-city", action: onCity)
             barButton(theme, icon: "map.fill", label: "World",
                       id: "city-bar-world", action: onWorld)
+            barButton(theme, icon: "hammer.fill", label: buildMode ? "Done" : "Build",
+                      id: "city-bar-build", action: onBuild)
+            barButton(theme, icon: "shield.fill", label: "Train",
+                      id: "city-bar-train", action: onTrain)
+            barButton(theme, icon: "figure.march", label: "March",
+                      id: "city-bar-march", enabled: marchAvailable, action: onMarch)
+            barButton(theme, icon: "sparkles", label: "Wardens",
+                      id: "city-bar-wardens", action: onWardens)
+            barButton(theme, icon: "person.3.fill", label: "Alliance",
+                      id: "city-bar-alliance", action: onAlliance)
+            barButton(theme, icon: "scroll.fill", label: "Quests",
+                      id: "city-bar-quests", action: onQuests)
         }
-        .padding(6)
-        .background(theme.surface.opacity(0.94))
-        .cornerRadius(14)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(height: 48)
+        .frame(maxWidth: .infinity)
+        .background(theme.panelColor.opacity(0.92))
     }
 
     private func barButton(_ theme: ThemePack, icon: String, label: String, id: String,
-                           accessibilityLabel: String? = nil,
+                           accessibilityLabel: String? = nil, enabled: Bool = true,
                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 2) {
@@ -99,14 +115,11 @@ struct BottomActionBar: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 4)
+            .opacity(enabled ? 1 : 0.45)
         }
         .accessibilityIdentifier(id)
-        // The GameFlow journey (separate lane) taps a "Train" button;
-        // the bar's visible label stays "Army" per the MAP-SPEC — the
-        // accessibility label keeps that journey working. 0a7520d broke
-        // it by removing the old "Train" button (CI run 48290609287:
-        // GameFlow line 20).
         .accessibilityLabel(accessibilityLabel ?? label)
+        .disabled(!enabled)
     }
 }
 

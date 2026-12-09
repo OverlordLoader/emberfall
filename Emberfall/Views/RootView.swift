@@ -36,7 +36,9 @@ struct RootView: View {
                     Label("City", systemImage: "crown.fill")
                 }.tag(0)
                 MapView(onOpenCity: { tab = 0 },
-                        onCityAction: { action in cityAction = action; tab = 0 }).tabItem {
+                        onCityAction: { action in cityAction = action; tab = 0 },
+                        onOpenWardens: { tab = 2 },
+                        onOpenQuests: { tab = 3 }).tabItem {
                     Label("World Map", systemImage: "map.fill")
                 }.tag(1)
                 SummonView().tabItem {
