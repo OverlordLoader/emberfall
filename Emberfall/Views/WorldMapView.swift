@@ -799,7 +799,13 @@ struct WorldMapCanvas: View {
                     .cornerRadius(8)
                     .frame(width: 160, height: 64, alignment: .center)
                     .contentShape(Rectangle())
-                    .onTapGesture(perform: onOpenCity)
+                    // A high-priority gesture: a plain tap gesture (and a
+                    // Button) inside the scaled ScrollView does not
+                    // reliably fire — the tap synthesises but the tab
+                    // never switches (CI runs 48290609287 through
+                    // 48362163726). The high-priority gesture takes
+                    // precedence over the ScrollView's pan gesture.
+                    .highPriorityGesture(TapGesture().onEnded { onOpenCity() })
                     .accessibilityIdentifier("worldmap-city-district")
                     .accessibilityLabel("Capital district — open your city")
                     .accessibilityAddTraits(.isButton)

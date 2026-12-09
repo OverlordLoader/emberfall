@@ -387,8 +387,11 @@ struct MarchSheet: View {
         NavigationStack {
             // LANDSCAPE: den + counters on the left, commanders + troops
             // on the right. The whole composer scrolls: the sheet is only
-            // ~402pt tall in landscape.
-            ScrollView {
+            // ~402pt tall in landscape. The March button is a fixed
+            // footer below the ScrollView (not inside it), so it is
+            // always on screen.
+            VStack(spacing: 0) {
+                ScrollView {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(spacing: 12) {
                         themedImage(theme.enemySprite(name: node.name), systemFallback: "snowflake", size: 44)
@@ -455,20 +458,26 @@ struct MarchSheet: View {
                             }
                             .padding(8).background(theme.surface).cornerRadius(10)
                         }
-                        ThemedButton(title: "March! (\(total) troops)", enabled: total > 0 && game.actionPoints >= ActionPoints.marchCost) {
-                            Task {
-                                await game.launchMarch(troops: counts.filter { $0.value > 0 }, tier: tier, node: node,
-                                                       primaryCommanderId: primaryId, secondaryCommanderId: secondaryId)
-                                SoundManager.shared.play(.march)
-                                Haptics.heavy()
-                                dismiss()
-                            }
-                        }
-                        .accessibilityIdentifier("march-go")
                     }
                     .frame(maxWidth: .infinity)
                 }
                 .padding()
+            }
+            // Fixed footer: the March button is always on screen, never
+            // below the fold in the tall composer (CI run 48362163726:
+            // its hit point was y 620, off-screen, so the tap never
+            // launched the march). The composer scrolls above it.
+            ThemedButton(title: "March! (\(total) troops)", enabled: total > 0 && game.actionPoints >= ActionPoints.marchCost) {
+                Task {
+                    await game.launchMarch(troops: counts.filter { $0.value > 0 }, tier: tier, node: node,
+                                           primaryCommanderId: primaryId, secondaryCommanderId: secondaryId)
+                    SoundManager.shared.play(.march)
+                    Haptics.heavy()
+                    dismiss()
+                }
+            }
+            .accessibilityIdentifier("march-go")
+            .padding()
             }
             .navigationTitle("Attack")
             .navigationBarTitleDisplayMode(.inline)
