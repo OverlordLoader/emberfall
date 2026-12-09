@@ -846,33 +846,31 @@ struct WorldMapCanvas: View {
     /// tab, and a set of selectable buildings on the City tab — where
     /// building info is contextual, only after selection.
     ///
-    /// The district's tap target is a SMALL "Capital" marker at the
-    /// district center — NOT the whole district. A button the size of
-    /// the whole district (640x480) has its center off-screen whenever
-    /// the camera is zoomed in, and XCTest taps the center, so the tap
-    /// misses (CI runs 48302943892 + 48310048123: hit point y 455,
-    /// off-screen, twice). A small central target scrolls fully into
-    /// view, so its center is always tappable.
+    /// The district itself is the tap target (review §6(c)): the whole
+    /// Capital diamond, not a "Capital" pill over the Citadel sprite.
+    /// A diamond Shape filled with a near-invisible colour + a
+    /// high-priority tap gesture (not a Button): a Button inside the
+    /// scaled ScrollView does not reliably fire (CI runs 48290609287
+    /// through 48341050804), and the near-invisible fill keeps the
+    /// shape hittable where Color.clear would not be. The diamond's
+    /// corners are wilds, not district, so only the district is
+    /// tappable. "Capital" appears only as the expansion-strip stage
+    /// label — no marker on the map, none overlapping the Citadel.
+    ///
+    /// The centre must be on screen when tapped: the test zooms to
+    /// the City preset and settles first (CI runs 48302943892 +
+    /// 48310048123: a district tap whose centre is off-screen
+    /// misses). The small central marker existed for that reason; the
+    /// polygon replaces it because the district itself is the target.
     private var districtLayer: some View {
         ZStack(alignment: .topLeading) {
             districtContent
             if onSelectBuilding == nil {
-                // The district marker: a tap target at the district
-                // centre that opens the City tab. A plain Text with an
-                // explicit tap gesture (not a Button): a Button inside
-                // the scaled ScrollView does not reliably fire — the
-                // tap synthesises but the tab never switches (CI runs
-                // 48290609287 through 48341050804). The tap gesture
-                // fires directly, and the button trait keeps it
-                // discoverable as a button for tests and VoiceOver.
-                Text("Capital")
-                    .font(.caption).bold()
-                    .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(Color.black.opacity(0.55))
-                    .foregroundColor(.white)
-                    .cornerRadius(8)
-                    .frame(width: 160, height: 64, alignment: .center)
-                    .contentShape(Rectangle())
+                let rect = WorldMapGeometry.projectedRect(for: WorldMapGeometry.capital)
+                DiamondShape()
+                    .fill(Color.black.opacity(0.001))
+                    .frame(width: rect.width, height: rect.height)
+                    .offset(x: rect.minX, y: rect.minY)
                     // A high-priority gesture: a plain tap gesture (and a
                     // Button) inside the scaled ScrollView does not
                     // reliably fire — the tap synthesises but the tab
@@ -883,11 +881,21 @@ struct WorldMapCanvas: View {
                     .accessibilityIdentifier("worldmap-city-district")
                     .accessibilityLabel("Capital district — open your city")
                     .accessibilityAddTraits(.isButton)
-                    .position(x: WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.midX,
-                                                                  y: WorldMapGeometry.capital.midY)).x,
-                              y: WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.midX,
-                                                                  y: WorldMapGeometry.capital.midY)).y)
             }
+        }
+    }
+
+    /// A diamond (the projected shape of a cell rect) as a Shape —
+    /// the district's tap target.
+    struct DiamondShape: Shape {
+        func path(in rect: CGRect) -> Path {
+            var p = Path()
+            p.move(to: CGPoint(x: rect.midX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+            p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
+            p.closeSubpath()
+            return p
         }
     }
 
