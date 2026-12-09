@@ -70,9 +70,15 @@ final class GameState: ObservableObject {
         local.recordLoginDay()
         onboardingDone = local.state.onboardingDone
         refreshLocal()
-        // Away sheet: gains since last session.
+        // Away sheet: gains since last session. Suppressed under the
+        // acceptance launch arg: a modal at launch races the acceptance
+        // auto-open sheets — a child sheet presenting while the away sheet
+        // is up dismisses both (CI run 48262949105, march + troops) — and
+        // the away sheet is orthogonal to the retention screens verified
+        // here. Normal play is unaffected.
         let gains = local.startupGains
-        if !gains.isEmpty && UserDefaults.standard.bool(forKey: "emberfall.launchedBefore") {
+        if !gains.isEmpty && UserDefaults.standard.bool(forKey: "emberfall.launchedBefore")
+            && !ProcessInfo.processInfo.arguments.contains("--emberfall-acceptance") {
             awaySheet = AwayGainsBox(id: UUID(), values: gains)
         }
         UserDefaults.standard.set(Date(), forKey: "emberfall.lastLaunch")

@@ -38,6 +38,12 @@ landscape-first (RoK / Clash of Clans / Kingshot are all landscape).
   now present on the next runloop and retry when state settles — the
   synchronous `onAppear` presentation was dropped on warm relaunches
   (CI run 48257390680: march + troops failed at their first assertion).
+  Root cause found in run 48262949105 (screen recording): the "While
+  you were away" sheet presents non-deterministically on relaunches
+  and a child sheet presenting while it is up dismisses BOTH sheets.
+  The away sheet is now suppressed under `--emberfall-acceptance`
+  (normal play unaffected) so the acceptance environment is
+  deterministic; the away sheet itself is verified by GameFlow.
 
 ## December 8, 2026 — retention Package A (MATCH 1–4, offline-first)
 
