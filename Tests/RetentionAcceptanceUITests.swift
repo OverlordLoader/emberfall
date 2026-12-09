@@ -88,7 +88,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
         // to app.sheets does not resolve (CI run 48310048123: the
         // sheet-scoped query never existed). The sheet's buttons are
         // on top, so the first hittable "Speed up" is a sheet row.
-        let speedup = app.buttons["Speed up"].allElementsBoundByIndex.first(where: { $0.isHittable })
+        let speedup = app.buttons.matching(identifier: "Speed up").allElementsBoundByIndex.first(where: { $0.isHittable })
         XCTAssertNotNil(speedup, "a queue row speedup must be tappable")
         speedup!.tap()
         XCTAssertTrue(app.staticTexts["Stone Walls → Lv 3"].waitForExistence(timeout: 5))
