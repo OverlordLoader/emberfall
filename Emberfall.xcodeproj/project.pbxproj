@@ -26,7 +26,7 @@
 		000000000000000000000013 /* Views/SummonView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/SummonView.swift; sourceTree = "<group>"; };
 		000000000000000000000014 /* Views/QuestsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/QuestsView.swift; sourceTree = "<group>"; };
 		000000000000000000000015 /* Views/RetentionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/RetentionViews.swift; sourceTree = "<group>"; };
-		000000000000000000000016 /* Views/SidePanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/SidePanelView.swift; sourceTree = "<group>"; };
+		000000000000000000000016 /* Views/WorldMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/WorldMapView.swift; sourceTree = "<group>"; };
 		000000000000000000000017 /* Views/SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/SettingsView.swift; sourceTree = "<group>"; };
 		000000000000000000000018 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = wrapper.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		000000000000000000000019 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -60,7 +60,7 @@
 		000000000000000000000035 /* Views/SummonView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000013 /* Views/SummonView.swift */; };
 		000000000000000000000036 /* Views/QuestsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000014 /* Views/QuestsView.swift */; };
 		000000000000000000000037 /* Views/RetentionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000015 /* Views/RetentionViews.swift */; };
-		000000000000000000000038 /* Views/SidePanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000016 /* Views/SidePanelView.swift */; };
+		000000000000000000000038 /* Views/WorldMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000016 /* Views/WorldMapView.swift */; };
 		000000000000000000000039 /* Views/SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000017 /* Views/SettingsView.swift */; };
 		00000000000000000000003A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000018 /* Assets.xcassets */; };
 		00000000000000000000003B /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000019 /* PrivacyInfo.xcprivacy */; };
@@ -92,7 +92,7 @@
 			000000000000000000000035 /* Views/SummonView.swift in Sources */,
 			000000000000000000000036 /* Views/QuestsView.swift in Sources */,
 			000000000000000000000037 /* Views/RetentionViews.swift in Sources */,
-			000000000000000000000038 /* Views/SidePanelView.swift in Sources */,
+			000000000000000000000038 /* Views/WorldMapView.swift in Sources */,
 			000000000000000000000039 /* Views/SettingsView.swift in Sources */,
 		); runOnlyForDeploymentPostprocessing = 0; };
 		000000000000000000000043 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (

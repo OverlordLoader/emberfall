@@ -1,8 +1,11 @@
 import SwiftUI
 
-/// The Wilds tab: frost-node map, march composer, active marches with recall,
-/// and battle reports. Online the map shows the shared world; offline it
-/// shows your local wilds.
+/// The World Map tab: the city district inside a scrollable, zoomable
+/// world — wilds beyond it (frost dens, marches), alliance territory,
+/// Frostfront, Thaw War. The camera is the point: pinch out to see the
+/// whole world, zoom in to the city. The city is ONE district of the
+/// map, not the whole screen. Online the map shows the shared world;
+/// offline it shows your local wilds.
 struct MapView: View {
     @EnvironmentObject var game: GameState
     @State private var selectedNode: NodeView?
@@ -10,21 +13,26 @@ struct MapView: View {
     /// The acceptance auto-open runs once, on the next runloop, so the
     /// sheet is never dropped during the first layout commit.
     @State private var autoOpened = false
-
-    /// Offline wilds are 24x24; the online world bbox we fetch is 64x64.
-    private var extent: Int { game.mode == .offline ? 24 : 64 }
+    /// Opens the City tab (passed down from RootView, which owns the tab).
+    var onOpenCity: () -> Void = {}
+    /// A City-tab action from the bottom bar (Build/Army/Research):
+    /// RootView sets the pending action and switches to the City tab.
+    var onCityAction: (CityAction) -> Void = { _ in }
+    /// Camera state: the world canvas is drawn at world size and scaled.
+    @State private var zoomScale: CGFloat = 0.22
+    @State private var baseZoomScale: CGFloat = 0.22
+    @State private var fitScale: CGFloat = 0.22
+    @State private var zoomMode = "Whole world"
 
     var body: some View {
         let theme = ThemePack.active
         NavigationStack {
-            // LANDSCAPE: the map on the left, AP + marches in a rail on
-            // the right. Both columns scroll independently.
+            // LANDSCAPE: the world map on the left, AP + marches in a
+            // rail on the right. Both columns scroll independently.
             HStack(alignment: .top, spacing: 12) {
-                ScrollView {
-                    VStack(spacing: 10) {
-                        ResourceBar(game: game)
-                        mapGrid(theme)
-                    }
+                VStack(spacing: 10) {
+                    ResourceBar(game: game)
+                    mapCamera(theme)
                 }
                 ScrollView {
                     VStack(spacing: 10) {
@@ -36,7 +44,7 @@ struct MapView: View {
             }
             .padding()
             .background(theme.background)
-            .navigationTitle("The Wilds")
+            .navigationTitle("World Map")
             .navigationBarTitleDisplayMode(.inline)
             .task {
                 // Retention acceptance opens the march composer directly —
@@ -63,47 +71,204 @@ struct MapView: View {
         }
     }
 
-    private func mapGrid(_ theme: ThemePack) -> some View {
-        let cols = Array(repeating: GridItem(.flexible(), spacing: 1), count: extent)
-        let cell: CGFloat = extent == 24 ? 18 : 7
-        return ScrollView([.horizontal, .vertical]) {
-            LazyVGrid(columns: cols, spacing: 1) {
-                ForEach(0..<(extent * extent), id: \.self) { i in
-                    let x = i % extent + (game.mode == .online ? game.mapOriginX : 0)
-                    let y = i / extent + (game.mode == .online ? game.mapOriginY : 0)
-                    tile(x: x, y: y, theme: theme, cell: cell)
+    // MARK: - Camera: expansion strip + zoom row + scroll/zoom canvas
+
+    private func mapCamera(_ theme: ThemePack) -> some View {
+        GeometryReader { geo in
+            ScrollViewReader { proxy in
+                VStack(spacing: 8) {
+                    expansionStrip(theme, proxy: proxy)
+                    zoomRow(theme, proxy: proxy)
+                    ScrollView([.horizontal, .vertical]) {
+                        WorldMapCanvas(selectedNode: $selectedNode, onOpenCity: onOpenCity)
+                            .scaleEffect(zoomScale, anchor: .topLeading)
+                            .frame(width: WorldMapGeometry.width * zoomScale,
+                                   height: WorldMapGeometry.projectedHeight * zoomScale,
+                                   alignment: .topLeading)
+                    }
+                    .accessibilityIdentifier("worldmap-scroll")
+                    .gesture(MagnificationGesture()
+                        .onChanged { value in
+                            zoomScale = min(2.5, max(0.15, baseZoomScale * value))
+                            zoomMode = "Custom"
+                        }
+                        .onEnded { value in
+                            baseZoomScale = min(2.5, max(0.15, baseZoomScale * value))
+                        })
+                    .cornerRadius(12)
+                    .onAppear { fitFrom(geo) }
+                    .onChange(of: geo.size) { _, _ in fitFrom(geo) }
+                    // The same bottom action bar as the City tab
+                    // (MAP-SPEC §5): Build/Army/Research hand off to the
+                    // City tab; Alliance flies to the locked territory;
+                    // World fits the whole world.
+                    BottomActionBar(onBuild: { onCityAction(.build) },
+                                    onArmy: { onCityAction(.train) },
+                                    onResearch: { onCityAction(.research) },
+                                    onAlliance: { zoomToRegion(proxy, anchor: "region-alliance", mode: "Alliance Territory") },
+                                    onWorld: { zoomToWorld(proxy) })
                 }
             }
-            .frame(width: CGFloat(extent) * (cell + 1), height: CGFloat(extent) * (cell + 1))
         }
-        .frame(height: 300)
-        .cornerRadius(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// The scale that fits the whole world in the canvas area.
+    private func fitFrom(_ geo: GeometryProxy) {
+        // The canvas area is the column minus the expansion strip,
+        // the zoom row and the bottom action bar (~140pt).
+        let fit = min(geo.size.width / WorldMapGeometry.width,
+                      max(120, geo.size.height - 140) / WorldMapGeometry.projectedHeight)
+        let clamped = min(0.5, max(0.15, fit))
+        guard abs(clamped - fitScale) > 0.005 else { return }
+        fitScale = clamped
+        if zoomMode == "Whole world" {
+            zoomScale = clamped
+            baseZoomScale = clamped
+        }
+    }
+
+    /// Zoom presets animate (MAP-SPEC §1: seamless zoom with a zoom
+    /// animation on transition). The pinch gesture stays live.
+    private func zoomToWorld(_ proxy: ScrollViewProxy) {
+        zoomMode = "Whole world"
+        withAnimation(.easeInOut(duration: 0.6)) {
+            zoomScale = fitScale
+            baseZoomScale = fitScale
+        }
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.6)) {
+                proxy.scrollTo("world-origin", anchor: .topLeading)
+            }
+        }
+    }
+
+    private func zoomToCity(_ proxy: ScrollViewProxy) {
+        zoomMode = "City"
+        withAnimation(.easeInOut(duration: 0.6)) {
+            zoomScale = 1.1
+            baseZoomScale = 1.1
+        }
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.6)) {
+                proxy.scrollTo("region-capital", anchor: .center)
+            }
+        }
+    }
+
+    private func zoomToRegion(_ proxy: ScrollViewProxy, anchor: String, mode: String) {
+        zoomMode = mode
+        withAnimation(.easeInOut(duration: 0.6)) {
+            zoomScale = 0.7
+            baseZoomScale = 0.7
+        }
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.6)) {
+                proxy.scrollTo(anchor, anchor: .center)
+            }
+        }
+    }
+
+    /// One on-screen +/− step, animated.
+    private func zoomStep(closer: Bool) {
+        zoomMode = "Custom"
+        withAnimation(.easeInOut(duration: 0.4)) {
+            zoomScale = CGFloat(WorldCamera.zoomed(Double(zoomScale), closer: closer))
+            baseZoomScale = zoomScale
+        }
+    }
+
+    // MARK: - Expansion strip: the map's growth order, on the map
+
+    private var expansionStates: [WorldMapExpansion.StageState] {
+        let citadel = game.snapshot?.buildings.first { $0.type == .citadel }?.level ?? 0
+        let barracks = game.snapshot?.buildings.contains { $0.type == .barracks } ?? false
+        let defeated = game.nodes.filter { $0.defeated }.count
+        return WorldMapExpansion.stages(citadelLevel: citadel, hasBarracks: barracks,
+                                        allianceJoined: false,
+                                        defeatedNodeCount: defeated, totalNodeCount: game.nodes.count,
+                                        seasonSystemsReady: false)
+    }
+
+    private func expansionStrip(_ theme: ThemePack, proxy: ScrollViewProxy) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(expansionStates.enumerated()), id: \.offset) { index, state in
+                    stageChip(index: index, state: state, theme: theme, proxy: proxy)
+                }
+            }
+        }
+        .accessibilityIdentifier("worldmap-expansion-strip")
     }
 
     @ViewBuilder
-    private func tile(x: Int, y: Int, theme: ThemePack, cell: CGFloat) -> some View {
-        let node = game.nodes.first { $0.x == x && $0.y == y && !$0.defeated }
-        let isCity = game.mode == .offline ? x == LocalSim.cityTile.x && y == LocalSim.cityTile.y
-            : x == game.onlineCityX && y == game.onlineCityY
-        Button(action: {
-            if let node { Haptics.tap(); selectedNode = node }
-        }) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(isCity ? theme.primary.opacity(0.5) : theme.surface)
-                    .frame(width: cell, height: cell)
-                if isCity {
-                    Image(systemName: "crown.fill").font(.system(size: cell * 0.55)).foregroundColor(.white)
-                } else if node != nil {
-                    // Enemy hook: v2 art drops in via theme art names; today
-                    // the snowflake glyph fallback renders.
-                    themedImage(theme.enemySprite(name: node?.name ?? ""),
-                                systemFallback: "snowflake", size: max(cell * 0.55, 4))
-                        .foregroundColor((node?.level ?? 1) >= 3 ? theme.accent : theme.textDim)
-                }
+    private func stageChip(index: Int, state: WorldMapExpansion.StageState,
+                           theme: ThemePack, proxy: ScrollViewProxy) -> some View {
+        let label = HStack(spacing: 6) {
+            Text("\(index + 1)").font(.caption2).bold()
+                .foregroundColor(state.unlocked ? .white : theme.textDim)
+                .padding(4).background((state.unlocked ? theme.primary : theme.surface2))
+                .clipShape(Circle())
+            Text(state.stage.title).font(.caption).bold()
+                .foregroundColor(state.unlocked ? theme.text : theme.textDim)
+            Image(systemName: state.unlocked ? "checkmark.circle.fill" : "lock.fill")
+                .font(.caption2).foregroundColor(state.unlocked ? theme.success : theme.textDim)
+            if !state.unlocked {
+                Text(state.stage.requirement).font(.caption2).foregroundColor(theme.textDim)
             }
         }
-        .disabled(node == nil && !isCity)
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(theme.surface).cornerRadius(16)
+        if state.unlocked {
+            Button(action: {
+                switch state.stage {
+                case .capital: zoomToCity(proxy)
+                case .nearWilds: zoomToRegion(proxy, anchor: "region-capital", mode: "Near Wilds")
+                case .frostDens: zoomToRegion(proxy, anchor: "region-dens", mode: "Frost Dens")
+                default: break
+                }
+            }) { label }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("worldmap-stage-\(state.stage.rawValue)")
+        } else {
+            label.accessibilityIdentifier("worldmap-stage-\(state.stage.rawValue)")
+        }
+    }
+
+    private func zoomRow(_ theme: ThemePack, proxy: ScrollViewProxy) -> some View {
+        HStack(spacing: 8) {
+            Button("Whole world") { zoomToWorld(proxy) }
+                .font(.caption).bold()
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(theme.surface).foregroundColor(theme.text).cornerRadius(8)
+                .accessibilityIdentifier("worldmap-zoom-world")
+            Button("City") { zoomToCity(proxy) }
+                .font(.caption).bold()
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(theme.surface).foregroundColor(theme.text).cornerRadius(8)
+                .accessibilityIdentifier("worldmap-zoom-city")
+            Text(zoomMode).font(.caption).foregroundColor(theme.textDim)
+                .accessibilityIdentifier("worldmap-zoom-label")
+            Spacer()
+            // On-screen zoom controls (MAP-SPEC §1): +/−/HOME from the
+            // mock, plus pinch. HOME is the whole-world view.
+            Button("+") { zoomStep(closer: true) }
+                .font(.caption).bold()
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(theme.surface).foregroundColor(theme.text).cornerRadius(8)
+                .accessibilityIdentifier("worldmap-zoom-in")
+            Button("−") { zoomStep(closer: false) }
+                .font(.caption).bold()
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(theme.surface).foregroundColor(theme.text).cornerRadius(8)
+                .accessibilityIdentifier("worldmap-zoom-out")
+            Button("HOME") { zoomToWorld(proxy) }
+                .font(.caption).bold()
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(theme.surface).foregroundColor(theme.text).cornerRadius(8)
+                .accessibilityIdentifier("worldmap-zoom-home")
+            Text("Pinch to zoom • drag to pan").font(.caption2).foregroundColor(theme.textDim)
+        }
     }
 
     /// Acceptance auto-open, retried whenever the node/march lists settle:

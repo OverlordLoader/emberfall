@@ -91,6 +91,10 @@ struct ThemePack: Decodable {
         let buildings: [String: BuildingArt]?
         let resources: [String: String]?
         let terrain: [String: String]?
+        /// World Pack art (MAP-SPEC 2026-12-09): trees, props, water.
+        let trees: [String: String]?
+        let props: [String: String]?
+        let water: [String: String]?
         let ui: [String: String]?
         let onboarding: [String: String]?
         let troops: [String: [String: String]]?
@@ -177,6 +181,11 @@ struct ThemePack: Decodable {
     func resourceIcon(_ kind: ResourceKind) -> String? { art?.resources?[kind.rawValue] }
     func powerIcon() -> String? { art?.resources?["power"] }
     func terrain(_ key: String) -> String? { art?.terrain?[key] }
+    /// World Pack lookups (MAP-SPEC 2026-12-09). Nil when the theme has
+    /// no art for the key — callers render the placeholder geometry.
+    func worldTree(_ key: String) -> String? { art?.trees?[key] }
+    func worldProp(_ key: String) -> String? { art?.props?[key] }
+    func worldWater(_ key: String) -> String? { art?.water?[key] }
     func uiArt(_ key: String) -> String? { art?.ui?[key] }
     func onboardingArt(_ key: String) -> String? { art?.onboarding?[key] }
 
@@ -233,6 +242,11 @@ enum BuildingKey: String, CaseIterable, Codable {
         default: return nil
         }
     }
+
+    /// MAP-SPEC §2: producers are placeable more than once — a second
+    /// farm/lumber/quarry/goldmint adds production. Unique structures
+    /// (citadel, barracks, academy, walls, watchtower) are one-off.
+    var isDuplicable: Bool { resource != nil }
 }
 
 enum ResourceKind: String, CaseIterable, Codable {

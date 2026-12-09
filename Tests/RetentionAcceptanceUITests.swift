@@ -1,10 +1,13 @@
 import XCTest
+import UIKit
 
 // Retention Package A acceptance: drives the new queues / commander /
 // troops / Action Points screens via launch args on a seeded mid-run
 // realm. Never taps the Citadel (known blocker, separate lane).
-// LANDSCAPE: the app is landscape-only and every screenshot here must be
-// a landscape frame — portrait screenshots do not count as visual proof.
+// LANDSCAPE: the app is landscape-only and every screenshot here must
+// be a TRUE landscape frame — stored pixels wider than tall, text
+// reading left to right with no EXIF rotation needed. Portrait
+// screenshots do not count as visual proof.
 final class RetentionAcceptanceUITests: XCTestCase {
     /// Launch the seeded realm in landscape. The device boots portrait;
     /// rotating it before launch makes every captured frame landscape.
@@ -17,24 +20,49 @@ final class RetentionAcceptanceUITests: XCTestCase {
         return app
     }
 
-    func testCitySidePanel() {
+    func testCityHUD() {
         continueAfterFailure = false
-        // JOB ZERO: the side panel — quest, next unlock, streak, economy —
-        // visible during play on the city screen, not buried in a sheet.
+        // MAP-SPEC / design review: the city is a tilted world behind
+        // a compact HUD — top band, collapsible quest strip, builder
+        // status, bottom action bar. No side panel, no grid in play.
         let app = launchApp(["--emberfall-acceptance"])
-        XCTAssertTrue(app.staticTexts["Raise a building"].waitForExistence(timeout: 15))
+        // Top band: the compact city badge + resources + hero entry.
+        XCTAssertTrue(app.staticTexts["Emberhold"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["city-hero-chip"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-builder-status"].waitForExistence(timeout: 5))
+        // The quest strip starts collapsed: the quest title only.
+        XCTAssertTrue(app.staticTexts["Raise a building"].waitForExistence(timeout: 5))
+        // Bottom action bar + zoom controls, on screen.
+        XCTAssertTrue(app.buttons["city-bar-build"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-bar-army"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-bar-research"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-bar-alliance"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-bar-world"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-zoom-in"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-zoom-out"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-zoom-home"].waitForExistence(timeout: 5))
+        capture("city-hud", app)
+        // Expand the strip: next unlock, streak, economy (food: Farm Lv 3 + harvest).
+        app.buttons["city-quest-collapse"].tap()
         XCTAssertTrue(app.staticTexts["Inferno troops"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["7-day streak"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.scrollViews["side-panel"].waitForExistence(timeout: 5))
-        capture("city-side-panel", app)
-        // The economy card sits at the bottom of the panel: scroll it into
-        // view and verify a real production rate (food: Farm Lv 3 + harvest).
-        app.scrollViews["side-panel"].swipeUp()
         XCTAssertTrue(app.staticTexts["+2405/hr"].waitForExistence(timeout: 5))
-        capture("city-side-panel-economy", app)
-        // The quest card opens the Quests tab.
-        app.buttons["side-panel-quest"].tap()
-        XCTAssertTrue(app.navigationBars["Quests"].waitForExistence(timeout: 5))
+        capture("city-hud-expanded", app)
+        // Collapse again, then build mode: the plot grid appears and
+        // an empty plot offers the Build sheet (duplicates allowed).
+        app.buttons["city-quest-collapse"].tap()
+        app.buttons["city-bar-build"].tap()
+        let plot = app.buttons["city-plot-26"]
+        XCTAssertTrue(plot.waitForExistence(timeout: 5))
+        capture("city-build-mode", app)
+        plot.tap()
+        XCTAssertTrue(app.navigationBars["Build"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Farm"].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+        // Build mode off again, then the World switch.
+        app.buttons["city-bar-build"].tap()
+        app.buttons["city-bar-world"].tap()
+        XCTAssertTrue(app.navigationBars["World Map"].waitForExistence(timeout: 5))
     }
 
     func testQueuesScreen() {
@@ -117,7 +145,52 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Inferno locked — Needs Academy Lv 5 (now Lv 4)"].waitForExistence(timeout: 5))
         capture("troops-train", app)
         app.buttons["Cancel"].tap()
-        XCTAssertTrue(app.buttons["Train"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-bar-army"].waitForExistence(timeout: 5))
+    }
+
+    func testWorldMap() {
+        continueAfterFailure = false
+        // The world map: the city district inside a scrollable, zoomable
+        // world, with the expansion order stated on the map itself.
+        let app = launchApp(["--emberfall-acceptance", "--show-worldmap"])
+        // Expansion order as built: Capital → Near Wilds → Frost Dens →
+        // Alliance Territory → Frostfront → Thaw War.
+        XCTAssertTrue(app.staticTexts["Capital"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Near Wilds"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Frost Dens"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Alliance Territory"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Frostfront"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Thaw War"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Unlocks with Alliance (Package B)"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.scrollViews["worldmap-scroll"].waitForExistence(timeout: 5))
+        // Zoomed out: the whole world — city district, wilds, locked regions.
+        app.buttons["worldmap-zoom-world"].tap()
+        expectLabel(app.staticTexts["worldmap-zoom-label"], "Whole world")
+        capture("worldmap-zoomed-out", app)
+        // Zoomed in: the capital district fills the frame.
+        app.buttons["worldmap-zoom-city"].tap()
+        expectLabel(app.staticTexts["worldmap-zoom-label"], "City")
+        capture("worldmap-zoomed-in", app)
+        // Drag to pan, then wait: two seconds later the patrol and the
+        // windmill have moved — the animated proof capture.
+        app.scrollViews["worldmap-scroll"].swipeLeft()
+        sleep(2)
+        capture("worldmap-animated", app)
+        // A stage chip zooms to its region; a den there opens the march composer.
+        app.buttons["worldmap-stage-frostDens"].tap()
+        expectLabel(app.staticTexts["worldmap-zoom-label"], "Frost Dens")
+        // Verification shot (c): panned to a wilds area with an outpost.
+        capture("worldmap-wilds", app)
+        let nodes = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "worldmap-node"))
+        let target = nodes.allElementsBoundByIndex.first(where: { $0.isHittable })
+        XCTAssertNotNil(target, "a frost den must be tappable at region zoom")
+        target!.tap()
+        XCTAssertTrue(app.navigationBars["Attack"].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+        // The capital district opens the City tab (compact badge, no nav bar).
+        app.buttons["worldmap-zoom-city"].tap()
+        app.buttons["worldmap-city-district"].tap()
+        XCTAssertTrue(app.staticTexts["Emberhold"].waitForExistence(timeout: 5))
     }
 
     private func dismissWelcomeBack(_ app: XCUIApplication) {
@@ -125,12 +198,28 @@ final class RetentionAcceptanceUITests: XCTestCase {
         if welcome.waitForExistence(timeout: 3) { welcome.tap() }
     }
 
+    private func expectLabel(_ element: XCUIElement, _ text: String, timeout: TimeInterval = 5) {
+        let predicate = NSPredicate(format: "label == %@", text)
+        expectation(for: predicate, evaluatedWith: element, handler: nil)
+        waitForExpectations(timeout: timeout)
+    }
+
     private func capture(_ name: String, _ app: XCUIApplication) {
-        // Screen capture, not app capture: XCUIApplication.screenshot()
-        // in this landscape-only app returns a 402x402pt square crop of
-        // the window, not the full frame (CI run 48262949105). The screen
-        // capture holds the whole landscape window.
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        // TRUE LANDSCAPE: XCUIScreen.main.screenshot() stores the frame
+        // as 1206x2622 portrait pixels with EXIF orientation 8 (CI runs
+        // 48268270220 / 48272160649 / 48278680186) — any viewer that
+        // ignores EXIF shows the UI rotated 90 degrees. Bake the
+        // orientation into the pixels so the attachment itself is a
+        // landscape frame (2622x1206) and no EXIF is needed to read it.
+        let image = XCUIScreen.main.screenshot().image
+        let size = CGSize(width: image.size.width, height: image.size.height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        format.opaque = true
+        let normalized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        let attachment = XCTAttachment(image: normalized)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)

@@ -8,12 +8,17 @@ struct RootView: View {
     /// Queues is a sheet off City, not a sixth tab: six tabs push
     /// Settings into the "More" overflow and break tab-bar navigation.
     @State private var showQueues = ProcessInfo.processInfo.arguments.contains("--show-queues")
+    /// A pending City-tab action from the World Map tab's bottom bar
+    /// (MAP-SPEC §5): the bar works on both tabs; CityView consumes
+    /// it once and clears it.
+    @State private var cityAction = CityAction.none
 
     /// Retention acceptance launches straight to the screen under test.
     static func initialTab() -> Int {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("--show-commanders") { return 2 }
-        if args.contains("--show-ap") || args.contains("--show-march") { return 1 }
+        if args.contains("--show-ap") || args.contains("--show-march")
+            || args.contains("--show-worldmap") { return 1 }
         if args.contains("--show-troops") { return 0 }
         return 0
     }
@@ -24,11 +29,15 @@ struct RootView: View {
             theme.background.ignoresSafeArea()
             TabView(selection: $tab) {
                 CityView(onShowQueues: { showQueues = true },
-                         onOpenQuests: { tab = 3 }).tabItem {
+                         onOpenQuests: { tab = 3 },
+                         onOpenWorld: { tab = 1 },
+                         onOpenWardens: { tab = 2 },
+                         cityAction: $cityAction).tabItem {
                     Label("City", systemImage: "crown.fill")
                 }.tag(0)
-                MapView().tabItem {
-                    Label("Wilds", systemImage: "map.fill")
+                MapView(onOpenCity: { tab = 0 },
+                        onCityAction: { action in cityAction = action; tab = 0 }).tabItem {
+                    Label("World Map", systemImage: "map.fill")
                 }.tag(1)
                 SummonView().tabItem {
                     Label("Wardens", systemImage: "sparkles")

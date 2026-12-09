@@ -289,7 +289,27 @@
       "city": "emberfall_terrain_city",
       "cityAlt": "emberfall_terrain_city_alt",
       "wildsSnow": "emberfall_terrain_wilds_snow",
-      "wildsIce": "emberfall_terrain_wilds_ice"
+      "wildsIce": "emberfall_terrain_wilds_ice",
+      "road": "emberfall_terrain_road",
+      "plaza": "emberfall_terrain_plaza"
+    },
+    "trees": {
+      "pine": "emberfall_tree_pine_frost",
+      "oak": "emberfall_tree_oak_ember",
+      "burnt": "emberfall_tree_burnt",
+      "blossom": "emberfall_tree_blossom"
+    },
+    "props": {
+      "basalt": "emberfall_prop_rock_basalt",
+      "snowRock": "emberfall_prop_rock_snow",
+      "bush": "emberfall_prop_bush",
+      "grass": "emberfall_prop_grass_tuft",
+      "brazier": "emberfall_prop_brazier",
+      "fence": "emberfall_prop_fence"
+    },
+    "water": {
+      "river": "emberfall_water_river",
+      "pond": "emberfall_water_frozen_pond"
     },
     "ui": {
       "buttonBuild": "emberfall_ui_button_build",

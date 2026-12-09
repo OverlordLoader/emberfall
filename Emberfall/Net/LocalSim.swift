@@ -363,7 +363,11 @@ final class LocalSim: ObservableObject {
             guard existing.type == type.rawValue,
                   !state.buildQueues.contains(where: { $0.refId == existing.id }) else { return false }
         } else {
-            guard !state.buildings.contains(where: { $0.type == type.rawValue }) else { return false }
+            // MAP-SPEC §2: producers are duplicable — a second farm in a
+            // free slot is a new building, not an error. Unique structures
+            // stay one-off.
+            guard type.isDuplicable
+                || !state.buildings.contains(where: { $0.type == type.rawValue }) else { return false }
         }
         let targetLevel = (existing?.level ?? 0) + 1
         guard let cost = buildCost(type: type, level: targetLevel), canAfford(cost) else { return false }
@@ -466,7 +470,11 @@ final class LocalSim: ObservableObject {
             let producer: BuildingKey? = {
                 switch kind { case .wood: return .lumber; case .stone: return .quarry; case .food: return .farm; case .gold: return .goldmint }
             }()
-            let level = state.buildings.first { $0.type == producer?.rawValue }?.level ?? 0
+            // Duplicates add up: every producer of this kind contributes
+            // its level, so a second farm raises the rate (MAP-SPEC §2).
+            let level = state.buildings
+                .filter { $0.type == producer?.rawValue }
+                .map(\.level).reduce(0, +)
             var rate = (config.production.baseRatePerSec[kind.rawValue] ?? 0.2)
                 * (1.0 + config.production.ratePerLevel * Double(level))
             let cap = Double(config.production.baseCap + config.production.capPerLevel * level)

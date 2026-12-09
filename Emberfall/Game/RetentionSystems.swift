@@ -203,3 +203,110 @@ enum LoginStreak {
         return 1
     }
 }
+
+/// World-map expansion order (build order, Dec 9): the map grows by
+/// unlocking regions, never by cramming more into the city grid. The
+/// capital is one district of a bigger world; each later region opens
+/// when the realm earns it. Pure math so the offline harness can lock
+/// the order.
+enum WorldMapExpansion {
+    enum Stage: String, CaseIterable {
+        case capital, nearWilds, frostDens, alliance, frostfront, thawWar
+
+        var title: String {
+            switch self {
+            case .capital: return "Capital"
+            case .nearWilds: return "Near Wilds"
+            case .frostDens: return "Frost Dens"
+            case .alliance: return "Alliance Territory"
+            case .frostfront: return "Frostfront"
+            case .thawWar: return "Thaw War"
+            }
+        }
+
+        /// What unlocks the stage, shown while it is still locked.
+        var requirement: String {
+            switch self {
+            case .capital: return "Your home district"
+            case .nearWilds: return "Citadel Lv 2"
+            case .frostDens: return "Build the Barracks"
+            case .alliance: return "Unlocks with Alliance (Package B)"
+            case .frostfront: return "Clear every frost den in the Near Wilds"
+            case .thawWar: return "Endgame — Alliance, Season Pass and ladder"
+            }
+        }
+    }
+
+    struct StageState {
+        let stage: Stage
+        let unlocked: Bool
+    }
+
+    /// Ordered expansion states for a realm. `allianceJoined` and
+    /// `seasonSystemsReady` are false until Package B / Package C land;
+    /// they are parameters (not constants) so those unlocks wire in
+    /// without changing this math.
+    static func stages(citadelLevel: Int, hasBarracks: Bool,
+                       allianceJoined: Bool,
+                       defeatedNodeCount: Int, totalNodeCount: Int,
+                       seasonSystemsReady: Bool) -> [StageState] {
+        let frostfrontOpen = totalNodeCount > 0 && defeatedNodeCount >= totalNodeCount
+        return [
+            StageState(stage: .capital, unlocked: true),
+            StageState(stage: .nearWilds, unlocked: citadelLevel >= 2),
+            StageState(stage: .frostDens, unlocked: hasBarracks),
+            StageState(stage: .alliance, unlocked: allianceJoined),
+            StageState(stage: .frostfront, unlocked: frostfrontOpen),
+            StageState(stage: .thawWar, unlocked: allianceJoined && seasonSystemsReady),
+        ]
+    }
+}
+
+/// The map camera, as pure math (MAP-SPEC §1 / design review): the
+/// world is bigger than one screen; the camera pans and zooms between
+/// three connected scales — close city, district/regional, world.
+/// The tilt is a projection, not a view transform, so the same numbers
+/// drive WorldMapGeometry.project in the app. Tested offline; the
+/// views read these constants, never their own copies.
+enum WorldCamera {
+    /// Ground-plane tilt: 1.0 is top-down flat, 0 is edge-on.
+    static let tilt: Double = 0.62
+    /// Vertical margin so tall buildings at the top don't clip.
+    static let horizon: Double = 120
+    /// The world frame the mock is drawn on (1920x1080 landscape).
+    static let worldWidth: Double = 1920
+    static let worldHeight: Double = 1080
+    /// Pinch zoom limits (the camera never leaves the world).
+    static let minZoom: Double = 0.15
+    static let maxZoom: Double = 2.5
+    /// The fit view never zooms past half scale on a phone.
+    static let maxFitZoom: Double = 0.5
+    /// Default city zoom: the middle ground between the close city
+    /// view and the district view the review calls for.
+    static let defaultCityZoom: Double = 1.5
+    /// On-screen +/− step.
+    static let zoomStepFactor: Double = 1.25
+
+    /// Project a world point onto the tilted screen plane.
+    static func project(x: Double, y: Double) -> (x: Double, y: Double) {
+        (x, y * tilt + horizon)
+    }
+
+    /// Projected height of the world frame on the tilted plane.
+    static var projectedHeight: Double { worldHeight * tilt + horizon + 40 }
+
+    /// The scale that fits the whole world in a viewport of this size.
+    static func fitScale(viewportWidth: Double, viewportHeight: Double) -> Double {
+        let fit = min(viewportWidth / worldWidth, viewportHeight / projectedHeight)
+        return min(maxFitZoom, max(minZoom, fit))
+    }
+
+    static func clampZoom(_ scale: Double) -> Double {
+        min(maxZoom, max(minZoom, scale))
+    }
+
+    /// One on-screen +/− step from the current scale.
+    static func zoomed(_ scale: Double, closer: Bool) -> Double {
+        clampZoom(scale * (closer ? zoomStepFactor : 1 / zoomStepFactor))
+    }
+}

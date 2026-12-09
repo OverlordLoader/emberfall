@@ -1,136 +1,427 @@
 import SwiftUI
 
-/// The city tab: resource bar, tappable 8×8 SpriteKit grid, build/train/
-/// research panels, and queue rows with speedups.
+/// The City tab: the tilted world, edge-to-edge behind a compact HUD.
+/// Design review (Dec 9): the city is a living kingdom, not a
+/// dashboard — the world takes ≥75–80% of the display; the HUD is a
+/// compact top band, a collapsible quest strip, a builder status and
+/// a bottom action bar. No side panel, no grid in normal play, no
+/// building names until a building is selected. MAP-SPEC (Dec 9):
+/// the kingdom is one district of a bigger world; the camera is the
+/// MapView camera at the city scale — pinch/scroll zoom, drag to pan,
+/// +/−/HOME on screen, default 1.5 (the middle ground between the
+/// close city view and the district view).
 struct CityView: View {
     @EnvironmentObject var game: GameState
     @State private var selectedSlot: Int?
     @State private var selectedBuilding: BuildingView?
+    /// A frost den tapped on the city map opens the march composer
+    /// (the same MarchSheet as the World Map tab — one game).
+    @State private var selectedNode: NodeView?
     @State private var showTrain = false
     @State private var showResearch = false
+    /// Build mode: the plot grid shows, and only then. Tapping a plot
+    /// selects its building or offers to build on it.
+    @State private var buildMode = false
+    /// The quest strip starts collapsed: the quest title only, so the
+    /// world is the default view. Expanding shows the next unlock,
+    /// streak and economy (the old side panel's content, compact).
+    @State private var questExpanded = false
+    /// Camera state: the world canvas is drawn at world size and scaled.
+    @State private var zoomScale: CGFloat = CGFloat(WorldCamera.defaultCityZoom)
+    @State private var baseZoomScale: CGFloat = CGFloat(WorldCamera.defaultCityZoom)
     /// Opens the all-queues screen (presented as a sheet by RootView).
     var onShowQueues: () -> Void = {}
     /// Opens the Quests tab (passed down from RootView, which owns the tab).
     var onOpenQuests: () -> Void = {}
+    /// Opens the World Map tab (passed down from RootView).
+    var onOpenWorld: () -> Void = {}
+    /// Opens the Wardens tab (the hero entry point on the map).
+    var onOpenWardens: () -> Void = {}
+    /// A pending action from the World Map tab's bottom bar (set by
+    /// RootView): train / research / build, opened once, then cleared.
+    @Binding var cityAction: CityAction
     /// The acceptance auto-open runs once, on the next runloop, so the
     /// sheet is never dropped during the first layout commit.
     @State private var autoOpened = false
 
     var body: some View {
         let theme = ThemePack.active
-        NavigationStack {
-            // LANDSCAPE: play field on the left, live side panel on the
-            // right. The panel — quest, next unlock, streak, economy —
-            // stays visible during play, never buried in a sheet.
-            HStack(alignment: .top, spacing: 12) {
-                ScrollView {
-                    VStack(spacing: 12) {
-                        ResourceBar(game: game)
-                        cityGrid(theme)
-                        queuesSection(theme)
-                        actionButtons(theme)
-                        if game.mode == .offline {
-                            Text("Playing offline — your own realm, no sign-in needed.")
-                                .font(.caption).foregroundColor(theme.textDim)
+        ScrollViewReader { proxy in
+            ZStack(alignment: .topLeading) {
+                    // The world, edge-to-edge behind the HUD.
+                    ScrollView([.horizontal, .vertical]) {
+                        WorldMapCanvas(selectedNode: $selectedNode,
+                                       onSelectBuilding: { selectedBuilding = $0 },
+                                       onSelectSlot: { selectedSlot = $0 },
+                                       zoomScale: zoomScale,
+                                       buildMode: buildMode)
+                            .scaleEffect(zoomScale, anchor: .topLeading)
+                            .frame(width: WorldMapGeometry.width * zoomScale,
+                                   height: WorldMapGeometry.projectedHeight * zoomScale,
+                                   alignment: .topLeading)
+                    }
+                    .gesture(MagnificationGesture()
+                        .onChanged { value in
+                            zoomScale = CGFloat(WorldCamera.clampZoom(Double(baseZoomScale * value)))
+                        }
+                        .onEnded { value in
+                            baseZoomScale = CGFloat(WorldCamera.clampZoom(Double(baseZoomScale * value)))
+                        })
+                    .onAppear { scrollToCapital(proxy) }
+                    // HUD overlays: top band, quest strip + builder
+                    // status, bottom action bar. The world shows
+                    // through everywhere else.
+                    VStack(spacing: 8) {
+                        topBand(theme)
+                        HStack(alignment: .top, spacing: 8) {
+                            questStrip(theme)
+                            Spacer()
+                            builderStatus(theme)
+                        }
+                        .padding(.horizontal, 10)
+                        Spacer()
+                        if buildMode {
+                            Text("Build mode — tap a plot to build, or a building to select it.")
+                                .font(.caption).bold().foregroundColor(.white)
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(Color(hex: "2E1B0E").opacity(0.85))
+                                .cornerRadius(8)
+                                .accessibilityIdentifier("city-build-hint")
+                        }
+                        BottomActionBar(buildMode: buildMode,
+                                        onBuild: { buildMode.toggle(); Haptics.tap() },
+                                        onArmy: { showTrain = true },
+                                        onResearch: { showResearch = true },
+                                        onAlliance: { zoomToAlliance(proxy) },
+                                        onWorld: onOpenWorld)
+                            .padding(.horizontal, 10)
+                            .padding(.bottom, 8)
+                    }
+                    // Zoom controls on the right edge, clear of the HUD.
+                    VStack {
+                        Spacer()
+                        VStack(spacing: 8) {
+                            zoomButton(theme, label: "+", id: "city-zoom-in") {
+                                zoomStep(closer: true)
+                            }
+                            zoomButton(theme, label: "−", id: "city-zoom-out") {
+                                zoomStep(closer: false)
+                            }
+                            zoomButton(theme, label: "HOME", id: "city-zoom-home", small: true) {
+                                zoomHome(proxy)
+                            }
+                        }
+                        .padding(.trailing, 8)
+                        Spacer()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.bottom, 64)
+                }
+                .sheet(item: $selectedBuilding) { b in
+                    BuildingSheet(building: b)
+                }
+                .sheet(item: $selectedNode) { node in
+                    MarchSheet(node: node)
+                }
+                .sheet(isPresented: Binding(
+                    get: { selectedSlot != nil },
+                    set: { if !$0 { selectedSlot = nil } }
+                )) {
+                    if let slot = selectedSlot {
+                        BuildSheet(slot: slot) { selectedSlot = nil }
+                    }
+                }
+                .sheet(isPresented: $showTrain) { TrainSheet() }
+                .sheet(isPresented: $showResearch) { ResearchSheet() }
+                .task {
+                    // Retention acceptance opens the Train sheet directly.
+                    // Yield first: a sheet set synchronously in onAppear can
+                    // be dropped while the first layout is still committing
+                    // (the march/troops failures of CI run 48257390680).
+                    await Task.yield()
+                    if !autoOpened {
+                        autoOpened = true
+                        if ProcessInfo.processInfo.arguments.contains("--show-troops") {
+                            showTrain = true
                         }
                     }
+                    applyCityAction()
                 }
-                SidePanelView(onOpenQuests: onOpenQuests)
-                    .frame(width: 300)
+                .onChange(of: cityAction) { _, _ in applyCityAction() }
+        }
+        .background(theme.background)
+    }
+
+    /// A pending action from the World Map tab's bottom bar: open the
+    /// sheet / build mode once, then clear it so it never re-fires.
+    private func applyCityAction() {
+        switch cityAction {
+        case .none: return
+        case .train: showTrain = true
+        case .research: showResearch = true
+        case .build: buildMode = true
+        }
+        cityAction = .none
+    }
+
+    private func scrollToCapital(_ proxy: ScrollViewProxy) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            proxy.scrollTo("region-capital", anchor: .center)
+        }
+    }
+
+    /// One on-screen +/− step, animated (MAP-SPEC §1).
+    private func zoomStep(closer: Bool) {
+        withAnimation(.easeInOut(duration: 0.4)) {
+            zoomScale = CGFloat(WorldCamera.zoomed(Double(zoomScale), closer: closer))
+            baseZoomScale = zoomScale
+        }
+    }
+
+    /// HOME: back to the default city view, animated.
+    private func zoomHome(_ proxy: ScrollViewProxy) {
+        withAnimation(.easeInOut(duration: 0.6)) {
+            zoomScale = CGFloat(WorldCamera.defaultCityZoom)
+            baseZoomScale = zoomScale
+        }
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.6)) {
+                proxy.scrollTo("region-capital", anchor: .center)
             }
-            .padding()
-            .background(theme.background)
-            .navigationTitle(game.snapshot?.cityName ?? theme.displayName)
-            .navigationBarTitleDisplayMode(.inline)
-            .sheet(item: $selectedBuilding) { b in
-                BuildingSheet(building: b)
+        }
+    }
+
+    /// Alliance: the camera flies to the locked alliance territory —
+    /// the expansion order, shown on the map (Package B unlocks it).
+    private func zoomToAlliance(_ proxy: ScrollViewProxy) {
+        withAnimation(.easeInOut(duration: 0.6)) {
+            zoomScale = 0.7
+            baseZoomScale = 0.7
+        }
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.6)) {
+                proxy.scrollTo("region-alliance", anchor: .center)
             }
-            .sheet(isPresented: Binding(
-                get: { selectedSlot != nil },
-                set: { if !$0 { selectedSlot = nil } }
-            )) {
-                if let slot = selectedSlot {
-                    BuildSheet(slot: slot) { selectedSlot = nil }
+        }
+    }
+
+    private func zoomButton(_ theme: ThemePack, label: String, id: String, small: Bool = false,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).font(small ? .caption2 : .title3).bold()
+                .frame(width: 44, height: 44)
+                .background(theme.surface.opacity(0.92))
+                .foregroundColor(theme.text)
+                .cornerRadius(10)
+        }
+        .accessibilityIdentifier(id)
+    }
+
+    // MARK: - Top band: badge + resources + streak + hero
+
+    private func topBand(_ theme: ThemePack) -> some View {
+        HStack(spacing: 8) {
+            cityBadge(theme)
+            ResourceBar(game: game)
+            streakChip(theme)
+            heroChip(theme)
+            if game.mode == .offline {
+                Text("Offline").font(.caption2).bold()
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .background(theme.surface).foregroundColor(theme.textDim)
+                    .cornerRadius(8)
+                    .accessibilityIdentifier("city-offline-pill")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
+    }
+
+    /// The compact player/city badge (replaces the oversized
+    /// "Emberfall" heading): city name + Citadel level.
+    private func cityBadge(_ theme: ThemePack) -> some View {
+        let citadel = game.snapshot?.buildings.first { $0.type == .citadel }?.level ?? 1
+        return HStack(spacing: 6) {
+            Image(systemName: "crown.fill").foregroundColor(theme.gold)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(game.snapshot?.cityName ?? theme.cityName)
+                    .font(.caption).bold().foregroundColor(theme.text)
+                Text("Citadel Lv \(citadel)").font(.caption2).foregroundColor(theme.textDim)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(theme.surface)
+        .cornerRadius(10)
+        .accessibilityIdentifier("city-badge")
+    }
+
+    private func streakChip(_ theme: ThemePack) -> some View {
+        let days = game.local.state.streakDays
+        return HStack(spacing: 4) {
+            Image(systemName: "flame.fill").foregroundColor(theme.primary)
+            Text("\(days)").font(.caption).bold().foregroundColor(theme.text)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(theme.surface)
+        .cornerRadius(10)
+        .accessibilityIdentifier("city-streak")
+    }
+
+    /// The hero entry point, visible on the map (MAP-SPEC §5): the
+    /// primary warden, or a recruit prompt when there is none. The
+    /// customization screen itself is a named open question — the
+    /// entry point is what this build lands.
+    private func heroChip(_ theme: ThemePack) -> some View {
+        let primary = game.commanders.first { $0.id == game.marchPrimaryId }
+            ?? game.commanders.first
+        return Button(action: onOpenWardens) {
+            HStack(spacing: 4) {
+                Image(systemName: "sparkles").foregroundColor(theme.gold)
+                if let c = primary {
+                    Text("\(c.key) • Lv \(c.level)").font(.caption).bold().foregroundColor(theme.text)
+                } else {
+                    Text("Recruit a Warden").font(.caption).bold().foregroundColor(theme.text)
                 }
             }
-            .sheet(isPresented: $showTrain) { TrainSheet() }
-            .sheet(isPresented: $showResearch) { ResearchSheet() }
-            .task {
-                // Retention acceptance opens the Train sheet directly.
-                // Yield first: a sheet set synchronously in onAppear can
-                // be dropped while the first layout is still committing
-                // (the march/troops failures of CI run 48257390680).
-                await Task.yield()
-                if !autoOpened {
-                    autoOpened = true
-                    if ProcessInfo.processInfo.arguments.contains("--show-troops") {
-                        showTrain = true
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(theme.surface)
+            .cornerRadius(10)
+        }
+        .accessibilityIdentifier("city-hero-chip")
+    }
+
+    // MARK: - Quest strip (collapsible, upper-left)
+
+    /// The quest strip: the main quest, always visible on the map.
+    /// Collapsed it is the title only; expanded it also shows the
+    /// next unlock, the streak and the economy — the old side panel's
+    /// content, compact, in a floating card instead of a third of the
+    /// screen.
+    private func questStrip(_ theme: ThemePack) -> some View {
+        let next = game.quests.first { !$0.claimed && $0.progress < $0.target }
+        let done = game.quests.filter { $0.claimed }.count
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "scroll.fill").foregroundColor(theme.primary)
+                Text("What to do next").font(.caption).bold().foregroundColor(theme.text)
+                Spacer()
+                Text("\(done)/\(game.quests.count) done").font(.caption2).foregroundColor(theme.textDim)
+                Button(action: { questExpanded.toggle(); Haptics.tap() }) {
+                    Image(systemName: questExpanded ? "chevron.up" : "chevron.down")
+                        .font(.caption).foregroundColor(theme.textDim)
+                }
+                .accessibilityIdentifier("city-quest-collapse")
+            }
+            if let q = next {
+                Button(action: onOpenQuests) {
+                    Text(q.title).font(.subheadline).bold().foregroundColor(theme.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .accessibilityIdentifier("city-quest-card")
+                if questExpanded {
+                    ProgressView(value: Double(q.progress), total: Double(max(1, q.target)))
+                        .tint(theme.primary)
+                    Text("\(q.progress)/\(q.target) • Reward: 150 gold, 100 wood, 1 speedup")
+                        .font(.caption2).foregroundColor(theme.textDim)
+                    Divider()
+                    unlockRow(theme)
+                    streakRow(theme)
+                    economyRow(theme)
+                }
+            } else {
+                Text("All daily quests done — nice.")
+                    .font(.subheadline).foregroundColor(theme.success)
+            }
+        }
+        .padding(10)
+        .background(theme.surface.opacity(0.94))
+        .cornerRadius(12)
+        .frame(width: 340)
+    }
+
+    /// The nearest unlock: troop tier gate, next research, or Citadel level.
+    private func unlockRow(_ theme: ThemePack) -> some View {
+        let unlock = game.local.nextUnlock()
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Image(systemName: "lock.open.fill").foregroundColor(theme.gold)
+                Text("Next unlock").font(.caption).bold().foregroundColor(theme.text)
+            }
+            Text(unlock.title).font(.subheadline).bold().foregroundColor(theme.text)
+            Text(unlock.detail).font(.caption2).foregroundColor(theme.textDim)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Daily login streak. Warm, never punishing: a missed day just
+    /// restarts the count — nothing is lost, nothing expires.
+    private func streakRow(_ theme: ThemePack) -> some View {
+        let days = game.local.state.streakDays
+        return HStack(spacing: 8) {
+            Image(systemName: "flame.fill").foregroundColor(theme.primary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(days)-day streak").font(.subheadline).bold().foregroundColor(theme.text)
+                Text("Come back tomorrow to keep it warm.")
+                    .font(.caption2).foregroundColor(theme.textDim)
+            }
+            Spacer()
+        }
+    }
+
+    /// What the kingdom earns per hour, from real production rates.
+    private func economyRow(_ theme: ThemePack) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "chart.line.uptrend.xyaxis").foregroundColor(theme.primary)
+                Text("Economy").font(.caption).bold().foregroundColor(theme.text)
+            }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                ForEach(ResourceKind.allCases, id: \.self) { kind in
+                    if let r = game.local.state.resources[kind.rawValue], r.ratePerSec > 0 {
+                        HStack(spacing: 4) {
+                            themedImage(theme.resourceIcon(kind), systemFallback: kind.icon, size: 14)
+                            Text("+\(compactRate(r.ratePerSec * 3600))/hr")
+                                .font(.caption).bold().foregroundColor(theme.success)
+                                .monospacedDigit()
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("city-economy")
     }
 
-    private func cityGrid(_ theme: ThemePack) -> some View {
-        CitySceneView(game: game) { slot in
-            Haptics.tap()
-            if let b = game.snapshot?.buildings.first(where: { $0.slot == slot }) {
-                selectedBuilding = b
-            } else {
-                selectedSlot = slot
-            }
-        }
-        .frame(height: 250)
-        .cornerRadius(16)
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(theme.primary.opacity(0.25), lineWidth: 1)
-        )
+    private func compactRate(_ v: Double) -> String {
+        if v >= 1_000_000 { return String(format: "%.1fM", v / 1_000_000) }
+        if v >= 10_000 { return String(format: "%.1fK", v / 1_000) }
+        return "\(Int(v))"
     }
 
-    private func queuesSection(_ theme: ThemePack) -> some View {
-        VStack(spacing: 8) {
-            if let snap = game.snapshot {
-                ForEach(snap.buildQueues + snap.trainQueues) { q in
-                    QueueRow(queue: q, onSpeedup: game.mode == .offline || q.kind == "build" ? {
-                        // Speedups are earned free from quests and the welcome track.
-                        Task { await game.speedup(queueId: q.id) }
-                    } : nil, onCancel: q.kind == "build" ? {
-                        Task { await game.cancelBuild(queueId: q.id) }
-                    } : nil)
-                }
-                if game.mode == .offline, let q = game.local.state.researchQueue {
-                    QueueRow(queue: QueueView(id: q.id, kind: "research", label: q.label,
-                                              endsAt: q.endsAt, startsAt: q.startsAt),
-                             onSpeedup: { Task { await game.speedup(queueId: q.id) } },
-                             onCancel: nil)
+    // MARK: - Builder status (upper-right)
+
+    /// The builder status: the active build queue, or "Builder free".
+    /// Tapping opens the Queues sheet.
+    private func builderStatus(_ theme: ThemePack) -> some View {
+        let active = game.snapshot?.buildQueues.first
+        return Button(action: onShowQueues) {
+            HStack(spacing: 6) {
+                Image(systemName: "hammer.fill").foregroundColor(theme.gold)
+                if let q = active {
+                    Text("\(q.label) • \(fmtCountdown(to: q.endsAt))")
+                        .font(.caption).bold().foregroundColor(theme.text)
+                        .monospacedDigit()
+                } else {
+                    Text("Builder free").font(.caption).bold().foregroundColor(theme.text)
                 }
             }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(theme.surface.opacity(0.94))
+            .cornerRadius(10)
         }
-    }
-
-    private func actionButtons(_ theme: ThemePack) -> some View {
-        HStack(spacing: 12) {
-            Button(action: { showTrain = true }) {
-                Label("Train", systemImage: "shield.fill")
-                    .frame(maxWidth: .infinity).padding()
-                    .background(theme.surface).foregroundColor(theme.text)
-                    .cornerRadius(12)
-            }
-            Button(action: { showResearch = true }) {
-                Label("Research", systemImage: "book.fill")
-                    .frame(maxWidth: .infinity).padding()
-                    .background(theme.surface).foregroundColor(theme.text)
-                    .cornerRadius(12)
-            }
-            Button(action: onShowQueues) {
-                Label("Queues", systemImage: "timer")
-                    .frame(maxWidth: .infinity).padding()
-                    .background(theme.surface).foregroundColor(theme.text)
-                    .cornerRadius(12)
-            }
-            .accessibilityIdentifier("city-queues")
-        }
+        .accessibilityIdentifier("city-builder-status")
     }
 }
 
@@ -146,33 +437,52 @@ struct BuildSheet: View {
             List {
                 ForEach(BuildingKey.allCases, id: \.self) { key in
                     let def = theme.building(key)
-                    let existing = game.snapshot?.buildings.first { $0.type == key }
+                    // MAP-SPEC §2: producers are duplicable — a second
+                    // farm in a free slot is a new building. Unique
+                    // structures show as built, not buildable.
+                    let owned = game.snapshot?.buildings.filter { $0.type == key }.count ?? 0
                     let nextLevel = 1
-                    if existing == nil, let cost = game.buildCost(type: key, level: nextLevel) {
-                        Button(action: {
-                            Haptics.tap()
-                            Task {
-                                await game.build(type: key, slot: slot)
-                                SoundManager.shared.play(.build)
-                                onDone()
-                            }
-                        }) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Image(systemName: def.icon).foregroundColor(theme.primary)
-                                    Text(def.name).font(.headline).foregroundColor(theme.text)
-                                    if existing == nil {
-                                        Text("NEW").font(.caption2).bold()
-                                            .padding(.horizontal, 6).padding(.vertical, 2)
-                                            .background(theme.success.opacity(0.2))
-                                            .foregroundColor(theme.success)
-                                            .cornerRadius(6)
-                                    }
-                                    Spacer()
-                                    Text("Lv \(nextLevel)").font(.caption).foregroundColor(theme.gold)
+                    if let cost = game.buildCost(type: key, level: nextLevel) {
+                        if key.isDuplicable || owned == 0 {
+                            Button(action: {
+                                Haptics.tap()
+                                Task {
+                                    await game.build(type: key, slot: slot)
+                                    SoundManager.shared.play(.build)
+                                    onDone()
                                 }
-                                Text(def.description).font(.caption).foregroundColor(theme.textDim)
-                                CostLine(cost: cost)
+                            }) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Image(systemName: def.icon).foregroundColor(theme.primary)
+                                        Text(def.name).font(.headline).foregroundColor(theme.text)
+                                        if owned == 0 {
+                                            Text("NEW").font(.caption2).bold()
+                                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                                .background(theme.success.opacity(0.2))
+                                                .foregroundColor(theme.success)
+                                                .cornerRadius(6)
+                                        } else {
+                                            Text("Owned ×\(owned) • Build another").font(.caption2).bold()
+                                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                                .background(theme.primary.opacity(0.2))
+                                                .foregroundColor(theme.primary)
+                                                .cornerRadius(6)
+                                        }
+                                        Spacer()
+                                        Text("Lv \(nextLevel)").font(.caption).foregroundColor(theme.gold)
+                                    }
+                                    Text(def.description).font(.caption).foregroundColor(theme.textDim)
+                                    CostLine(cost: cost)
+                                }
+                                .padding(.vertical, 4)
+                            }
+                        } else {
+                            HStack {
+                                Image(systemName: def.icon).foregroundColor(theme.textDim)
+                                Text(def.name).font(.headline).foregroundColor(theme.text)
+                                Spacer()
+                                Text("Built").font(.caption).foregroundColor(theme.success)
                             }
                             .padding(.vertical, 4)
                         }
@@ -201,7 +511,8 @@ struct BuildingSheet: View {
         let theme = ThemePack.active
         let def = theme.building(building.type)
         VStack(spacing: 12) {
-            Image(systemName: def.icon).font(.largeTitle).foregroundColor(theme.primary)
+            themedImage(theme.buildingSprite(building.type, level: building.level),
+                        systemFallback: def.icon, size: 96)
             Text(def.name).font(.title2).bold().foregroundColor(theme.text)
             Text("Level \(building.level)").foregroundColor(theme.gold)
             Text(def.flavor).italic().foregroundColor(theme.textDim)
@@ -281,6 +592,14 @@ struct TrainSheet: View {
                     }
                     .frame(maxWidth: .infinity)
                     VStack(spacing: 12) {
+                        // MAP-SPEC §4: one Inferno uniform, every soldier
+                        // different — the squad preview shows the variation.
+                        HStack(spacing: 6) {
+                            ForEach(0..<4, id: \.self) { i in TroopFigure(index: i) }
+                            Text("One uniform, every soldier different")
+                                .font(.caption).foregroundColor(theme.textDim)
+                        }
+                        .padding(8).background(theme.surface).cornerRadius(10)
                         ForEach(TroopType.allCases, id: \.self) { type in
                             let def = theme.troop(type)
                             HStack {

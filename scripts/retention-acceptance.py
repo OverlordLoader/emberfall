@@ -19,10 +19,16 @@ OUTPUT = ROOT / ".ai/tmp/retention-verification"
 
 # Every named capture the acceptance suite must produce. Portrait frames
 # do not count as visual proof for this landscape-first game.
-CAPTURE_NAMES = ["city-side-panel", "city-side-panel-economy", "queues", "troops-counter-from-queues",
+# MAP-SPEC verification shots: (a) worldmap-zoomed-out, (b) city-hud,
+# (c) worldmap-wilds — each must show the camera controls, the top HUD
+# band and the bottom action bar, with no side panel.
+CAPTURE_NAMES = ["city-hud", "city-hud-expanded", "city-build-mode",
+                 "queues", "troops-counter-from-queues",
                  "research-from-queues", "commander-detail",
                  "commander-detail-after-actions", "march-composer",
-                 "wilds-after-march", "troops-train"]
+                 "wilds-after-march", "troops-train",
+                 "worldmap-zoomed-out", "worldmap-zoomed-in",
+                 "worldmap-animated", "worldmap-wilds"]
 
 
 def png_content_bbox(path):
@@ -115,21 +121,32 @@ def check_landscape(evidence):
     found = {}
     for group in data:
         for att in group.get("attachments", []):
-            # xcresulttool names captures "<name>_0_<UUID>.png".
+            # xcresulttool names captures "<name>_0_<UUID>.png" (or the
+            # bare "<name>.png"); the "_0_" form is exact, so
+            # "city-hud" can never swallow "city-hud-expanded".
             human = att.get("suggestedHumanReadableName", "")
             for name in CAPTURE_NAMES:
-                if human.startswith(f"{name}_0_") and human.endswith(".png"):
+                if (human == f"{name}.png"
+                        or (human.startswith(f"{name}_0_") and human.endswith(".png"))):
                     found[name] = evidence / "retention-screenshots" / att["exportedFileName"]
     missing = [n for n in CAPTURE_NAMES if n not in found]
     if missing:
         raise RuntimeError(f"landscape check: missing captures: {missing}")
     for name, path in found.items():
+        # TRUE LANDSCAPE: the test bakes orientation into the pixels, so
+        # the stored file itself must be wider than tall. An EXIF-only
+        # rotation (1206x2622 portrait pixels, run 48272160649) is not
+        # landscape proof.
+        width, height, cw, ch = png_content_bbox(path)
+        if width <= height:
+            raise RuntimeError(
+                f"landscape check: {name} is {width}x{height} — stored pixels "
+                f"must be wider than tall (true landscape, no EXIF reliance)")
         # The gate is CONTENT, not file dimensions: an app-window capture
         # in this landscape-only app came back as a 402x402pt square crop
         # inside a 2622x1206 frame (CI run 48262949105) while still passing
         # a width > height check. A real full-frame capture fills the
         # frame; a cropped one does not.
-        width, height, cw, ch = png_content_bbox(path)
         if cw < 0.8 * width or ch < 0.8 * height:
             raise RuntimeError(
                 f"landscape check: {name} is cropped ({width}x{height} file, "

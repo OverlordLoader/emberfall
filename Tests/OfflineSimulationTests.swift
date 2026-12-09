@@ -72,7 +72,20 @@ struct OfflineSimulationTests {
         let (building, buildingURL) = try fixture()
         expect(building.build(type: .farm, slot: 0), "first new building is instant")
         expect(building.state.buildings.first { $0.type == "farm" }?.level == 1, "first farm completes")
-        expect(!building.build(type: .farm, slot: 1), "duplicate producer rejected")
+        // MAP-SPEC §2: producers are duplicable — a second farm in a
+        // free slot is a new building, and its level adds to production.
+        expect(building.build(type: .farm, slot: 1), "second farm in a free slot is allowed")
+        expect(building.state.buildings.filter { $0.type == "farm" }.count == 2, "two farms exist")
+        now = building.state.buildQueues[0].endsAt.addingTimeInterval(1)
+        building.tick()
+        expect(building.state.buildings.filter { $0.type == "farm" && $0.level == 1 }.count == 2,
+               "second farm completes at Lv 1")
+        let foodBase2 = building.config.production.baseRatePerSec["food"]!
+        let perLevel = building.config.production.ratePerLevel
+        expect(abs(building.state.resources["food"]!.ratePerSec - foodBase2 * (1 + perLevel * 2)) < 0.0001,
+               "two Lv 1 farms produce twice the per-level rate")
+        // Unique structures stay one-off (citadel is in the fresh realm).
+        expect(!building.build(type: .citadel, slot: 5), "second citadel rejected: unique structure")
         expect(!building.build(type: .quarry, slot: 0), "occupied slot cannot change building type")
         expect(!building.build(type: .lumber, slot: 64), "out-of-grid slot rejected")
         expect(building.build(type: .farm, slot: 0), "existing farm can upgrade")
@@ -425,6 +438,47 @@ struct OfflineSimulationTests {
             $0.research = ["harvest", "inferno_arms", "iron_tools", "masonry", "medicine", "scouting", "tier2_arms", "war_drills"]
         }
         expect(unlockAll.nextUnlock().title == "Citadel Lv 2", "all research done leaves the next Citadel level")
+
+        // World map expansion order (Dec 9): Capital → Near Wilds →
+        // Frost Dens → Alliance → Frostfront → Thaw War.
+        func expansion(_ citadel: Int, _ barracks: Bool, _ alliance: Bool,
+                       _ defeated: Int, _ total: Int, _ season: Bool) -> [Bool] {
+            WorldMapExpansion.stages(citadelLevel: citadel, hasBarracks: barracks,
+                                     allianceJoined: alliance, defeatedNodeCount: defeated,
+                                     totalNodeCount: total, seasonSystemsReady: season)
+                .map { $0.unlocked }
+        }
+        expect(expansion(1, false, false, 0, 12, false) == [true, false, false, false, false, false],
+               "fresh realm: only the Capital is open")
+        expect(expansion(3, true, false, 0, 12, false) == [true, true, true, false, false, false],
+               "seeded realm: Capital, Near Wilds and Frost Dens open; Alliance, Frostfront, Thaw War locked")
+        expect(expansion(3, true, false, 12, 12, false) == [true, true, true, false, true, false],
+               "clearing every den thaws the Frostfront")
+        expect(expansion(3, true, false, 11, 12, false)[4] == false,
+               "one den standing keeps the Frostfront frozen")
+        expect(expansion(5, true, true, 12, 12, false) == [true, true, true, true, true, false],
+               "alliance opens its territory but Thaw War still needs the season systems")
+        expect(expansion(5, true, true, 12, 12, true) == [true, true, true, true, true, true],
+               "alliance plus season systems opens the Thaw War")
+        expect(WorldMapExpansion.Stage.allCases.map { $0.title } ==
+               ["Capital", "Near Wilds", "Frost Dens", "Alliance Territory", "Frostfront", "Thaw War"],
+               "expansion stages are in build order")
+        expect(WorldMapExpansion.Stage.alliance.requirement == "Unlocks with Alliance (Package B)",
+               "the locked alliance stage names Package B")
+
+        // Camera math (MAP-SPEC §1): tilt projection, fit scale, zoom steps.
+        expect(abs(WorldCamera.project(x: 440, y: 580).y - (580 * 0.62 + 120)) < 0.001,
+               "camera tilt projects the ground plane")
+        expect(abs(WorldCamera.projectedHeight - (1080 * 0.62 + 120 + 40)) < 0.001,
+               "projected world height is 829.6pt")
+        expect(abs(WorldCamera.fitScale(viewportWidth: 768, viewportHeight: 360) - 0.4) < 0.001,
+               "fit scale fits the world in a landscape phone viewport")
+        expect(WorldCamera.clampZoom(3.0) == 2.5 && WorldCamera.clampZoom(0.1) == 0.15,
+               "pinch zoom clamps to the world")
+        expect(abs(WorldCamera.zoomed(1.5, closer: true) - 1.875) < 0.001,
+               "zoom-in steps by 1.25x")
+        expect(abs(WorldCamera.zoomed(1.5, closer: false) - 1.2) < 0.001,
+               "zoom-out steps by 1/1.25x")
 
         let corruptURL = root.appendingPathComponent(UUID().uuidString + ".json")
         let corrupt = Data("original damaged save".utf8)

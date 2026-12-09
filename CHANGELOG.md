@@ -20,6 +20,60 @@ Added a free public macOS compile/startup workflow, evidence capture, and a shar
 
 # Changelog
 
+## December 9, 2026 — world map + camera + Batch 1 / World Pack wiring (MAP-SPEC, Henry-approved)
+Henry approved the world-map mock Dec 9 ~03:05 PT and gave the map/camera/
+expansion spec (EMBERFALL-MAP-SPEC-2026-12-09.md). This build lands it.
+- CAMERA + MAP: the city is one district of a scrollable, zoomable tilted
+  world (tilt 0.62, three connected scales: close city / district /
+  world). Pinch/scroll zoom, drag to pan, on-screen +/−/HOME, animated
+  zoom presets (WorldCamera pure math, offline-tested). Territory
+  unlocks in order: Capital → Near Wilds → Frost Dens → Alliance →
+  Frostfront → Thaw War.
+- CITY HUD replaces the side panel (design review): the tilted world is
+  edge-to-edge; the HUD is a compact top band (city badge + resources +
+  streak + hero chip + Offline pill), a collapsible quest strip
+  (quest + next unlock + streak + economy when expanded), a builder
+  status, and a bottom action bar (Build, Army, Research, Alliance,
+  World) shared by the City and World Map tabs. No nav bar on the City
+  tab; the compact Emberhold badge replaces the heading.
+- BUILDINGS: placeable, DUPLICATES allowed — farms, lumber, quarries and
+  goldmints can be built more than once; each adds its level to
+  production (LocalSim.build + applyProduction, offline-tested). Unique
+  structures (citadel, barracks, academy, walls) stay one-off. The old
+  8×8 fixed grid is dead; plots are the placement surface, the grid
+  shows only in build mode. Placement flow works: place → constructs
+  in-world (scaffolding + dust) → operates.
+- BATCH 1 WIRING APPROVED under this spec: the 8 building sprites wire
+  in as stage-1 placeable buildings (theme.buildingSprite), and the 4
+  resource icons are the HUD resource icons. Buildings change with
+  level: the sprite stage changes at Lv 3 and Lv 5 and the block grows
+  5% per level.
+- WORLD PACK WIRED: 6 terrain tiles (city, city variant, wilds snow,
+  wilds ice, road dirt, plaza stone), 4 trees, 6 props, river + frozen
+  pond — all 18 assets in the catalog as emberfall_* imagesets, named
+  in emberfall.json (art.terrain/trees/props/water), with the
+  placeholder geometry as the fallback when an asset is missing. Roads
+  are L-shaped dirt-tile runs; the river is a rotated tile strip along
+  the bottom band plus an east-edge run; the pond composites from its
+  transparent corners.
+- TROOPS: one Inferno uniform, every soldier different (RoK pattern:
+  same silhouette + faction palette; per-soldier plume, shield, skin
+  tone and build hashed from the index). The patrol, drills, guards,
+  march dots and the Train sheet squad preview use TroopFigure.
+- AMBIENT LIFE (mandatory): every building's chimney smokes (slight,
+  continuous), flags wave from the Citadel/Barracks/Academy roofs and
+  the district corners, windmill + saw blade turn, brazier flame
+  flickers, workers walk, troops march, the river shimmers and the
+  pond glints.
+- VERIFICATION: three real landscape shots — (a) worldmap-zoomed-out,
+  (b) city-hud (zoomed-in cluster, stage detail + smoke), (c)
+  worldmap-wilds (panned to a frost den) — each with camera controls,
+  top HUD band and bottom action bar. The harness now gates on stored
+  width > height (true landscape, no EXIF reliance) plus the content
+  coverage check. Run 48278680186 (head 7fa594c) diagnosis: BUILD
+  SUCCEEDED, exit 65 was test failures only — the launch was not
+  broken; only testCitySidePanel's scroll-then-tap failed.
+
 ## December 9, 2026 — landscape foundation + city side panel (JOB ZERO)
 Henry decision Dec 9 00:16 PT: Emberfall goes LANDSCAPE, built
 landscape-first (RoK / Clash of Clans / Kingshot are all landscape).

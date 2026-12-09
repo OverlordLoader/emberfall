@@ -47,7 +47,7 @@ SWIFT_SOURCES = [
     ("Views/SummonView.swift", ["Views"]),
     ("Views/QuestsView.swift", ["Views"]),
     ("Views/RetentionViews.swift", ["Views"]),
-    ("Views/SidePanelView.swift", ["Views"]),
+    ("Views/WorldMapView.swift", ["Views"]),
     ("Views/SettingsView.swift", ["Views"]),
 ]
 # (relative path, lastKnownFileType, group segments)
