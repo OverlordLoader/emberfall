@@ -742,9 +742,18 @@ struct WorldMapCanvas: View {
                     .offset(x: p.x - WorldArt.prop / 2, y: p.y - WorldArt.prop)
             }
         case .fence:
+            // Sheared to the u-direction ground plane (review §6(d)):
+            // the shear (2/√5, 1/√5) = (0.8944, 0.4472) maps the
+            // fence's horizontal rails onto the isometric u-edge
+            // (slope 0.5) while the posts stay vertical — a shear with
+            // c=0 keeps verticals vertical, where a rotation would
+            // tilt them. The shear moves the image's bottom-centre
+            // from (64,64) to (57.2,92.6), so the offset compensates
+            // it back onto the ground point.
             worldImage(theme.worldProp("fence"), fallback: FenceProp(),
                        width: WorldArt.fenceWidth, height: WorldArt.fenceHeight)
-                .offset(x: p.x - WorldArt.fenceWidth / 2, y: p.y - WorldArt.fenceHeight)
+                .transformEffect(CGAffineTransform(a: 0.8944, b: 0.4472, c: 0, d: 1, tx: 0, ty: 0))
+                .offset(x: p.x - 57.24, y: p.y - 92.62)
         }
     }
 
@@ -891,16 +900,19 @@ struct WorldMapCanvas: View {
     }
 
     /// The Walls are the fence around the district edge (prop-fence.png):
-    /// four segments along the north edge (v = minY) and four along the
-    /// south edge (v = maxY), in cells.
+    /// five sheared segments per edge (u-direction, review §6(d)),
+    /// spaced 3.2 cells apart so the runs read as one continuous fence
+    /// along the isometric ground — never a diagonal, never a
+    /// staircase. Each sheared fence spans ~3.6 cells along the edge,
+    /// so 3.2-cell spacing overlaps the joints slightly.
     private var districtBase: some View {
         let r = WorldMapGeometry.capital
         return ZStack(alignment: .topLeading) {
-            ForEach(0..<4, id: \.self) { i in
-                scatterProp(.fence, at: CGPoint(x: r.minX + 2 + CGFloat(i) * 4, y: r.minY + 1))
+            ForEach(0..<5, id: \.self) { i in
+                scatterProp(.fence, at: CGPoint(x: r.minX + 1.6 + CGFloat(i) * 3.2, y: r.minY + 1))
             }
-            ForEach(0..<4, id: \.self) { i in
-                scatterProp(.fence, at: CGPoint(x: r.minX + 2 + CGFloat(i) * 4, y: r.maxY - 1))
+            ForEach(0..<5, id: \.self) { i in
+                scatterProp(.fence, at: CGPoint(x: r.minX + 1.6 + CGFloat(i) * 3.2, y: r.maxY - 1))
             }
         }
     }
@@ -1266,14 +1278,22 @@ struct WorldMapLife: View {
                     .opacity(0.85 + 0.15 * sin(t * 13))
             }
             .offset(x: brazier.x - 7, y: brazier.y - 84)
-            // Construction: scaffolding + dust over the build in progress.
+            // Construction: scaffolding over the build in progress —
+            // vertical posts + horizontal planks ONLY, never crossing
+            // diagonals. The old ±45° cross read as a stray "X" over
+            // the building next door (review §6(d) — the X is the
+            // scaffold, not a fence; the fence art has no diagonals).
             if let scaffold {
-                ZStack {
+                ZStack(alignment: .topLeading) {
                     Rectangle().fill(Color(hex: "8A6A45")).frame(width: 4, height: 70)
-                        .rotationEffect(.degrees(45))
                     Rectangle().fill(Color(hex: "8A6A45")).frame(width: 4, height: 70)
-                        .rotationEffect(.degrees(-45))
+                        .offset(x: 56)
                     Rectangle().fill(Color(hex: "8A6A45")).frame(width: 60, height: 4)
+                        .offset(y: 8)
+                    Rectangle().fill(Color(hex: "8A6A45")).frame(width: 60, height: 4)
+                        .offset(y: 33)
+                    Rectangle().fill(Color(hex: "8A6A45")).frame(width: 60, height: 4)
+                        .offset(y: 58)
                 }
                 .offset(x: scaffold.x - 30, y: scaffold.y - 70)
             }
