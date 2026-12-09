@@ -195,6 +195,10 @@ final class RetentionAcceptanceUITests: XCTestCase {
         // A stage chip zooms to its region; a den there opens the march composer.
         app.buttons["worldmap-stage-frostDens"].tap()
         expectLabel(app.staticTexts["worldmap-zoom-label"], "Frost Dens")
+        // The region scroll fires 1.0s after the tap; let it settle so
+        // the capture shows the dens, not the pre-scroll snow (run
+        // 48341050804: the wilds shot was empty snow, captured early).
+        settle(seconds: 2)
         // Verification shot (c): panned to a wilds area with an outpost.
         capture("worldmap-wilds", app)
         let nodes = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "worldmap-node"))
