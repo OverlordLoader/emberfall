@@ -68,38 +68,50 @@ struct CityView: View {
                             baseZoomScale = CGFloat(WorldCamera.clampZoom(Double(baseZoomScale * value)))
                         })
                     .onAppear { scrollToCapital(proxy) }
-                    // HUD overlays: top band, quest strip + builder
-                    // status, bottom action bar. The world shows
-                    // through everywhere else.
-                    VStack(spacing: 8) {
-                        topBand(theme)
-                        HStack(alignment: .top, spacing: 8) {
-                            questStrip(theme)
-                            Spacer()
-                            builderStatus(theme)
-                        }
-                        .padding(.horizontal, 10)
-                        Spacer()
-                        if buildMode {
-                            Text("Build mode — tap a plot to build, or a building to select it.")
-                                .font(.caption).bold().foregroundColor(.white)
-                                .padding(.horizontal, 10).padding(.vertical, 6)
-                                .background(Color(hex: "2E1B0E").opacity(0.85))
-                                .cornerRadius(8)
-                                .accessibilityIdentifier("city-build-hint")
-                        }
-                        BottomActionBar(buildMode: buildMode,
-                                        onBuild: { buildMode.toggle(); Haptics.tap() },
-                                        onArmy: { showTrain = true },
-                                        onResearch: { showResearch = true },
-                                        onAlliance: { zoomToAlliance(proxy) },
-                                        onWorld: onOpenWorld)
+                    // HUD on the EDGES as overlays — top band + quest
+                    // strip + builder status on top, action bar at the
+                    // bottom. Never a full-size VStack over the canvas:
+                    // that swallows taps in its empty middle (CI run
+                    // 48296964822: the World Map tab's district tap never
+                    // reached the canvas). Edge overlays are sized to
+                    // their content, so buildings and plots in the middle
+                    // stay tappable.
+                    .overlay(alignment: .top) {
+                        VStack(spacing: 8) {
+                            topBand(theme)
+                            HStack(alignment: .top, spacing: 8) {
+                                questStrip(theme)
+                                Spacer()
+                                builderStatus(theme)
+                            }
                             .padding(.horizontal, 10)
-                            .padding(.bottom, 8)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .overlay(alignment: .bottom) {
+                        VStack(spacing: 8) {
+                            if buildMode {
+                                Text("Build mode — tap a plot to build, or a building to select it.")
+                                    .font(.caption).bold().foregroundColor(.white)
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                                    .background(Color(hex: "2E1B0E").opacity(0.85))
+                                    .cornerRadius(8)
+                                    .accessibilityIdentifier("city-build-hint")
+                            }
+                            activeQueueBanner(theme)
+                            BottomActionBar(buildMode: buildMode,
+                                            onBuild: { buildMode.toggle(); Haptics.tap() },
+                                            onArmy: { showTrain = true },
+                                            onResearch: { showResearch = true },
+                                            onAlliance: { zoomToAlliance(proxy) },
+                                            onWorld: onOpenWorld)
+                                .padding(.horizontal, 10)
+                                .padding(.bottom, 8)
+                        }
+                        .frame(maxWidth: .infinity)
                     }
                     // Zoom controls on the right edge, clear of the HUD.
-                    VStack {
-                        Spacer()
+                    .overlay(alignment: .trailing) {
                         VStack(spacing: 8) {
                             zoomButton(theme, label: "+", id: "city-zoom-in") {
                                 zoomStep(closer: true)
@@ -112,10 +124,7 @@ struct CityView: View {
                             }
                         }
                         .padding(.trailing, 8)
-                        Spacer()
                     }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.bottom, 64)
                 }
                 .sheet(item: $selectedBuilding) { b in
                     BuildingSheet(building: b)
@@ -422,6 +431,30 @@ struct CityView: View {
             .cornerRadius(10)
         }
         .accessibilityIdentifier("city-builder-status")
+    }
+
+    /// The most recently started active queue (train or build), as a
+    /// single compact row above the action bar, with its "Speed up"
+    /// button. The base city screen showed every queue with speedups
+    /// (420b1e7 CityView.queuesSection); the HUD rewrite dropped that
+    /// and GameFlow's "Speed up" step broke (CI run 48296964822:
+    /// GameFlow line 30). One row restores it without a panel — the
+    /// full list lives in the Queues sheet (builder status tap).
+    /// Hidden when no queue is active.
+    @ViewBuilder
+    private func activeQueueBanner(_ theme: ThemePack) -> some View {
+        if let snap = game.snapshot,
+           let q = (snap.trainQueues + snap.buildQueues)
+            .max(by: { ($0.startsAt ?? $0.endsAt) < ($1.startsAt ?? $1.endsAt) }) {
+            QueueRow(queue: q,
+                     onSpeedup: game.mode == .offline || q.kind == "build" ? {
+                        Task { await game.speedup(queueId: q.id) }
+                     } : nil,
+                     onCancel: q.kind == "build" ? {
+                        Task { await game.cancelBuild(queueId: q.id) }
+                     } : nil)
+                .padding(.horizontal, 10)
+        }
     }
 }
 

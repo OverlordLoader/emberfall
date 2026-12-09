@@ -77,55 +77,57 @@ struct MapView: View {
 
     // MARK: - Camera: expansion strip + zoom row + scroll/zoom canvas
     //
-    // The map fills the column; the HUD floats over it (design review):
-    // expansion strip + zoom row on top, action bar at the bottom.
-    // The ScrollView used to be a VStack row — its viewport collapsed
-    // to ~61pt (CI run 48290609287: worldmap-scroll was 406x61.3, the
-    // whole world a thin strip, the district tap landing off-screen)
-    // because the HStack sized to the rail's content. The ZStack +
-    // stretched column below is the fix: the GeometryReader gets the
-    // full column height and the ScrollView fills it.
+    // The map fills the column; the HUD sits on its EDGES as overlays
+    // (strip + zoom row on top, action bar at the bottom) — never as a
+    // full-size VStack over the canvas. A full-size overlay VStack
+    // swallows taps in its empty middle (CI run 48296964822: the
+    // district tap synthesized but the tab never switched, no sheet,
+    // no selection — the tap never reached the canvas). Edge overlays
+    // are sized to their content, so the middle of the world is
+    // tappable: district, buildings, dens.
 
     private func mapCamera(_ theme: ThemePack) -> some View {
         GeometryReader { geo in
             ScrollViewReader { proxy in
-                ZStack(alignment: .topLeading) {
-                    ScrollView([.horizontal, .vertical]) {
-                        WorldMapCanvas(selectedNode: $selectedNode, onOpenCity: onOpenCity)
-                            .scaleEffect(zoomScale, anchor: .topLeading)
-                            .frame(width: WorldMapGeometry.width * zoomScale,
-                                   height: WorldMapGeometry.projectedHeight * zoomScale,
-                                   alignment: .topLeading)
+                ScrollView([.horizontal, .vertical]) {
+                    WorldMapCanvas(selectedNode: $selectedNode, onOpenCity: onOpenCity)
+                        .scaleEffect(zoomScale, anchor: .topLeading)
+                        .frame(width: WorldMapGeometry.width * zoomScale,
+                               height: WorldMapGeometry.projectedHeight * zoomScale,
+                               alignment: .topLeading)
+                }
+                .accessibilityIdentifier("worldmap-scroll")
+                .gesture(MagnificationGesture()
+                    .onChanged { value in
+                        zoomScale = min(2.5, max(0.15, baseZoomScale * value))
+                        zoomMode = "Custom"
                     }
-                    .accessibilityIdentifier("worldmap-scroll")
-                    .gesture(MagnificationGesture()
-                        .onChanged { value in
-                            zoomScale = min(2.5, max(0.15, baseZoomScale * value))
-                            zoomMode = "Custom"
-                        }
-                        .onEnded { value in
-                            baseZoomScale = min(2.5, max(0.15, baseZoomScale * value))
-                        })
-                    .cornerRadius(12)
-                    .onAppear { fitFrom(geo) }
-                    .onChange(of: geo.size) { _, _ in fitFrom(geo) }
-                    // The HUD floats over the world: strip + zoom row on
-                    // top, action bar at the bottom.
+                    .onEnded { value in
+                        baseZoomScale = min(2.5, max(0.15, baseZoomScale * value))
+                    })
+                .cornerRadius(12)
+                .onAppear { fitFrom(geo) }
+                .onChange(of: geo.size) { _, _ in fitFrom(geo) }
+                // Top edge: expansion strip + zoom row.
+                .overlay(alignment: .top) {
                     VStack(spacing: 8) {
                         expansionStrip(theme, proxy: proxy)
                         zoomRow(theme, proxy: proxy)
-                        Spacer()
-                        // The same bottom action bar as the City tab
-                        // (MAP-SPEC §5): Build/Army/Research hand off to
-                        // the City tab; Alliance flies to the locked
-                        // territory; World fits the whole world.
-                        BottomActionBar(onBuild: { onCityAction(.build) },
-                                        onArmy: { onCityAction(.train) },
-                                        onResearch: { onCityAction(.research) },
-                                        onAlliance: { zoomToRegion(proxy, anchor: "region-alliance", mode: "Alliance Territory") },
-                                        onWorld: { zoomToWorld(proxy) })
                     }
+                    .frame(maxWidth: .infinity)
                     .padding(8)
+                }
+                // Bottom edge: the same bottom action bar as the City
+                // tab (MAP-SPEC §5): Build/Army/Research hand off to
+                // the City tab; Alliance flies to the locked territory;
+                // World fits the whole world.
+                .overlay(alignment: .bottom) {
+                    BottomActionBar(onBuild: { onCityAction(.build) },
+                                    onArmy: { onCityAction(.train) },
+                                    onResearch: { onCityAction(.research) },
+                                    onAlliance: { zoomToRegion(proxy, anchor: "region-alliance", mode: "Alliance Territory") },
+                                    onWorld: { zoomToWorld(proxy) })
+                        .padding(8)
                 }
             }
         }

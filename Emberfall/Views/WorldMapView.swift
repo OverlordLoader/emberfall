@@ -912,7 +912,10 @@ struct WorldMapCanvas: View {
                 } ?? "Empty plot")
             }
         }
-        .accessibilityIdentifier("city-build-grid")
+        // The ZStack-level identifier hid the per-plot identifiers:
+        // every plot button reported 'city-build-grid' instead of
+        // 'city-plot-<slot>' (CI run 48296964822). The grid needs no
+        // identifier — the plot buttons carry their own.
     }
 
     // MARK: - Frost dens nodes (live march targets)

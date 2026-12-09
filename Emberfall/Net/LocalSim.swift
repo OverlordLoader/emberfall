@@ -1021,8 +1021,19 @@ final class LocalSim: ObservableObject {
         if let node = state.nodes.first(where: { !$0.defeated }) {
             state.marches = [MarchRec(id: "acc-march", troops: ["infantry": 15, "archers": 5],
                                       tier: 2, nodeId: node.id,
+                                      // Arrives +600s, not +120s: the
+                                      // suite takes ~8 minutes, and a
+                                      // +120s arrival resolves DURING the
+                                      // commander test — Pyra gains +100
+                                      // victory XP (40 -> 140) mid-wait
+                                      // and the exact-XP assertions fail
+                                      // (CI run 48296964822). The march
+                                      // stays in flight for the whole
+                                      // suite; the march test launches its
+                                      // own march and does not need this
+                                      // one to resolve.
                                       departsAt: now.addingTimeInterval(-60),
-                                      arrivesAt: now.addingTimeInterval(120),
+                                      arrivesAt: now.addingTimeInterval(600),
                                       returning: false, returnsAt: nil,
                                       primaryCommanderId: "acc-pyra",
                                       secondaryCommanderId: "acc-kaelis")]
