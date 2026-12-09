@@ -20,6 +20,25 @@ Added a free public macOS compile/startup workflow, evidence capture, and a shar
 
 # Changelog
 
+## December 9, 2026 — landscape foundation + city side panel (JOB ZERO)
+Henry decision Dec 9 00:16 PT: Emberfall goes LANDSCAPE, built
+landscape-first (RoK / Clash of Clans / Kingshot are all landscape).
+- App is landscape-only (`UISupportedInterfaceOrientations` =
+  LandscapeLeft + LandscapeRight, iPhone + iPad). All screens converted
+  from portrait: city, Wilds, Wardens, Quests, and every retention sheet
+  (Queues, commander detail, march composer, Train) are two-column
+  landscape layouts that scroll within the ~402pt height.
+- JOB ZERO: a real side panel on the city screen shows quest/progress,
+  next unlock, daily streak, and economy DURING play — not buried in a
+  sheet. The quest card opens the Quests tab. Streak is warm, never
+  punishing (a missed day restarts the count at 1; nothing expires).
+- Acceptance screenshots are landscape, enforced by the harness
+  (`retention-acceptance.py` fails any portrait capture).
+- Acceptance auto-opens (march composer, Train sheet, commander detail)
+  now present on the next runloop and retry when state settles — the
+  synchronous `onAppear` presentation was dropped on warm relaunches
+  (CI run 48257390680: march + troops failed at their first assertion).
+
 ## December 8, 2026 — retention Package A (MATCH 1–4, offline-first)
 
 - One queue of each kind (build / research / one troop queue per Barracks),

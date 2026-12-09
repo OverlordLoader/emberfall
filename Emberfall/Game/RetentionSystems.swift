@@ -188,3 +188,18 @@ enum ActionPoints {
         return Double(cap - current) * regenSecondsPerPoint
     }
 }
+
+/// Daily login streak (side panel; MATCH 8 groundwork). Warm, never
+/// punishing: a missed day restarts the count at 1, nothing is lost and
+/// nothing expires.
+enum LoginStreak {
+    /// Streak after logging in on `today` ("yyyy-MM-dd"). Same day:
+    /// unchanged. Last login yesterday: +1. Anything else (including a
+    /// first login): 1.
+    static func next(current: Int, lastLoginDay: String?, today: String, yesterday: String) -> Int {
+        guard let last = lastLoginDay else { return 1 }
+        if last == today { return max(1, current) }
+        if last == yesterday { return current + 1 }
+        return 1
+    }
+}

@@ -4,7 +4,7 @@
 Run from the repo root:  python3 tools/gen_pbxproj.py
 The output is deterministic; commit the results.
 
-Native Swift (SwiftUI + SpriteKit), iOS 17+, portrait-only, iPhone.
+Native Swift (SwiftUI + SpriteKit), iOS 17+, landscape-first, iPhone.
 Theme content (Theme/Themes/*.json) and the offline tuning config
 (Config/offline_config.json) ship as bundled resources — that is the
 reskin contract: a new variant adds JSON + art + bundle ID, zero logic.
@@ -47,6 +47,7 @@ SWIFT_SOURCES = [
     ("Views/SummonView.swift", ["Views"]),
     ("Views/QuestsView.swift", ["Views"]),
     ("Views/RetentionViews.swift", ["Views"]),
+    ("Views/SidePanelView.swift", ["Views"]),
     ("Views/SettingsView.swift", ["Views"]),
 ]
 # (relative path, lastKnownFileType, group segments)

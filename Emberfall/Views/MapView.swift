@@ -7,6 +7,9 @@ struct MapView: View {
     @EnvironmentObject var game: GameState
     @State private var selectedNode: NodeView?
     @State private var showReports = false
+    /// The acceptance auto-open runs once, on the next runloop, so the
+    /// sheet is never dropped during the first layout commit.
+    @State private var autoOpened = false
 
     /// Offline wilds are 24x24; the online world bbox we fetch is 64x64.
     private var extent: Int { game.mode == .offline ? 24 : 64 }
@@ -14,27 +17,36 @@ struct MapView: View {
     var body: some View {
         let theme = ThemePack.active
         NavigationStack {
-            VStack(spacing: 10) {
-                ResourceBar(game: game)
-                APBarView()
-                mapGrid(theme)
-                marchesSection(theme)
+            // LANDSCAPE: the map on the left, AP + marches in a rail on
+            // the right. Both columns scroll independently.
+            HStack(alignment: .top, spacing: 12) {
+                ScrollView {
+                    VStack(spacing: 10) {
+                        ResourceBar(game: game)
+                        mapGrid(theme)
+                    }
+                }
+                ScrollView {
+                    VStack(spacing: 10) {
+                        APBarView()
+                        marchesSection(theme)
+                    }
+                }
+                .frame(width: 300)
             }
             .padding()
             .background(theme.background)
             .navigationTitle("The Wilds")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear {
+            .task {
                 // Retention acceptance opens the march composer directly —
-                // never by tapping a tiny map cell.
-                if ProcessInfo.processInfo.arguments.contains("--show-march"),
-                   selectedNode == nil,
-                   let node = game.nodes.first(where: { n in
-                       !n.defeated && !game.marches.contains { $0.tx == n.x && $0.ty == n.y }
-                   }) {
-                    selectedNode = node
-                }
+                // never by tapping a tiny map cell. Yield first so the
+                // sheet is not dropped during the first layout commit.
+                await Task.yield()
+                tryAutoOpenMarch()
             }
+            .onChange(of: game.nodes.count) { _, _ in tryAutoOpenMarch() }
+            .onChange(of: game.marches.count) { _, _ in tryAutoOpenMarch() }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button(action: { showReports = true }) {
@@ -92,6 +104,19 @@ struct MapView: View {
             }
         }
         .disabled(node == nil && !isCity)
+    }
+
+    /// Acceptance auto-open, retried whenever the node/march lists settle:
+    /// the first undefeated den with no march already heading to it.
+    private func tryAutoOpenMarch() {
+        guard !autoOpened,
+              ProcessInfo.processInfo.arguments.contains("--show-march"),
+              selectedNode == nil,
+              let node = game.nodes.first(where: { n in
+                  !n.defeated && !game.marches.contains { $0.tx == n.x && $0.ty == n.y }
+              }) else { return }
+        autoOpened = true
+        selectedNode = node
     }
 
     private func marchesSection(_ theme: ThemePack) -> some View {
@@ -155,81 +180,91 @@ struct MarchSheet: View {
     var body: some View {
         let theme = ThemePack.active
         NavigationStack {
-            VStack(spacing: 12) {
-                themedImage(theme.enemySprite(name: node.name), systemFallback: "snowflake", size: 44)
-                Text(node.name).font(.title3).bold().foregroundColor(theme.text)
-                Text("Level \(node.level) \(theme.enemy.plural.singularized()) den")
-                    .font(.caption).foregroundColor(theme.textDim)
-                // MATCH 3: the counter, stated before the player commits.
-                let counter = TroopCounters.weakAgainst(dominant)
-                Text("This den fields mostly \(theme.troop(dominant).name) — \(theme.troop(counter).name) are strong against them.")
-                    .font(.caption).foregroundColor(theme.gold)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("march-counter-hint")
-                // MATCH 4: the AP cost, stated before the player commits.
-                HStack(spacing: 6) {
-                    Image(systemName: "bolt.fill").foregroundColor(theme.gold)
-                    Text("Costs \(ActionPoints.marchCost) Action Points — you have \(game.actionPoints)")
-                        .font(.caption).foregroundColor(theme.text)
-                }
-                .accessibilityIdentifier("march-ap-cost")
-                commanderPickers(theme)
-                if game.mode == .offline,
-                   let losses = game.local.state.lossesByLevel[String(node.level)], losses > 0 {
-                    Text("Scouts warn this pack has beaten you \(losses)×. Bring more troops — or find an easier den.")
-                        .font(.caption).foregroundColor(theme.gold)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                HStack {
-                    ForEach(1...game.maximumTroopTier, id: \.self) { t in
-                        Button(action: { tier = t }) {
-                            Text(theme.tierName(t)).font(.caption).bold()
-                                .padding(.horizontal, 12).padding(.vertical, 8)
-                                .background(t == tier ? theme.primary : theme.surface)
-                                .foregroundColor(t == tier ? .white : theme.text)
-                                .cornerRadius(8)
+            // LANDSCAPE: den + counters on the left, commanders + troops
+            // on the right. The whole composer scrolls: the sheet is only
+            // ~402pt tall in landscape.
+            ScrollView {
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(spacing: 12) {
+                        themedImage(theme.enemySprite(name: node.name), systemFallback: "snowflake", size: 44)
+                        Text(node.name).font(.title3).bold().foregroundColor(theme.text)
+                        Text("Level \(node.level) \(theme.enemy.plural.singularized()) den")
+                            .font(.caption).foregroundColor(theme.textDim)
+                        // MATCH 3: the counter, stated before the player commits.
+                        let counter = TroopCounters.weakAgainst(dominant)
+                        Text("This den fields mostly \(theme.troop(dominant).name) — \(theme.troop(counter).name) are strong against them.")
+                            .font(.caption).foregroundColor(theme.gold)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("march-counter-hint")
+                        // MATCH 4: the AP cost, stated before the player commits.
+                        HStack(spacing: 6) {
+                            Image(systemName: "bolt.fill").foregroundColor(theme.gold)
+                            Text("Costs \(ActionPoints.marchCost) Action Points — you have \(game.actionPoints)")
+                                .font(.caption).foregroundColor(theme.text)
+                        }
+                        .accessibilityIdentifier("march-ap-cost")
+                        if game.mode == .offline,
+                           let losses = game.local.state.lossesByLevel[String(node.level)], losses > 0 {
+                            Text("Scouts warn this pack has beaten you \(losses)×. Bring more troops — or find an easier den.")
+                                .font(.caption).foregroundColor(theme.gold)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        HStack {
+                            ForEach(1...game.maximumTroopTier, id: \.self) { t in
+                                Button(action: { tier = t }) {
+                                    Text(theme.tierName(t)).font(.caption).bold()
+                                        .padding(.horizontal, 12).padding(.vertical, 8)
+                                        .background(t == tier ? theme.primary : theme.surface)
+                                        .foregroundColor(t == tier ? .white : theme.text)
+                                        .cornerRadius(8)
+                                }
+                            }
+                            Spacer()
                         }
                     }
-                    Spacer()
-                }
-                ForEach(TroopType.allCases, id: \.self) { type in
-                    let def = theme.troop(type)
-                    let have = game.snapshot?.troops[tier]?[type] ?? 0
-                    HStack {
-                        // Troop hook: v2 art drops in via theme art names.
-                        themedImage(theme.troopSprite(type: type, tier: tier),
-                                    systemFallback: def.icon, size: 28)
-                        VStack(alignment: .leading) {
-                            Text(def.name).foregroundColor(theme.text)
-                            Text("Have \(have)").font(.caption).foregroundColor(theme.textDim)
+                    .frame(maxWidth: .infinity)
+                    VStack(spacing: 12) {
+                        commanderPickers(theme)
+                        ForEach(TroopType.allCases, id: \.self) { type in
+                            let def = theme.troop(type)
+                            let have = game.snapshot?.troops[tier]?[type] ?? 0
+                            HStack {
+                                // Troop hook: v2 art drops in via theme art names.
+                                themedImage(theme.troopSprite(type: type, tier: tier),
+                                            systemFallback: def.icon, size: 28)
+                                VStack(alignment: .leading) {
+                                    Text(def.name).foregroundColor(theme.text)
+                                    Text("Have \(have)").font(.caption).foregroundColor(theme.textDim)
+                                }
+                                Spacer()
+                                Stepper("", value: Binding(
+                                    get: { counts[type] ?? 0 },
+                                    set: { counts[type] = max(0, min(have, $0)) }
+                                ), in: 0...max(have, 0))
+                                .labelsHidden()
+                                .accessibilityLabel("March \(type.rawValue)")
+                                .accessibilityIdentifier("march-\(type.rawValue)")
+                                Text("\(counts[type] ?? 0)").foregroundColor(theme.text).frame(width: 40)
+                            }
+                            .padding(8).background(theme.surface).cornerRadius(10)
                         }
-                        Spacer()
-                        Stepper("", value: Binding(
-                            get: { counts[type] ?? 0 },
-                            set: { counts[type] = max(0, min(have, $0)) }
-                        ), in: 0...max(have, 0))
-                        .labelsHidden()
-                        .accessibilityLabel("March \(type.rawValue)")
-                        .accessibilityIdentifier("march-\(type.rawValue)")
-                        Text("\(counts[type] ?? 0)").foregroundColor(theme.text).frame(width: 40)
+                        ThemedButton(title: "March! (\(total) troops)", enabled: total > 0 && game.actionPoints >= ActionPoints.marchCost) {
+                            Task {
+                                await game.launchMarch(troops: counts.filter { $0.value > 0 }, tier: tier, node: node,
+                                                       primaryCommanderId: primaryId, secondaryCommanderId: secondaryId)
+                                SoundManager.shared.play(.march)
+                                Haptics.heavy()
+                                dismiss()
+                            }
+                        }
+                        .accessibilityIdentifier("march-go")
                     }
-                    .padding(8).background(theme.surface).cornerRadius(10)
+                    .frame(maxWidth: .infinity)
                 }
-                ThemedButton(title: "March! (\(total) troops)", enabled: total > 0 && game.actionPoints >= ActionPoints.marchCost) {
-                    Task {
-                        await game.launchMarch(troops: counts.filter { $0.value > 0 }, tier: tier, node: node,
-                                               primaryCommanderId: primaryId, secondaryCommanderId: secondaryId)
-                        SoundManager.shared.play(.march)
-                        Haptics.heavy()
-                        dismiss()
-                    }
-                }
-                .accessibilityIdentifier("march-go")
-                Spacer()
+                .padding()
             }
-            .padding()
             .navigationTitle("Attack")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {

@@ -13,8 +13,12 @@ struct QuestsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     SectionTitle(text: theme.quests.title)
                     Text(theme.quests.subtitle).font(.caption).foregroundColor(theme.textDim)
-                    ForEach(game.quests) { q in
-                        questRow(q, theme)
+                    // LANDSCAPE: daily quests in two columns across the wide screen.
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())],
+                              alignment: .leading, spacing: 8) {
+                        ForEach(game.quests) { q in
+                            questRow(q, theme)
+                        }
                     }
                     SectionTitle(text: theme.welcome.title)
                     Text(theme.welcome.subtitle).font(.caption).foregroundColor(theme.textDim)

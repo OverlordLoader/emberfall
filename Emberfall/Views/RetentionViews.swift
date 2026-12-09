@@ -17,41 +17,49 @@ struct QueuesView: View {
         let theme = ThemePack.active
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    nudgeCard(theme)
-                    SectionTitle(text: "Build queue")
-                    queueList(game.snapshot?.buildQueues ?? [], theme, empty: "Build queue is free — raise a building and it will appear here.")
-                    SectionTitle(text: "Research queue")
-                    if game.mode == .offline, let q = game.local.state.researchQueue {
-                        QueueRow(queue: QueueView(id: q.id, kind: "research", label: q.label,
-                                                  endsAt: q.endsAt, startsAt: q.startsAt),
-                                 onSpeedup: { Task { await game.speedup(queueId: q.id) } })
-                    } else {
-                        emptyRow("Academy bench is free — start a discovery and it will appear here.", theme)
-                    }
-                    SectionTitle(text: "Training queues")
-                    queueList(game.snapshot?.trainQueues ?? [], theme, empty: "Barracks is idle — train some troops and they will appear here.")
-                    SectionTitle(text: "Start something")
-                    HStack(spacing: 12) {
-                        Button(action: { showTrain = true }) {
-                            Label("Train", systemImage: "shield.fill")
-                                .frame(maxWidth: .infinity).padding()
-                                .background(theme.surface).foregroundColor(theme.text)
-                                .cornerRadius(12)
+                // LANDSCAPE: build + research on the left, training +
+                // quick actions on the right.
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        nudgeCard(theme)
+                        SectionTitle(text: "Build queue")
+                        queueList(game.snapshot?.buildQueues ?? [], theme, empty: "Build queue is free — raise a building and it will appear here.")
+                        SectionTitle(text: "Research queue")
+                        if game.mode == .offline, let q = game.local.state.researchQueue {
+                            QueueRow(queue: QueueView(id: q.id, kind: "research", label: q.label,
+                                                      endsAt: q.endsAt, startsAt: q.startsAt),
+                                     onSpeedup: { Task { await game.speedup(queueId: q.id) } })
+                        } else {
+                            emptyRow("Academy bench is free — start a discovery and it will appear here.", theme)
                         }
-                        .accessibilityIdentifier("queues-train")
-                        Button(action: { showResearch = true }) {
-                            Label("Research", systemImage: "book.fill")
-                                .frame(maxWidth: .infinity).padding()
-                                .background(theme.surface).foregroundColor(theme.text)
-                                .cornerRadius(12)
+                    }
+                    .frame(maxWidth: .infinity)
+                    VStack(alignment: .leading, spacing: 12) {
+                        SectionTitle(text: "Training queues")
+                        queueList(game.snapshot?.trainQueues ?? [], theme, empty: "Barracks is idle — train some troops and they will appear here.")
+                        SectionTitle(text: "Start something")
+                        HStack(spacing: 12) {
+                            Button(action: { showTrain = true }) {
+                                Label("Train", systemImage: "shield.fill")
+                                    .frame(maxWidth: .infinity).padding()
+                                    .background(theme.surface).foregroundColor(theme.text)
+                                    .cornerRadius(12)
+                            }
+                            .accessibilityIdentifier("queues-train")
+                            Button(action: { showResearch = true }) {
+                                Label("Research", systemImage: "book.fill")
+                                    .frame(maxWidth: .infinity).padding()
+                                    .background(theme.surface).foregroundColor(theme.text)
+                                    .cornerRadius(12)
+                            }
+                            .accessibilityIdentifier("queues-research")
                         }
-                        .accessibilityIdentifier("queues-research")
+                        if game.mode == .online {
+                            Text("Queues shown here are from your offline realm. This server does not report them yet.")
+                                .font(.caption).foregroundColor(theme.textDim)
+                        }
                     }
-                    if game.mode == .online {
-                        Text("Queues shown here are from your offline realm. This server does not report them yet.")
-                            .font(.caption).foregroundColor(theme.textDim)
-                    }
+                    .frame(maxWidth: .infinity)
                 }
                 .padding()
             }
@@ -197,13 +205,21 @@ struct CommanderDetailView: View {
         let xpNeed = CommanderProgression.xpForLevel(live.level)
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    header(theme, cap: cap)
-                    xpSection(theme, xpNeed: xpNeed, cap: cap)
-                    roleSection(theme)
-                    skillsSection(theme)
-                    talentsSection(theme)
-                    marchSection(theme)
+                // LANDSCAPE: identity + XP + role + march slot on the
+                // left, skills + talents on the right.
+                HStack(alignment: .top, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        header(theme, cap: cap)
+                        xpSection(theme, xpNeed: xpNeed, cap: cap)
+                        roleSection(theme)
+                        marchSection(theme)
+                    }
+                    .frame(maxWidth: .infinity)
+                    VStack(alignment: .leading, spacing: 14) {
+                        skillsSection(theme)
+                        talentsSection(theme)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
                 .padding()
             }

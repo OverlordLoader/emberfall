@@ -394,6 +394,38 @@ struct OfflineSimulationTests {
         let apReload = LocalSim(saveURL: apRegenURL, startTimer: false, clock: { now })
         expect(apReload.currentAP() == 100, "an hour away refills the bar to the cap")
 
+        // Landscape foundation (JOB ZERO): daily login streak + next unlock.
+        let today = LocalSim.dayString(now)
+        let yesterday = LocalSim.dayString(now.addingTimeInterval(-86400))
+        let (streak, _) = try fixture()
+        streak.recordLoginDay()
+        expect(streak.state.streakDays == 1, "first login starts a 1-day streak")
+        expect(streak.state.lastLoginDay == today, "login day is recorded")
+        streak.recordLoginDay()
+        expect(streak.state.streakDays == 1, "a second login the same day does not grow the streak")
+        now = now.addingTimeInterval(86400)
+        streak.recordLoginDay()
+        expect(streak.state.streakDays == 2, "logging in the next day grows the streak")
+        now = now.addingTimeInterval(3 * 86400)
+        streak.recordLoginDay()
+        expect(streak.state.streakDays == 1, "a missed day restarts the streak at 1")
+        expect(LoginStreak.next(current: 5, lastLoginDay: nil, today: today, yesterday: yesterday) == 1, "streak math: no last login starts at 1")
+        expect(LoginStreak.next(current: 5, lastLoginDay: today, today: today, yesterday: yesterday) == 5, "streak math: same day is unchanged")
+        expect(LoginStreak.next(current: 5, lastLoginDay: yesterday, today: today, yesterday: yesterday) == 6, "streak math: yesterday grows by one")
+        let (unlockFresh, _) = try fixture()
+        expect(unlockFresh.nextUnlock().title == "Blazing troops", "fresh realm's next unlock is Blazing troops")
+        let (unlockT2, _) = try fixture {
+            $0.buildings.append(LocalSim.BuildingRec(id: "academy-0", type: "academy", level: 3, slot: 5, state: "active"))
+            $0.research = ["tier2_arms"]
+        }
+        expect(unlockT2.nextUnlock().title == "Inferno troops", "Academy 3 + Tier-2 Arms leaves Inferno troops next")
+        expect(unlockT2.nextUnlock().detail.contains("now Lv 3"), "next unlock names the current Academy level")
+        let (unlockAll, _) = try fixture {
+            $0.buildings.append(LocalSim.BuildingRec(id: "academy-0", type: "academy", level: 5, slot: 5, state: "active"))
+            $0.research = ["harvest", "inferno_arms", "iron_tools", "masonry", "medicine", "scouting", "tier2_arms", "war_drills"]
+        }
+        expect(unlockAll.nextUnlock().title == "Citadel Lv 2", "all research done leaves the next Citadel level")
+
         let corruptURL = root.appendingPathComponent(UUID().uuidString + ".json")
         let corrupt = Data("original damaged save".utf8)
         try corrupt.write(to: corruptURL)

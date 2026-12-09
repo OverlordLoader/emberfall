@@ -23,7 +23,8 @@ struct RootView: View {
         ZStack {
             theme.background.ignoresSafeArea()
             TabView(selection: $tab) {
-                CityView(onShowQueues: { showQueues = true }).tabItem {
+                CityView(onShowQueues: { showQueues = true },
+                         onOpenQuests: { tab = 3 }).tabItem {
                     Label("City", systemImage: "crown.fill")
                 }.tag(0)
                 MapView().tabItem {

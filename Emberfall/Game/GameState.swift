@@ -64,6 +64,10 @@ final class GameState: ObservableObject {
         if ProcessInfo.processInfo.arguments.contains("--emberfall-acceptance") {
             local.seedAcceptance()
         }
+        // Landscape foundation (JOB ZERO): daily login streak for the city
+        // side panel. Runs on every launch, after the seed, so the seeded
+        // realm keeps its 7-day streak.
+        local.recordLoginDay()
         onboardingDone = local.state.onboardingDone
         refreshLocal()
         // Away sheet: gains since last session.

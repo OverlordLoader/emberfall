@@ -10,23 +10,35 @@ struct CityView: View {
     @State private var showResearch = false
     /// Opens the all-queues screen (presented as a sheet by RootView).
     var onShowQueues: () -> Void = {}
+    /// Opens the Quests tab (passed down from RootView, which owns the tab).
+    var onOpenQuests: () -> Void = {}
+    /// The acceptance auto-open runs once, on the next runloop, so the
+    /// sheet is never dropped during the first layout commit.
+    @State private var autoOpened = false
 
     var body: some View {
         let theme = ThemePack.active
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 12) {
-                    ResourceBar(game: game)
-                    cityGrid(theme)
-                    queuesSection(theme)
-                    actionButtons(theme)
-                    if game.mode == .offline {
-                        Text("Playing offline — your own realm, no sign-in needed.")
-                            .font(.caption).foregroundColor(theme.textDim)
+            // LANDSCAPE: play field on the left, live side panel on the
+            // right. The panel — quest, next unlock, streak, economy —
+            // stays visible during play, never buried in a sheet.
+            HStack(alignment: .top, spacing: 12) {
+                ScrollView {
+                    VStack(spacing: 12) {
+                        ResourceBar(game: game)
+                        cityGrid(theme)
+                        queuesSection(theme)
+                        actionButtons(theme)
+                        if game.mode == .offline {
+                            Text("Playing offline — your own realm, no sign-in needed.")
+                                .font(.caption).foregroundColor(theme.textDim)
+                        }
                     }
                 }
-                .padding()
+                SidePanelView(onOpenQuests: onOpenQuests)
+                    .frame(width: 300)
             }
+            .padding()
             .background(theme.background)
             .navigationTitle(game.snapshot?.cityName ?? theme.displayName)
             .navigationBarTitleDisplayMode(.inline)
@@ -43,10 +55,17 @@ struct CityView: View {
             }
             .sheet(isPresented: $showTrain) { TrainSheet() }
             .sheet(isPresented: $showResearch) { ResearchSheet() }
-            .onAppear {
+            .task {
                 // Retention acceptance opens the Train sheet directly.
-                if ProcessInfo.processInfo.arguments.contains("--show-troops") {
-                    showTrain = true
+                // Yield first: a sheet set synchronously in onAppear can
+                // be dropped while the first layout is still committing
+                // (the march/troops failures of CI run 48257390680).
+                await Task.yield()
+                if !autoOpened {
+                    autoOpened = true
+                    if ProcessInfo.processInfo.arguments.contains("--show-troops") {
+                        showTrain = true
+                    }
                 }
             }
         }
@@ -61,7 +80,7 @@ struct CityView: View {
                 selectedSlot = slot
             }
         }
-        .frame(height: 340)
+        .frame(height: 250)
         .cornerRadius(16)
         .overlay(
             RoundedRectangle(cornerRadius: 16)
@@ -222,73 +241,83 @@ struct TrainSheet: View {
         let theme = ThemePack.active
         let maxTier = game.maximumTroopTier
         NavigationStack {
-            VStack(spacing: 12) {
-                // Tier picker (T2/T3 gated by Academy research)
-                HStack {
-                    ForEach(1...3, id: \.self) { t in
-                        Button(action: { if t <= maxTier { tier = t; Haptics.tap() } }) {
-                            Text(theme.tierName(t))
-                                .font(.caption).bold()
-                                .padding(.horizontal, 12).padding(.vertical, 8)
-                                .background(t == tier ? theme.primary : theme.surface)
-                                .foregroundColor(t == tier ? .white : (t <= maxTier ? theme.text : theme.textDim))
-                                .cornerRadius(8)
+            // LANDSCAPE: tiers + counter legend on the left, troop rows +
+            // the Train button on the right. The sheet scrolls: landscape
+            // height is only ~402pt.
+            ScrollView {
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        // Tier picker (T2/T3 gated by Academy research)
+                        HStack {
+                            ForEach(1...3, id: \.self) { t in
+                                Button(action: { if t <= maxTier { tier = t; Haptics.tap() } }) {
+                                    Text(theme.tierName(t))
+                                        .font(.caption).bold()
+                                        .padding(.horizontal, 12).padding(.vertical, 8)
+                                        .background(t == tier ? theme.primary : theme.surface)
+                                        .foregroundColor(t == tier ? .white : (t <= maxTier ? theme.text : theme.textDim))
+                                        .cornerRadius(8)
+                                }
+                                .disabled(t > maxTier)
+                            }
+                            Spacer()
+                            if game.mode == .online { ServerBadge() }
                         }
-                        .disabled(t > maxTier)
-                    }
-                    Spacer()
-                    if game.mode == .online { ServerBadge() }
-                }
-                if maxTier < 3 {
-                    Text(game.mode == .offline ? "Higher tiers unlock via Academy research." : "This server currently reports troops without separate tiers. Only Tier 1 is available here.")
-                        .font(.caption).foregroundColor(theme.textDim)
-                }
-                // MATCH 3: tier gates, stated plainly.
-                if game.mode == .offline {
-                    ForEach(2...3, id: \.self) { t in
-                        if let reason = game.local.tierLockReason(tier: t) {
-                            Text("\(theme.tierName(t)) locked — \(reason)")
-                                .font(.caption).foregroundColor(theme.gold)
-                                .accessibilityIdentifier("tier-lock-\(t)")
+                        if maxTier < 3 {
+                            Text(game.mode == .offline ? "Higher tiers unlock via Academy research." : "This server currently reports troops without separate tiers. Only Tier 1 is available here.")
+                                .font(.caption).foregroundColor(theme.textDim)
                         }
-                    }
-                }
-                CounterLegendView()
-                ForEach(TroopType.allCases, id: \.self) { type in
-                    let def = theme.troop(type)
-                    HStack {
-                        Image(systemName: def.icon).foregroundColor(theme.primary)
-                            .frame(width: 28)
-                        VStack(alignment: .leading) {
-                            Text(def.name).foregroundColor(theme.text)
-                            Text(def.description).font(.caption).foregroundColor(theme.textDim)
+                        // MATCH 3: tier gates, stated plainly.
+                        if game.mode == .offline {
+                            ForEach(2...3, id: \.self) { t in
+                                if let reason = game.local.tierLockReason(tier: t) {
+                                    Text("\(theme.tierName(t)) locked — \(reason)")
+                                        .font(.caption).foregroundColor(theme.gold)
+                                        .accessibilityIdentifier("tier-lock-\(t)")
+                                }
+                            }
                         }
-                        Spacer()
-                        Stepper("", value: Binding(
-                            get: { counts[type] ?? 0 },
-                            set: { counts[type] = max(0, min(500, $0)) }
-                        ), in: 0...500, step: 5)
-                        .labelsHidden()
-                        .accessibilityLabel("Train \(type.rawValue)")
-                        .accessibilityIdentifier("train-\(type.rawValue)")
-                        Text("\(counts[type] ?? 0)").font(.headline)
-                            .foregroundColor(theme.text).frame(width: 44)
+                        CounterLegendView()
                     }
-                    .padding(8)
-                    .background(theme.surface)
-                    .cornerRadius(10)
-                }
-                ThemedButton(title: "Train (\(total) troops)") {
-                    Task {
-                        await game.train(troops: counts.filter { $0.value > 0 }, tier: tier)
-                        SoundManager.shared.play(.march)
-                        dismiss()
+                    .frame(maxWidth: .infinity)
+                    VStack(spacing: 12) {
+                        ForEach(TroopType.allCases, id: \.self) { type in
+                            let def = theme.troop(type)
+                            HStack {
+                                Image(systemName: def.icon).foregroundColor(theme.primary)
+                                    .frame(width: 28)
+                                VStack(alignment: .leading) {
+                                    Text(def.name).foregroundColor(theme.text)
+                                    Text(def.description).font(.caption).foregroundColor(theme.textDim)
+                                }
+                                Spacer()
+                                Stepper("", value: Binding(
+                                    get: { counts[type] ?? 0 },
+                                    set: { counts[type] = max(0, min(500, $0)) }
+                                ), in: 0...500, step: 5)
+                                .labelsHidden()
+                                .accessibilityLabel("Train \(type.rawValue)")
+                                .accessibilityIdentifier("train-\(type.rawValue)")
+                                Text("\(counts[type] ?? 0)").font(.headline)
+                                    .foregroundColor(theme.text).frame(width: 44)
+                            }
+                            .padding(8)
+                            .background(theme.surface)
+                            .cornerRadius(10)
+                        }
+                        ThemedButton(title: "Train (\(total) troops)") {
+                            Task {
+                                await game.train(troops: counts.filter { $0.value > 0 }, tier: tier)
+                                SoundManager.shared.play(.march)
+                                dismiss()
+                            }
+                        }
+                        .disabled(total == 0)
                     }
+                    .frame(maxWidth: .infinity)
                 }
-                .disabled(total == 0)
-                Spacer()
+                .padding()
             }
-            .padding()
             .navigationTitle("Train Troops")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

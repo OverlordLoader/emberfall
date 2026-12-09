@@ -9,11 +9,51 @@ so the known Citadel blocker in GameFlow can never mask retention results.
 
 import json
 import plistlib
+import struct
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / ".ai/tmp/retention-verification"
+
+# Every named capture the acceptance suite must produce. Portrait frames
+# do not count as visual proof for this landscape-first game.
+CAPTURE_NAMES = ["city-side-panel", "queues", "troops-counter-from-queues",
+                 "research-from-queues", "commander-detail",
+                 "commander-detail-after-actions", "march-composer",
+                 "wilds-after-march", "troops-train"]
+
+
+def png_size(path):
+    with open(path, "rb") as f:
+        header = f.read(33)
+    if len(header) < 33 or header[:8] != b"\x89PNG\r\n\x1a\n":
+        raise RuntimeError(f"{path} is not a PNG")
+    width, height = struct.unpack(">II", header[16:24])
+    return width, height
+
+
+def check_landscape(evidence):
+    manifest = evidence / "retention-screenshots" / "manifest.json"
+    data = json.loads(manifest.read_text())
+    found = {}
+    for group in data:
+        for att in group.get("attachments", []):
+            # xcresulttool names captures "<name>_0_<UUID>.png".
+            human = att.get("suggestedHumanReadableName", "")
+            for name in CAPTURE_NAMES:
+                if human.startswith(f"{name}_0_") and human.endswith(".png"):
+                    found[name] = evidence / "retention-screenshots" / att["exportedFileName"]
+    missing = [n for n in CAPTURE_NAMES if n not in found]
+    if missing:
+        raise RuntimeError(f"landscape check: missing captures: {missing}")
+    for name, path in found.items():
+        width, height = png_size(path)
+        if height > width:
+            raise RuntimeError(
+                f"landscape check: {name} is portrait ({width}x{height}); "
+                "portrait screenshots do not count as visual proof")
+        print(f"landscape check: {name} {width}x{height} OK")
 
 
 def run(*args):
@@ -142,6 +182,8 @@ def main():
                 "--path", str(evidence / "RetentionAcceptance.xcresult"),
                 "--output-path", str(evidence / "retention-screenshots"),
             ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=60)
+            if result.returncode == 0:
+                check_landscape(evidence)
             result.check_returncode()
     finally:
         if booted_here:

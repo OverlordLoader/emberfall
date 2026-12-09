@@ -108,6 +108,10 @@ final class LocalSim: ObservableObject {
         // Retention Package A (MATCH 2): default march commanders.
         var marchPrimaryId: String? = nil
         var marchSecondaryId: String? = nil
+        // Landscape foundation (JOB ZERO): daily login streak for the city
+        // side panel. Defaulted so saves from before this still decode.
+        var streakDays: Int = 0
+        var lastLoginDay: String? = nil
     }
 
     let config = GameConfig.bundled()
@@ -494,6 +498,39 @@ final class LocalSim: ObservableObject {
             return "Needs Academy Lv \(needLevel) (now Lv \(academy))"
         }
         return "Needs research: \(researchName)"
+    }
+
+    /// The next thing to unlock, for the city side panel: the nearest troop
+    /// tier gate first, then the next unresearched technology, then the
+    /// next Citadel level. Always derived from real state — never a stub.
+    func nextUnlock() -> (title: String, detail: String) {
+        let academy = state.buildings.first { $0.type == "academy" }?.level ?? 0
+        if maxTier() < 2 {
+            return ("Blazing troops", "Academy Lv 3 (now Lv \(academy)) + Tier-2 Arms research")
+        }
+        if maxTier() < 3 {
+            return ("Inferno troops", "Academy Lv 5 (now Lv \(academy)) + Inferno Arms research")
+        }
+        for def in ThemePack.active.research where !state.research.contains(def.key) {
+            return ("Research: \(def.name)", def.description)
+        }
+        let citadel = state.buildings.first { $0.type == "citadel" }?.level ?? 0
+        if citadel > 0 {
+            return ("Citadel Lv \(citadel + 1)", "Raise the Citadel to unlock more")
+        }
+        return ("All unlocks earned", "Your kingdom is fully unlocked — for now.")
+    }
+
+    /// Record today's login for the streak (called once per app launch).
+    /// Same day: unchanged. Yesterday: +1. A gap: back to 1.
+    func recordLoginDay() {
+        let today = LocalSim.dayString(clock())
+        let yesterday = LocalSim.dayString(clock().addingTimeInterval(-86400))
+        state.streakDays = LoginStreak.next(current: state.streakDays,
+                                            lastLoginDay: state.lastLoginDay,
+                                            today: today, yesterday: yesterday)
+        state.lastLoginDay = today
+        save(); objectWillChange.send()
     }
 
     @discardableResult
@@ -971,6 +1008,8 @@ final class LocalSim: ObservableObject {
         state.inventory["speedup_15m"] = 2
         state.actionPoints = ActionPoints.cap
         state.apUpdatedAt = now
+        state.streakDays = 7
+        state.lastLoginDay = LocalSim.dayString(now)
         if let node = state.nodes.first(where: { !$0.defeated }) {
             state.marches = [MarchRec(id: "acc-march", troops: ["infantry": 15, "archers": 5],
                                       tier: 2, nodeId: node.id,

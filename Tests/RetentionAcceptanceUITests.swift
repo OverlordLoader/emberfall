@@ -3,13 +3,38 @@ import XCTest
 // Retention Package A acceptance: drives the new queues / commander /
 // troops / Action Points screens via launch args on a seeded mid-run
 // realm. Never taps the Citadel (known blocker, separate lane).
+// LANDSCAPE: the app is landscape-only and every screenshot here must be
+// a landscape frame — portrait screenshots do not count as visual proof.
 final class RetentionAcceptanceUITests: XCTestCase {
-    func testQueuesScreen() {
-        continueAfterFailure = false
+    /// Launch the seeded realm in landscape. The device boots portrait;
+    /// rotating it before launch makes every captured frame landscape.
+    private func launchApp(_ args: [String]) -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "app.emberfall.game")
-        app.launchArguments = ["--emberfall-acceptance", "--show-queues"]
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launchArguments = args
         app.launch()
         dismissWelcomeBack(app)
+        return app
+    }
+
+    func testCitySidePanel() {
+        continueAfterFailure = false
+        // JOB ZERO: the side panel — quest, next unlock, streak, economy —
+        // visible during play on the city screen, not buried in a sheet.
+        let app = launchApp(["--emberfall-acceptance"])
+        XCTAssertTrue(app.staticTexts["Raise a building"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Inferno troops"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["7-day streak"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.scrollViews["side-panel"].waitForExistence(timeout: 5))
+        capture("city-side-panel", app)
+        // The quest card opens the Quests tab.
+        app.buttons["side-panel-quest"].tap()
+        XCTAssertTrue(app.navigationBars["Quests"].waitForExistence(timeout: 5))
+    }
+
+    func testQueuesScreen() {
+        continueAfterFailure = false
+        let app = launchApp(["--emberfall-acceptance", "--show-queues"])
         XCTAssertTrue(app.staticTexts["Keep every queue busy"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Stone Walls → Lv 3"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["War Drills"].waitForExistence(timeout: 5))
@@ -34,10 +59,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
 
     func testCommanderDetail() {
         continueAfterFailure = false
-        let app = XCUIApplication(bundleIdentifier: "app.emberfall.game")
-        app.launchArguments = ["--emberfall-acceptance", "--show-commanders"]
-        app.launch()
-        dismissWelcomeBack(app)
+        let app = launchApp(["--emberfall-acceptance", "--show-commanders"])
         // The first warden's detail sheet opens on launch.
         XCTAssertTrue(app.staticTexts["Level cap Lv 50 at 5★"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["40 / 1,200 XP"].waitForExistence(timeout: 5))
@@ -62,10 +84,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
 
     func testMarchScreenAP() {
         continueAfterFailure = false
-        let app = XCUIApplication(bundleIdentifier: "app.emberfall.game")
-        app.launchArguments = ["--emberfall-acceptance", "--show-march"]
-        app.launch()
-        dismissWelcomeBack(app)
+        let app = launchApp(["--emberfall-acceptance", "--show-march"])
         // The march composer opens on launch; AP cost and counter stated.
         XCTAssertTrue(app.staticTexts["Costs 10 Action Points — you have 100"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["march-counter-hint"].waitForExistence(timeout: 5))
@@ -86,10 +105,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
 
     func testTroopsScreen() {
         continueAfterFailure = false
-        let app = XCUIApplication(bundleIdentifier: "app.emberfall.game")
-        app.launchArguments = ["--emberfall-acceptance", "--show-troops"]
-        app.launch()
-        dismissWelcomeBack(app)
+        let app = launchApp(["--emberfall-acceptance", "--show-troops"])
         // The Train sheet opens on launch: counter legend + tier gates.
         XCTAssertTrue(app.staticTexts["Who beats who"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["beats Ember Riders • loses to Sparkshot Archers"].waitForExistence(timeout: 5))

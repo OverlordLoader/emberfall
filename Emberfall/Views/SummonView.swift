@@ -9,6 +9,9 @@ struct SummonView: View {
     @State private var showResults = false
     @State private var isSummoning = false
     @State private var selectedCommander: Commander?
+    /// The acceptance auto-open runs once, on the next runloop, so the
+    /// sheet is never dropped during the first layout commit.
+    @State private var autoOpened = false
 
     var body: some View {
         let theme = ThemePack.active
@@ -41,11 +44,17 @@ struct SummonView: View {
             .sheet(item: $selectedCommander) { c in
                 CommanderDetailView(commander: c)
             }
-            .onAppear {
+            .task {
                 // Retention acceptance opens the first warden's detail sheet.
-                if ProcessInfo.processInfo.arguments.contains("--show-commanders"),
-                   selectedCommander == nil, let first = game.commanders.first {
-                    selectedCommander = first
+                // Yield first: a sheet set synchronously in onAppear can
+                // be dropped while the first layout is still committing.
+                await Task.yield()
+                if !autoOpened {
+                    autoOpened = true
+                    if ProcessInfo.processInfo.arguments.contains("--show-commanders"),
+                       selectedCommander == nil, let first = game.commanders.first {
+                        selectedCommander = first
+                    }
                 }
             }
             .onChange(of: game.pendingSummonResults?.count ?? 0) { _, _ in
@@ -103,29 +112,32 @@ struct SummonView: View {
             if game.commanders.isEmpty {
                 Text("No wardens yet. Light the pyre above.").font(.caption).foregroundColor(theme.textDim)
             }
-            ForEach(game.commanders) { c in
-                Button(action: { selectedCommander = c }) {
-                    HStack {
-                        // Portrait hook: v2 character art drops in via theme art
-                        // names; today this renders the rarity glyph fallback.
-                        themedImage(theme.commanderPortrait(name: c.key),
-                                    systemFallback: c.rarity == "epic" ? "crown.fill" : c.rarity == "rare" ? "medal.fill" : "shield.fill",
-                                    size: 28)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                        VStack(alignment: .leading) {
-                            Text(c.key).foregroundColor(theme.text)
-                            Text((theme.commanders.rarityFlavor[c.rarity] ?? "").capitalized + " • Lv \(c.level)")
-                                .font(.caption).foregroundColor(theme.textDim)
+            // LANDSCAPE: wardens in two columns across the wide screen.
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                ForEach(game.commanders) { c in
+                    Button(action: { selectedCommander = c }) {
+                        HStack {
+                            // Portrait hook: v2 character art drops in via theme art
+                            // names; today this renders the rarity glyph fallback.
+                            themedImage(theme.commanderPortrait(name: c.key),
+                                        systemFallback: c.rarity == "epic" ? "crown.fill" : c.rarity == "rare" ? "medal.fill" : "shield.fill",
+                                        size: 28)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                            VStack(alignment: .leading) {
+                                Text(c.key).foregroundColor(theme.text)
+                                Text((theme.commanders.rarityFlavor[c.rarity] ?? "").capitalized + " • Lv \(c.level)")
+                                    .font(.caption).foregroundColor(theme.textDim)
+                            }
+                            Spacer()
+                            Text(String(repeating: "★", count: min(c.stars, 5)))
+                                .font(.caption).foregroundColor(theme.gold)
                         }
-                        Spacer()
-                        Text(String(repeating: "★", count: min(c.stars, 5)))
-                            .font(.caption).foregroundColor(theme.gold)
+                        .padding(8)
+                        .background(theme.surface)
+                        .cornerRadius(10)
                     }
-                    .padding(8)
-                    .background(theme.surface)
-                    .cornerRadius(10)
+                    .accessibilityIdentifier("commander-row")
                 }
-                .accessibilityIdentifier("commander-row")
             }
         }
     }
