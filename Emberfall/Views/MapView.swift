@@ -447,13 +447,29 @@ struct MarchSheet: View {
                                     Text("Have \(have)").font(.caption).foregroundColor(theme.textDim)
                                 }
                                 Spacer()
-                                Stepper("", value: Binding(
-                                    get: { counts[type] ?? 0 },
-                                    set: { counts[type] = max(0, min(have, $0)) }
-                                ), in: 0...max(have, 0))
-                                .labelsHidden()
-                                .accessibilityLabel("March \(type.rawValue)")
-                                .accessibilityIdentifier("march-\(type.rawValue)")
+                                // Explicit +/- buttons, not a Stepper: a
+                                // Stepper's sub-buttons do not reliably
+                                // register taps inside the sheet's
+                                // ScrollView (CI run 48362163726: two
+                                // Increment taps left the count at 0, so
+                                // March! stayed disabled at 0 troops).
+                                // Plain Buttons fire directly.
+                                Button(action: { counts[type] = max(0, (counts[type] ?? 0) - 1) }) {
+                                    Image(systemName: "minus.circle.fill")
+                                        .font(.title3).foregroundColor(theme.textDim)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled((counts[type] ?? 0) <= 0)
+                                .accessibilityIdentifier("march-\(type.rawValue)-Decrement")
+                                .accessibilityLabel("March \(type.rawValue), Decrement")
+                                Button(action: { counts[type] = min(have, (counts[type] ?? 0) + 1) }) {
+                                    Image(systemName: "plus.circle.fill")
+                                        .font(.title3).foregroundColor(theme.primary)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled((counts[type] ?? 0) >= have)
+                                .accessibilityIdentifier("march-\(type.rawValue)-Increment")
+                                .accessibilityLabel("March \(type.rawValue), Increment")
                                 Text("\(counts[type] ?? 0)").foregroundColor(theme.text).frame(width: 40)
                             }
                             .padding(8).background(theme.surface).cornerRadius(10)

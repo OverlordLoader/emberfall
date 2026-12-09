@@ -142,10 +142,13 @@ final class RetentionAcceptanceUITests: XCTestCase {
         // Switch the secondary commander to Bram.
         app.buttons["march-secondary-acc-bram"].tap()
         // Pick troops and march: AP 100 -> 90, march appears on the Wilds.
-        let infantry = app.steppers["march-infantry"]
-        XCTAssertTrue(infantry.waitForExistence(timeout: 5))
-        infantry.buttons["march-infantry-Increment"].tap()
-        infantry.buttons["march-infantry-Increment"].tap()
+        // The troop rows are explicit +/- Buttons (not a Stepper — its
+        // sub-buttons do not reliably register taps in the sheet's
+        // ScrollView, CI run 48362163726). Tap Increment by identifier.
+        let increment = app.buttons["march-infantry-Increment"]
+        XCTAssertTrue(increment.waitForExistence(timeout: 5))
+        increment.tap()
+        increment.tap()
         app.buttons["march-go"].tap()
         XCTAssertFalse(app.buttons["march-go"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["90 / 100 AP"].waitForExistence(timeout: 5))
