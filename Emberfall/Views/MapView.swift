@@ -32,6 +32,9 @@ struct MapView: View {
     var onCityAction: (CityAction) -> Void = { _ in }
     /// Opens the Wardens tab (the hero entry point on the top band).
     var onOpenWardens: () -> Void = {}
+    /// Opens the Settings tab (the gear in the top band — the native
+    /// tab bar is hidden on the City/World tabs, v2 Priority 1).
+    var onOpenSettings: () -> Void = {}
     /// Opens the Quests tab (the bottom bar's Quests action).
     var onOpenQuests: () -> Void = {}
 
@@ -83,7 +86,8 @@ struct MapView: View {
         // NavigationStack: its nav bar broke the 48pt top band.
         VStack(spacing: 0) {
             TopBandView(theme: theme, onOpenWardens: onOpenWardens,
-                        onOpenReports: { showReports = true })
+                        onOpenReports: { showReports = true },
+                        onOpenSettings: onOpenSettings)
             mapViewport(theme)
             BottomActionBar(marchAvailable: firstUndefeatedDen != nil,
                             onCity: onOpenCity,

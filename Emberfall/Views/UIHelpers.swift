@@ -17,50 +17,135 @@ func themedImage(_ assetName: String?, systemFallback: String, size: CGFloat = 1
 
 struct ResourceBar: View {
     @ObservedObject var game: GameState
+    /// The resource whose detail sheet is open (full amount / cap /
+    /// rate) — the band itself shows only the amount (review §6:
+    /// the "/ cap" line is what truncated and widened the columns).
+    @State private var detailKind: ResourceKind? = nil
+    @State private var showDetail = false
+    @State private var showPowerDetail = false
+
     var body: some View {
         let theme = ThemePack.active
         HStack(spacing: 10) {
             ForEach(ResourceKind.allCases, id: \.self) { kind in
                 if let r = game.snapshot?.resources[kind] {
-                    VStack(spacing: 1) {
+                    Button(action: { detailKind = kind; showDetail = true }) {
                         HStack(spacing: 3) {
                             themedImage(theme.resourceIcon(kind), systemFallback: kind.icon)
                             Text(short(r.interpolated))
-                                .font(.caption2).bold()
+                                .font(.caption).bold()
                                 .foregroundColor(theme.text)
-                                // Never wrap a number mid-value ("580 /
-                                // 0"): shrink it to fit instead (CI run
-                                // 48302943892 city-hud).
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.7)
                         }
-                        Text("/ \(short(r.cap))")
-                            .font(.caption2)
-                            .foregroundColor(theme.textDim)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
                     }
                     .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("resource-\(kind.rawValue)")
+                    .accessibilityLabel("\(kind.rawValue.capitalized) \(short(r.interpolated))")
                 }
             }
-            HStack(spacing: 3) {
-                themedImage(theme.powerIcon(), systemFallback: "bolt.fill")
-                Text("\(game.snapshot?.power ?? 0)")
-                    .font(.caption2).bold().foregroundColor(theme.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+            Button(action: { showPowerDetail = true }) {
+                HStack(spacing: 3) {
+                    themedImage(theme.powerIcon(), systemFallback: "bolt.fill")
+                    Text("\(game.snapshot?.power ?? 0)")
+                        .font(.caption).bold().foregroundColor(theme.text)
+                        .lineLimit(1)
+                }
             }
+            .accessibilityIdentifier("resource-power")
+            .accessibilityLabel("Power \(game.snapshot?.power ?? 0)")
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 8)
         .background(theme.surface)
         .cornerRadius(10)
+        .sheet(isPresented: $showDetail) {
+            if let kind = detailKind {
+                ResourceDetailSheet(kind: kind)
+            }
+        }
+        .sheet(isPresented: $showPowerDetail) {
+            PowerDetailSheet()
+        }
     }
 
     private func short(_ v: Double) -> String {
         if v >= 1_000_000 { return String(format: "%.1fM", v / 1_000_000) }
         if v >= 10_000 { return String(format: "%.1fK", v / 1_000) }
         return "\(Int(v))"
+    }
+}
+
+/// A resource's full detail (v2 Priority 1): amount, capacity and
+/// production rate — the band shows only the amount, the sheet shows
+/// the rest. Presented from the resource's band slot.
+struct ResourceDetailSheet: View {
+    @EnvironmentObject var game: GameState
+    @Environment(\.dismiss) var dismiss
+    let kind: ResourceKind
+
+    var body: some View {
+        let theme = ThemePack.active
+        let r = game.snapshot?.resources[kind]
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                themedImage(theme.resourceIcon(kind), systemFallback: kind.icon, size: 20)
+                Text(kind.rawValue.capitalized).font(.title3).bold().foregroundColor(theme.text)
+            }
+            if let r {
+                detailRow(label: "Amount", value: "\(Int(r.interpolated))", theme: theme)
+                detailRow(label: "Capacity", value: "\(Int(r.cap))", theme: theme)
+                detailRow(label: "Production", value: "+\(Int(r.ratePerSec * 3600))/hr", theme: theme)
+            } else {
+                Text("No stockpile yet.").foregroundColor(theme.textDim)
+            }
+            Button("Done") { dismiss() }
+                .font(.caption).bold()
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(theme.primary).foregroundColor(.white)
+                .cornerRadius(8)
+        }
+        .padding()
+        .presentationDetents([.fraction(0.35)])
+        .accessibilityIdentifier("resource-detail-\(kind.rawValue)")
+    }
+
+    private func detailRow(label: String, value: String, theme: ThemePack) -> some View {
+        HStack {
+            Text(label).foregroundColor(theme.textDim)
+            Spacer()
+            Text(value).bold().foregroundColor(theme.text).monospacedDigit()
+        }
+    }
+}
+
+/// Power's detail: a strength score, not a stockpile — no cap or rate.
+struct PowerDetailSheet: View {
+    @EnvironmentObject var game: GameState
+    @Environment(\.dismiss) var dismiss
+
+    var body: some View {
+        let theme = ThemePack.active
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                themedImage(theme.powerIcon(), systemFallback: "bolt.fill", size: 20)
+                Text("Power").font(.title3).bold().foregroundColor(theme.text)
+            }
+            HStack {
+                Text("Power").foregroundColor(theme.textDim)
+                Spacer()
+                Text("\(game.snapshot?.power ?? 0)").bold().foregroundColor(theme.text).monospacedDigit()
+            }
+            Text("Power measures your kingdom's strength — buildings, troops and Wardens all raise it.")
+                .font(.caption).foregroundColor(theme.textDim)
+            Button("Done") { dismiss() }
+                .font(.caption).bold()
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(theme.primary).foregroundColor(.white)
+                .cornerRadius(8)
+        }
+        .padding()
+        .presentationDetents([.fraction(0.35)])
+        .accessibilityIdentifier("resource-detail-power")
     }
 }
 
@@ -186,56 +271,60 @@ struct ThemedButton: View {
     }
 }
 
-/// Troop count wording (review addendum fix 6): the exact wording is
-/// "1 troop" (lowercase) in sentences, "0 troops", "2 troops" — never
-/// "1 troops". One central helper so no call site can get it wrong.
-/// The parent brief's "1 Troop" (title case) is used only for
-/// standalone title labels (capitalized: true); every sentence call
-/// site uses the addendum's lowercase. There is no .xcstrings plural
-/// catalog in this project yet; this helper is the single place to
-/// swap in platform plural-aware localization when one is added.
-func troopCountLabel(_ count: Int, capitalized: Bool = false) -> String {
-    if count == 1 { return capitalized ? "1 Troop" : "1 troop" }
-    return capitalized ? "\(count) Troops" : "\(count) troops"
+/// Troop count wording (addendum §6(f)): the exact wording is
+/// lowercase "1 troop" in sentences, "0 troops", "2 troops" — never
+/// "1 troops", never title-cased sentence text. Plural-aware via the
+/// app's Localizable.xcstrings (key "%lld troop", one/other
+/// variations): the interpolation becomes the format key and the
+/// variation follows the count. The fallback covers a missing
+/// catalog: String(localized:) then returns the singular default for
+/// any count, so pluralize by rule.
+func troopCountLabel(_ count: Int) -> String {
+    let localized = String(localized: "\(count) troop")
+    if count != 1 && localized == "\(count) troop" { return "\(count) troops" }
+    return localized
 }
 
-/// Compact active-march strip (review §5.4): the army's route and
-/// destination, visible on the map — one row per active march, with
-/// the destination name and ETA. Shown only when a march exists, so
-/// the map is full-width when nothing is marching.
+/// Compact active-march strip (review §5.4, v2 Priority 1): ONE row
+/// for the most urgent march (earliest arrival) with its destination
+/// name and ETA, plus "+N more" when more are out — never an
+/// expanding extra band that eats the 294pt map viewport. Shown only
+/// when a march exists. The identifier sits on the outer row with
+/// children .contain, so the row is one element while Recall stays a
+/// button.
 struct MarchStripView: View {
     @EnvironmentObject var game: GameState
 
     var body: some View {
         let theme = ThemePack.active
-        VStack(spacing: 4) {
-            ForEach(game.marches) { march in
-                HStack(spacing: 6) {
-                    Image(systemName: "figure.march").foregroundColor(theme.gold)
-                    Text("\(troopCountLabel(march.troops.values.reduce(0, +))) → \(destinationName(for: march))")
-                        .font(.caption).bold().foregroundColor(theme.text)
-                        .lineLimit(1)
-                    Spacer()
-                    Text(fmtCountdown(to: march.arrivesAt)).font(.caption).foregroundColor(theme.textDim).monospacedDigit()
-                    if march.status == "marching" {
-                        Button("Recall") {
-                            Task { await game.recallMarch(id: march.id) }
-                        }
-                        .font(.caption).bold()
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(theme.surface2).foregroundColor(theme.text)
-                        .cornerRadius(8)
-                        .accessibilityIdentifier("march-recall-\(march.id)")
-                    }
+        if let first = game.marches.sorted(by: { $0.arrivesAt < $1.arrivesAt }).first {
+            HStack(spacing: 6) {
+                Image(systemName: "figure.march").foregroundColor(theme.gold)
+                Text("\(troopCountLabel(first.troops.values.reduce(0, +))) → \(destinationName(for: first))")
+                    .font(.caption).bold().foregroundColor(theme.text)
+                    .lineLimit(1)
+                Text(fmtCountdown(to: first.arrivesAt)).font(.caption).foregroundColor(theme.textDim).monospacedDigit()
+                if game.marches.count > 1 {
+                    Text("+\(game.marches.count - 1) more").font(.caption2).foregroundColor(theme.textDim)
                 }
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(theme.surface).cornerRadius(8)
-                .accessibilityIdentifier("active-march-strip")
+                Spacer()
+                if first.status == "marching" {
+                    Button("Recall") {
+                        Task { await game.recallMarch(id: first.id) }
+                    }
+                    .font(.caption).bold()
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(theme.surface2).foregroundColor(theme.text)
+                    .cornerRadius(8)
+                    .accessibilityIdentifier("march-recall-\(first.id)")
+                }
             }
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(theme.surface.opacity(0.92))
+            .cornerRadius(8)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("active-march-strip")
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .background(theme.surface.opacity(0.92))
     }
 
     private func destinationName(for march: MarchView) -> String {
@@ -259,6 +348,10 @@ struct TopBandView: View {
     let theme: ThemePack
     var onOpenWardens: () -> Void = {}
     var onOpenReports: (() -> Void)? = nil
+    /// Opens the Settings tab (RootView owns the tab). The native tab
+    /// bar is hidden on the City/World tabs, so this gear is the only
+    /// remaining Settings access there (v2 Priority 1).
+    var onOpenSettings: (() -> Void)? = nil
     @State private var showAP = false
 
     var body: some View {
@@ -283,6 +376,17 @@ struct TopBandView: View {
                         .cornerRadius(10)
                 }
                 .accessibilityIdentifier("worldmap-reports")
+            }
+            if let onOpenSettings {
+                Button(action: onOpenSettings) {
+                    Image(systemName: "gearshape.fill")
+                        .font(.caption).bold()
+                        .frame(width: 44, height: 44)
+                        .background(theme.surface).foregroundColor(theme.text)
+                        .cornerRadius(10)
+                }
+                .accessibilityIdentifier("city-settings")
+                .accessibilityLabel("Settings")
             }
         }
         .padding(.horizontal, 10)
@@ -343,7 +447,9 @@ struct TopBandView: View {
     }
 
     /// The hero entry point, visible on the map (MAP-SPEC §5): the
-    /// primary warden, or a recruit prompt when there is none.
+    /// primary warden, or a recruit prompt when there is none. First
+    /// name only ("Pyra • Lv 12") — the full "Pyra the Dawnkeeper"
+    /// truncated the band (CI run 48420922600).
     private var heroChip: some View {
         let primary = game.commanders.first { $0.id == game.marchPrimaryId }
             ?? game.commanders.first
@@ -351,7 +457,7 @@ struct TopBandView: View {
             HStack(spacing: 4) {
                 Image(systemName: "sparkles").foregroundColor(theme.gold)
                 if let c = primary {
-                    Text("\(c.key) • Lv \(c.level)").font(.caption).bold().foregroundColor(theme.text)
+                    Text("\(firstName(c.key)) • Lv \(c.level)").font(.caption).bold().foregroundColor(theme.text)
                         // Truncate, never wrap or push the resource bar
                         // off the top band (CI run 48302943892 city-hud).
                         .lineLimit(1)
@@ -364,5 +470,9 @@ struct TopBandView: View {
             .cornerRadius(10)
         }
         .accessibilityIdentifier("city-hero-chip")
+    }
+
+    private func firstName(_ key: String) -> String {
+        String(key.split(separator: " ").first ?? Substring(key))
     }
 }

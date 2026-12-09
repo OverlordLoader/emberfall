@@ -36,15 +36,25 @@ struct RootView: View {
                          onOpenQuests: { tab = 3 },
                          onOpenWorld: { tab = 1 },
                          onOpenWardens: { tab = 2 },
-                         cityAction: $cityAction).tabItem {
-                    Label("City", systemImage: "crown.fill")
-                }.tag(0)
+                         onOpenSettings: { tab = 4 },
+                         cityAction: $cityAction)
+                    // The native tab strip sits BELOW the custom
+                    // 8-action bar on these tabs (v2 Priority 1) —
+                    // hide it here; Wardens/Quests/Settings keep it,
+                    // and the top band's gear is the Settings access.
+                    .toolbar(.hidden, for: .tabBar)
+                    .tabItem {
+                        Label("City", systemImage: "crown.fill")
+                    }.tag(0)
                 MapView(onOpenCity: { tab = 0 },
                         onCityAction: { action in cityAction = action; tab = 0 },
                         onOpenWardens: { tab = 2 },
-                        onOpenQuests: { tab = 3 }).tabItem {
-                    Label("World Map", systemImage: "map.fill")
-                }.tag(1)
+                        onOpenQuests: { tab = 3 },
+                        onOpenSettings: { tab = 4 })
+                    .toolbar(.hidden, for: .tabBar)
+                    .tabItem {
+                        Label("World Map", systemImage: "map.fill")
+                    }.tag(1)
                 SummonView().tabItem {
                     Label("Wardens", systemImage: "sparkles")
                 }.tag(2)

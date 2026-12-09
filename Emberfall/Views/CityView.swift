@@ -47,6 +47,9 @@ struct CityView: View {
     var onOpenWorld: () -> Void = {}
     /// Opens the Wardens tab (the hero entry point on the map).
     var onOpenWardens: () -> Void = {}
+    /// Opens the Settings tab (the gear in the top band — the native
+    /// tab bar is hidden on the City/World tabs, v2 Priority 1).
+    var onOpenSettings: () -> Void = {}
     /// A pending action from the World Map tab's bottom bar (set by
     /// RootView): train / research / build, opened once, then cleared.
     @Binding var cityAction: CityAction
@@ -378,7 +381,8 @@ struct CityView: View {
     /// The shared §5.4 top band (TopBandView in UIHelpers): the same
     /// 48pt band on the City and World Map tabs, with AP in the badge.
     private func topBand(_ theme: ThemePack) -> some View {
-        TopBandView(theme: theme, onOpenWardens: onOpenWardens)
+        TopBandView(theme: theme, onOpenWardens: onOpenWardens,
+                    onOpenSettings: onOpenSettings)
     }
 
     // MARK: - Quest strip (collapsible, upper-left)
