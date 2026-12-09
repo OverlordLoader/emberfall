@@ -32,7 +32,10 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["city-builder-status"].waitForExistence(timeout: 5))
         // §5.4: AP lives in the top band badge, and the next unlock
         // and the active march are always visible (continuous play).
-        XCTAssertTrue(app.staticTexts["AP 100/100"].waitForExistence(timeout: 5))
+        // The "AP 100/100" text is the LABEL of the AP button (the
+        // identifier lives on its container), never a StaticText —
+        // querying staticTexts can never match (CI run 48420922600).
+        XCTAssertTrue(app.buttons["AP 100/100"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["city-next-unlock"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.otherElements["active-march-strip"].waitForExistence(timeout: 5))
         // The quest strip starts collapsed: the quest title only.
@@ -81,7 +84,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
         // on the World tab any more — §5.4 layout, the map is the tab).
         app.buttons["city-bar-build"].tap()
         app.buttons["city-bar-world"].tap()
-        XCTAssertTrue(app.scrollViews["worldmap-scroll"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["worldmap-zoom-world"].waitForExistence(timeout: 5))
     }
 
     func testQueuesScreen() {
@@ -159,12 +162,16 @@ final class RetentionAcceptanceUITests: XCTestCase {
         increment.tap()
         increment.tap()
         // The formation preview appears once troops are picked: the
-        // army as soldiers, with the real count label.
-        XCTAssertTrue(app.otherElements["formation-infantry"].waitForExistence(timeout: 5))
+        // army as soldiers, with the real count label. The row's
+        // identifier propagates to its children, so the row is not an
+        // Other element — assert the header + count label instead
+        // (CI run 48420922600).
+        XCTAssertTrue(app.staticTexts["Your formation"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["×2 Ashguard"].waitForExistence(timeout: 5))
         app.buttons["march-go"].tap()
         XCTAssertFalse(app.buttons["march-go"].waitForExistence(timeout: 3))
         // AP 100 -> 90, now in the top band badge (§5.4: no AP rail).
-        XCTAssertTrue(app.staticTexts["AP 90/100"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["AP 90/100"].waitForExistence(timeout: 5))
         capture("wilds-after-march", app)
     }
 
@@ -182,63 +189,79 @@ final class RetentionAcceptanceUITests: XCTestCase {
 
     func testWorldMap() {
         continueAfterFailure = false
-        // The world map: the city district inside a scrollable, zoomable
-        // world, with the expansion order stated on the map itself.
+        // The world map: the city district inside a zoomable world,
+        // with the expansion order stated on the map itself. The
+        // expansion strip is gone (v2 Priority 1): the growth order
+        // now lives on the region labels + the quest/next-unlock chips.
         let app = launchApp(["--emberfall-acceptance", "--show-worldmap"])
-        // Expansion order as built: Capital → Near Wilds → Frost Dens →
-        // Alliance Territory → Frostfront → Thaw War.
-        XCTAssertTrue(app.staticTexts["Capital"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["Near Wilds"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Frost Dens"].waitForExistence(timeout: 5))
+        // Region labels on the map: Frost Dens (label) + the locked
+        // regions (title + requirement). "Capital" is the CAPITAL edge
+        // pill; the district button is the proof the capital is here.
+        XCTAssertTrue(app.staticTexts["Frost Dens"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Alliance Territory"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Frostfront"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Thaw War"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Unlocks with Alliance (Package B)"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.scrollViews["worldmap-scroll"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["worldmap-city-district"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["worldmap-quest-chip"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["worldmap-next-unlock"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["worldmap-zoom-world"].waitForExistence(timeout: 5))
         // Zoomed out: the whole world — city district, wilds, locked regions.
         // The active pill IS the mode indicator (§6(e)): no duplicate
-        // mode label while a preset is active. The render gate waits
-        // for the district to be hittable with a stable frame before
-        // the capture fires — never a blank frame (§6(i)).
+        // mode label while a preset is active. The scene receipt gates
+        // the capture (v2 Priority 2): the district + a wilds marker
+        // must be rendered in the unobstructed map area for the
+        // CURRENT camera — never a blank frame (§6(i)).
         app.buttons["worldmap-zoom-world"].tap()
         waitForPillActive(app.buttons["worldmap-zoom-world"])
         XCTAssertFalse(app.staticTexts["worldmap-zoom-label"].exists)
-        waitForMapReady(app.buttons["worldmap-city-district"])
+        waitForSceneReady(app, receiptId: "worldmap-scene-receipt")
+        waitForMapReady(app, app.buttons["worldmap-city-district"])
         capture("worldmap-zoomed-out", app)
-        // Zoomed in: the capital district fills the frame.
+        // Zoomed in: the capital district fills the frame. The receipt
+        // (City mode) requires the actual Citadel + a neighboring
+        // structure on terrain.
         app.buttons["worldmap-zoom-city"].tap()
         waitForPillActive(app.buttons["worldmap-zoom-city"])
         XCTAssertFalse(app.staticTexts["worldmap-zoom-label"].exists)
-        waitForMapReady(app.buttons["worldmap-city-district"])
+        waitForSceneReady(app, receiptId: "worldmap-scene-receipt")
+        waitForMapReady(app, app.buttons["worldmap-city-district"])
         capture("worldmap-zoomed-in", app)
         // Drag to pan, then wait: two seconds later the patrol and the
-        // windmill have moved — the animated proof capture.
-        app.scrollViews["worldmap-scroll"].swipeLeft()
+        // windmill have moved — the animated proof capture. The swipe
+        // lands on the map itself (the centre of the screen is the
+        // viewport now that there is no scroll view).
+        app.swipeLeft()
         sleep(2)
         capture("worldmap-animated", app)
-        // A stage chip zooms to its region; a den there opens the march composer.
-        app.buttons["worldmap-stage-frostDens"].tap()
-        // The Frost Dens focus lands on the LIVE DEN NODES' bounds
-        // centre (§6(i)), not the biome's empty geometric centre.
-        // The dens gate waits for a den node to be hittable before
-        // the capture — never empty snow again.
+        // Back to World framing, then a tap on the Frost Dens region
+        // label focuses the live den cluster (§6(i)) — the label is
+        // the map-native dens trigger now that the expansion strip
+        // is gone. The receipt (Dens mode) requires the focused den
+        // cluster + a marker + a reachable route.
+        app.buttons["worldmap-zoom-world"].tap()
+        waitForPillActive(app.buttons["worldmap-zoom-world"])
+        let densLabel = app.buttons["worldmap-region-frostDens"]
+        XCTAssertTrue(densLabel.waitForExistence(timeout: 10),
+                      "the Frost Dens label must exist at World zoom")
+        densLabel.tap()
+        waitForSceneReady(app, receiptId: "worldmap-scene-receipt")
         waitForDensReady(app)
         capture("worldmap-wilds", app)
         let nodes = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "worldmap-node"))
-        let target = nodes.allElementsBoundByIndex.first(where: { $0.isHittable })
+        let target = nodes.allElementsBoundByIndex.first(where: { isSafelyHittable($0, in: app) })
         XCTAssertNotNil(target, "a frost den must be tappable at region zoom")
         target!.tap()
         XCTAssertTrue(app.navigationBars["Attack"].waitForExistence(timeout: 5))
         app.buttons["Cancel"].tap()
         // The capital district opens the City tab (compact badge, no nav bar).
         app.buttons["worldmap-zoom-city"].tap()
-        // The zoom + scroll animation settles ~1.25s after the tap; the
-        // district polygon is large, so its center is only hittable once
-        // the scroll has centered it (CI run 48302943892: the tap's hit
-        // point was y 455, off-screen, mid-animation). The render gate
-        // waits for it to be hittable with a stable frame, then tap.
+        // The camera settles on the capital; the district polygon is
+        // large, so its center is only hittable once the camera has
+        // settled. The receipt gates it first, then the stable frame.
         let district = app.buttons["worldmap-city-district"]
-        waitForMapReady(district)
+        waitForSceneReady(app, receiptId: "worldmap-scene-receipt")
+        waitForMapReady(app, district)
         district.tap()
         XCTAssertTrue(app.staticTexts["Emberhold"].waitForExistence(timeout: 5))
     }
@@ -251,7 +274,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Sunfield Farm — Lv 2 · Stage 1"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Sunfield Farm — Lv 3 · Stage 2"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Sunfield Farm — Lv 5 · Stage 3"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["District ground — after (warm earth ≈#76543C)"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["District ground — after (seamless warm earth)"].waitForExistence(timeout: 5))
         capture("stage-side-by-side", app)
         capture("terrain-ab", app)
     }
@@ -261,11 +284,43 @@ final class RetentionAcceptanceUITests: XCTestCase {
         let app = launchApp(["--emberfall-acceptance", "--show-troop-lab"])
         // 12 soldiers in one Inferno uniform, with role silhouettes
         // and the count labels.
-        XCTAssertTrue(app.otherElements["troop-lab"].waitForExistence(timeout: 15))
+        // The lab's identifier sits on its outer VStack, which is
+        // not an Other element — assert the header + count labels
+        // instead (CI run 48420922600).
+        XCTAssertTrue(app.staticTexts["Troop formation — one Inferno uniform, every soldier different"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Ashguard ×6"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Sparkshot Archers ×3"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Ember Riders ×3"].waitForExistence(timeout: 5))
         capture("troop-formation", app)
+    }
+
+    /// Frame-validity guard (CI run 48420922600): isHittable THROWS
+    /// ("Activation point invalid") on an off-screen element instead
+    /// of returning false, so never touch it until the frame is
+    /// non-empty and intersects the app frame.
+    private func isSafelyHittable(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        guard element.exists else { return false }
+        let f = element.frame
+        guard f.width > 0, f.height > 0, f.intersects(app.frame) else { return false }
+        return element.isHittable
+    }
+
+    /// Scene receipt gate (v2 Priority 2): wait until the 1x1 receipt
+    /// view reports "ready" — required content present, target bounds
+    /// intersecting the unobstructed map area, two completed stable
+    /// render cycles on the same target/snapshot. Fails loudly with
+    /// the receipt's diagnostics (centre/zoom, viewport, chunk
+    /// counts, entity ids) instead of capturing a blank frame.
+    private func waitForSceneReady(_ app: XCUIApplication, receiptId: String, timeout: TimeInterval = 20) {
+        let receipt = app.descendants(matching: .any)[receiptId]
+        XCTAssertTrue(receipt.waitForExistence(timeout: timeout),
+                      "scene receipt \(receiptId) must exist")
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if (receipt.value as? String) == "ready" { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTFail("scene never became ready (\(receiptId)): \(receipt.label)")
     }
 
     /// Render gate (review §6(i)): wait until the named map element
@@ -274,14 +329,14 @@ final class RetentionAcceptanceUITests: XCTestCase {
     /// has drawn. Fails loudly with diagnostics instead of capturing
     /// a blank/white frame. The AX re-resolve is slow (~3.4s), so the
     /// timeout is generous.
-    private func waitForMapReady(_ element: XCUIElement, timeout: TimeInterval = 20) {
+    private func waitForMapReady(_ app: XCUIApplication, _ element: XCUIElement, timeout: TimeInterval = 20) {
         XCTAssertTrue(element.waitForExistence(timeout: timeout),
                       "map element must exist (camera/render gate)")
         let end = Date().addingTimeInterval(timeout)
         var lastFrame: CGRect?
         var stablePolls = 0
         while Date() < end {
-            if element.isHittable {
+            if isSafelyHittable(element, in: app) {
                 let frame = element.frame
                 if let last = lastFrame, last == frame {
                     stablePolls += 1
@@ -303,7 +358,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
         let end = Date().addingTimeInterval(timeout)
         while Date() < end {
             let nodes = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "worldmap-node"))
-            if nodes.allElementsBoundByIndex.contains(where: { $0.isHittable }) { return }
+            if nodes.allElementsBoundByIndex.contains(where: { isSafelyHittable($0, in: app) }) { return }
             RunLoop.current.run(until: Date().addingTimeInterval(1))
         }
         XCTFail("no frost den node became hittable (camera/render gate)")

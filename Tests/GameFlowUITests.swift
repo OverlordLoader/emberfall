@@ -29,7 +29,11 @@ final class EmberfallUITests: XCTestCase {
         if !speedup.isHittable { app.swipeUp() }
         XCTAssertTrue(speedup.waitForExistence(timeout: 5))
         speedup.tap()
-        app.tabBars.buttons["Quests"].tap()
+        // The native tab strip is hidden on the City tab (v2 Priority
+        // 1) — navigate by the custom 8-action bar instead. (On the
+        // Wardens/Quests/Settings tabs the strip is visible, so the
+        // tabBars selectors below still hold there.)
+        app.buttons["city-bar-quests"].tap()
         let trainReward = app.buttons["claim-quest-train"]
         XCTAssertTrue(trainReward.waitForExistence(timeout: 5))
         trainReward.tap()
@@ -46,7 +50,9 @@ final class EmberfallUITests: XCTestCase {
         let welcome = app.buttons["Welcome back"]
         if welcome.waitForExistence(timeout: 3) { welcome.tap() }
         XCTAssertFalse(app.buttons["Begin"].exists)
-        app.tabBars.buttons["Wardens"].tap()
+        // Relaunch lands on the City tab, where the native tab strip
+        // is hidden — the bar again.
+        app.buttons["city-bar-wardens"].tap()
         XCTAssertTrue(app.staticTexts["Your wardens (1)"].waitForExistence(timeout: 5))
         app.tabBars.buttons["Quests"].tap()
         XCTAssertFalse(app.buttons["claim-quest-train"].exists)
