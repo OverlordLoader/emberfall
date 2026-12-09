@@ -27,6 +27,10 @@ struct MapView: View {
     @State private var baseZoomScale: CGFloat = 0.22
     @State private var fitScale: CGFloat = 0.22
     @State private var zoomMode = "Whole world"
+    /// The map viewport's size, for the bounds-based region focus
+    /// (review §6(i)): focusRegion fits the live POI bounds against
+    /// the unobstructed viewport.
+    @State private var mapViewportSize: CGSize = .zero
 
     /// The first den that can still be marched on — the March bar
     /// action's target, and the March button's enabled state.
@@ -113,8 +117,8 @@ struct MapView: View {
                     baseZoomScale = min(2.5, max(0.15, baseZoomScale * value))
                 })
             .cornerRadius(12)
-            .onAppear { fitFrom(geo) }
-            .onChange(of: geo.size) { _, _ in fitFrom(geo) }
+            .onAppear { mapViewportSize = geo.size; fitFrom(geo) }
+            .onChange(of: geo.size) { _, newSize in mapViewportSize = newSize; fitFrom(geo) }
             // Top edge: expansion strip + zoom row + the pinch hint
             // on its own line (it crowded the zoom row and squeezed
             // HOME to "HOM / E", CI run 48302943892).
@@ -185,6 +189,33 @@ struct MapView: View {
         }
     }
 
+    /// Frost Dens focus (review §6(i)): the camera target comes from
+    /// the LIVE DEN NODES' projected bounds — centroid + fit zoom via
+    /// WorldCamera.focusRegion — not from the biome's geometric centre
+    /// (mostly empty snow) and not from a scroll-view offset. The zoom
+    /// and the scroll to the nodes-centroid anchor are one camera move,
+    /// after the 0.6s zoom animation settles.
+    private func focusDens(_ proxy: ScrollViewProxy) {
+        let grid = game.mode == .offline ? 24 : 64
+        let ox = game.mode == .offline ? 0 : game.mapOriginX
+        let oy = game.mode == .offline ? 0 : game.mapOriginY
+        let pts = game.nodes.filter { !$0.defeated }.map {
+            WorldMapGeometry.project(WorldMapGeometry.densPoint(gridX: $0.x, gridY: $0.y, grid: grid, originX: ox, originY: oy))
+        }
+        let bounds = WorldCamera.bounds(of: pts.map { ($0.x, $0.y) }, padding: 80)
+        let target = WorldCamera.focusRegion(bounds: bounds,
+                                             viewportWidth: Double(mapViewportSize.width),
+                                             viewportHeight: Double(mapViewportSize.height))
+        zoomMode = "Frost Dens"
+        withAnimation(.easeInOut(duration: 0.6)) {
+            zoomScale = CGFloat(target.zoom)
+            baseZoomScale = CGFloat(target.zoom)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            proxy.scrollTo("region-dens-focus", anchor: .center)
+        }
+    }
+
     private func zoomToRegion(_ proxy: ScrollViewProxy, anchor: String, mode: String) {
         zoomMode = mode
         withAnimation(.easeInOut(duration: 0.6)) {
@@ -251,7 +282,7 @@ struct MapView: View {
                 switch state.stage {
                 case .capital: zoomToCity(proxy)
                 case .nearWilds: zoomToRegion(proxy, anchor: "region-capital", mode: "Near Wilds")
-                case .frostDens: zoomToRegion(proxy, anchor: "region-dens", mode: "Frost Dens")
+                case .frostDens: focusDens(proxy)
                 default: break
                 }
             }) { label }
@@ -262,24 +293,36 @@ struct MapView: View {
         }
     }
 
+    /// Zoom presets + on-screen zoom controls (MAP-SPEC §1). The mode
+    /// label is GONE whenever a preset is active (review §6(e)): the
+    /// active pill IS the mode indicator (highlighted + accessibility
+    /// value "active"); the label returns only in free-pan/custom-zoom
+    /// state. A region focus (Frost Dens) has no zoom-row pill — its
+    /// state lives on the expansion strip chip.
     private func zoomRow(_ theme: ThemePack, proxy: ScrollViewProxy) -> some View {
         HStack(spacing: 8) {
             Button("Whole world") { zoomToWorld(proxy) }
                 .font(.caption).bold()
                 .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(theme.surface).foregroundColor(theme.text).cornerRadius(8)
+                .background(zoomMode == "Whole world" ? theme.primary.opacity(0.25) : theme.surface)
+                .foregroundColor(theme.text).cornerRadius(8)
                 .accessibilityIdentifier("worldmap-zoom-world")
+                .accessibilityValue(zoomMode == "Whole world" ? "active" : "not active")
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
             Button("City") { zoomToCity(proxy) }
                 .font(.caption).bold()
                 .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(theme.surface).foregroundColor(theme.text).cornerRadius(8)
+                .background(zoomMode == "City" ? theme.primary.opacity(0.25) : theme.surface)
+                .foregroundColor(theme.text).cornerRadius(8)
                 .accessibilityIdentifier("worldmap-zoom-city")
+                .accessibilityValue(zoomMode == "City" ? "active" : "not active")
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
-            Text(zoomMode).font(.caption).foregroundColor(theme.textDim)
-                .accessibilityIdentifier("worldmap-zoom-label")
+            if zoomMode == "Custom" {
+                Text("Custom zoom").font(.caption).foregroundColor(theme.textDim)
+                    .accessibilityIdentifier("worldmap-zoom-label")
+            }
             Spacer()
             // On-screen zoom controls (MAP-SPEC §1): +/−/HOME from the
             // mock, plus pinch. HOME is the whole-world view.
@@ -445,7 +488,7 @@ struct MarchSheet: View {
             // below the fold in the tall composer (CI run 48362163726:
             // its hit point was y 620, off-screen, so the tap never
             // launched the march). The composer scrolls above it.
-            ThemedButton(title: "March! (\(total) troops)", enabled: total > 0 && game.actionPoints >= ActionPoints.marchCost) {
+            ThemedButton(title: "March! (\(troopCountLabel(total)))", enabled: total > 0 && game.actionPoints >= ActionPoints.marchCost) {
                 Task {
                     await game.launchMarch(troops: counts.filter { $0.value > 0 }, tier: tier, node: node,
                                            primaryCommanderId: primaryId, secondaryCommanderId: secondaryId)

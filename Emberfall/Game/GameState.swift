@@ -273,7 +273,7 @@ final class GameState: ObservableObject {
                       endsAt: q.endsAt, startsAt: q.startsAt)
         }
         let trainQueues = c.trainQueue.map { q in
-            QueueView(id: q.id, kind: "train", label: "\(q.troops.values.reduce(0, +)) troops (Tier \(q.tier))",
+            QueueView(id: q.id, kind: "train", label: "\(troopCountLabel(q.troops.values.reduce(0, +))) (Tier \(q.tier))",
                       endsAt: q.endsAt, startsAt: q.startsAt)
         }
         snapshot = CitySnapshot(resources: res, buildings: buildings, troops: troops,

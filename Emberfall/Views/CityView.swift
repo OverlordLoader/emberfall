@@ -644,7 +644,7 @@ struct TrainSheet: View {
                             .background(theme.surface)
                             .cornerRadius(10)
                         }
-                        ThemedButton(title: "Train (\(total) troops)") {
+                        ThemedButton(title: "Train (\(troopCountLabel(total)))") {
                             Task {
                                 await game.train(troops: counts.filter { $0.value > 0 }, tier: tier)
                                 SoundManager.shared.play(.march)
