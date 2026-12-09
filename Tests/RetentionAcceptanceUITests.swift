@@ -121,7 +121,11 @@ final class RetentionAcceptanceUITests: XCTestCase {
     }
 
     private func capture(_ name: String, _ app: XCUIApplication) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        // Screen capture, not app capture: XCUIApplication.screenshot()
+        // in this landscape-only app returns a 402x402pt square crop of
+        // the window, not the full frame (CI run 48262949105). The screen
+        // capture holds the whole landscape window.
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)

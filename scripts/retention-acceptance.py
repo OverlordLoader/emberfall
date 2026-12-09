@@ -11,6 +11,7 @@ import json
 import plistlib
 import struct
 import subprocess
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,13 +25,88 @@ CAPTURE_NAMES = ["city-side-panel", "queues", "troops-counter-from-queues",
                  "wilds-after-march", "troops-train"]
 
 
-def png_size(path):
-    with open(path, "rb") as f:
-        header = f.read(33)
-    if len(header) < 33 or header[:8] != b"\x89PNG\r\n\x1a\n":
+def png_content_bbox(path):
+    """Bounding box of non-black pixels in a PNG, stdlib only.
+
+    Returns (width, height, content_width, content_height). Simulator
+    PNGs are 8-bit, non-interlaced, RGB/RGBA; anything else is rejected
+    so a format change fails loudly instead of passing silently.
+    """
+    data = open(path, "rb").read()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
         raise RuntimeError(f"{path} is not a PNG")
-    width, height = struct.unpack(">II", header[16:24])
-    return width, height
+    pos = 8
+    width = height = bit_depth = color_type = interlace = None
+    idat = b""
+    while pos < len(data):
+        (length,) = struct.unpack(">I", data[pos:pos + 4])
+        ctype = data[pos + 4:pos + 8]
+        chunk = data[pos + 8:pos + 8 + length]
+        if ctype == b"IHDR":
+            width, height, bit_depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", chunk)
+        elif ctype == b"IDAT":
+            idat += chunk
+        elif ctype == b"IEND":
+            break
+        pos += 12 + length
+    if width is None:
+        raise RuntimeError(f"{path}: no IHDR")
+    if bit_depth != 8 or interlace != 0:
+        raise RuntimeError(f"{path}: unsupported PNG (bit depth {bit_depth}, interlace {interlace})")
+    channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(color_type)
+    if channels is None:
+        raise RuntimeError(f"{path}: unsupported color type {color_type}")
+    raw = zlib.decompress(idat)
+    stride = width * channels
+    prev = bytearray(stride)
+    offset = 0
+    minx = miny = None
+    maxx = maxy = None
+    for y in range(height):
+        f = raw[offset]
+        offset += 1
+        row = bytearray(raw[offset:offset + stride])
+        offset += stride
+        if f == 1:
+            for i in range(channels, stride):
+                row[i] = (row[i] + row[i - channels]) & 0xFF
+        elif f == 2:
+            for i in range(stride):
+                row[i] = (row[i] + prev[i]) & 0xFF
+        elif f == 3:
+            for i in range(stride):
+                a = row[i - channels] if i >= channels else 0
+                row[i] = (row[i] + ((a + prev[i]) >> 1)) & 0xFF
+        elif f == 4:
+            for i in range(stride):
+                a = row[i - channels] if i >= channels else 0
+                b = prev[i]
+                c = prev[i - channels] if i >= channels else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                row[i] = (row[i] + pr) & 0xFF
+        elif f != 0:
+            raise RuntimeError(f"{path}: bad PNG filter {f}")
+        for x in range(width):
+            base = x * channels
+            if channels >= 3:
+                lum = (row[base] * 299 + row[base + 1] * 587 + row[base + 2] * 114) // 1000
+            else:
+                lum = row[base]
+            if lum > 12:
+                if minx is None:
+                    minx = maxx = x
+                    miny = maxy = y
+                else:
+                    minx = min(minx, x)
+                    maxx = max(maxx, x)
+                    miny = min(miny, y)
+                    maxy = max(maxy, y)
+        prev = row
+    if minx is None:
+        raise RuntimeError(f"{path}: image is entirely black")
+    return width, height, maxx - minx + 1, maxy - miny + 1
 
 
 def check_landscape(evidence):
@@ -48,12 +124,17 @@ def check_landscape(evidence):
     if missing:
         raise RuntimeError(f"landscape check: missing captures: {missing}")
     for name, path in found.items():
-        width, height = png_size(path)
-        if height > width:
+        # The gate is CONTENT, not file dimensions: an app-window capture
+        # in this landscape-only app came back as a 402x402pt square crop
+        # inside a 2622x1206 frame (CI run 48262949105) while still passing
+        # a width > height check. A real full-frame capture fills the
+        # frame; a cropped one does not.
+        width, height, cw, ch = png_content_bbox(path)
+        if cw < 0.8 * width or ch < 0.8 * height:
             raise RuntimeError(
-                f"landscape check: {name} is portrait ({width}x{height}); "
-                "portrait screenshots do not count as visual proof")
-        print(f"landscape check: {name} {width}x{height} OK")
+                f"landscape check: {name} is cropped ({width}x{height} file, "
+                f"content only {cw}x{ch}); the full landscape window is not in the capture")
+        print(f"landscape check: {name} {width}x{height} content {cw}x{ch} OK")
 
 
 def run(*args):
