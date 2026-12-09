@@ -28,7 +28,8 @@ CAPTURE_NAMES = ["city-hud", "city-hud-expanded", "city-build-mode",
                  "commander-detail-after-actions", "march-composer",
                  "wilds-after-march", "troops-train",
                  "worldmap-zoomed-out", "worldmap-zoomed-in",
-                 "worldmap-animated", "worldmap-wilds"]
+                 "worldmap-animated", "worldmap-wilds",
+                 "stage-side-by-side", "terrain-ab", "troop-formation"]
 
 
 def png_content_bbox(path):

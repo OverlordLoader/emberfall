@@ -30,17 +30,25 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Emberhold"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["city-hero-chip"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["city-builder-status"].waitForExistence(timeout: 5))
+        // §5.4: AP lives in the top band badge, and the next unlock
+        // and the active march are always visible (continuous play).
+        XCTAssertTrue(app.staticTexts["AP 100/100"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-next-unlock"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.otherElements["active-march-strip"].waitForExistence(timeout: 5))
         // The quest strip starts collapsed: the quest title only.
         // (The title is the quest card BUTTON's label, not a separate
         // StaticText — a bare Text as a Button label exposes only the
         // button in the AX tree, CI run 48290609287 hierarchy.)
         XCTAssertTrue(app.buttons["city-quest-card"].waitForExistence(timeout: 5))
-        // Bottom action bar + zoom controls, on screen.
-        XCTAssertTrue(app.buttons["city-bar-build"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["city-bar-army"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["city-bar-research"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["city-bar-alliance"].waitForExistence(timeout: 5))
+        // Bottom action bar (§5.4 eight) + zoom controls, on screen.
+        XCTAssertTrue(app.buttons["city-bar-city"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["city-bar-world"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-bar-build"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-bar-train"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-bar-march"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-bar-wardens"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-bar-alliance"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-bar-quests"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["city-zoom-in"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["city-zoom-out"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["city-zoom-home"].waitForExistence(timeout: 5))
@@ -69,10 +77,11 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Build"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Sunfield Farm"].waitForExistence(timeout: 5))
         app.buttons["Cancel"].tap()
-        // Build mode off again, then the World switch.
+        // Build mode off again, then the World switch (no nav bar
+        // on the World tab any more — §5.4 layout, the map is the tab).
         app.buttons["city-bar-build"].tap()
         app.buttons["city-bar-world"].tap()
-        XCTAssertTrue(app.navigationBars["World Map"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.scrollViews["worldmap-scroll"].waitForExistence(timeout: 5))
     }
 
     func testQueuesScreen() {
@@ -149,9 +158,13 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(increment.waitForExistence(timeout: 5))
         increment.tap()
         increment.tap()
+        // The formation preview appears once troops are picked: the
+        // army as soldiers, with the real count label.
+        XCTAssertTrue(app.otherElements["formation-infantry"].waitForExistence(timeout: 5))
         app.buttons["march-go"].tap()
         XCTAssertFalse(app.buttons["march-go"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["90 / 100 AP"].waitForExistence(timeout: 5))
+        // AP 100 -> 90, now in the top band badge (§5.4: no AP rail).
+        XCTAssertTrue(app.staticTexts["AP 90/100"].waitForExistence(timeout: 5))
         capture("wilds-after-march", app)
     }
 
@@ -164,7 +177,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Inferno locked — Needs Academy Lv 5 (now Lv 4)"].waitForExistence(timeout: 5))
         capture("troops-train", app)
         app.buttons["Cancel"].tap()
-        XCTAssertTrue(app.buttons["city-bar-army"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-bar-train"].waitForExistence(timeout: 5))
     }
 
     func testWorldMap() {
@@ -183,12 +196,20 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Unlocks with Alliance (Package B)"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.scrollViews["worldmap-scroll"].waitForExistence(timeout: 5))
         // Zoomed out: the whole world — city district, wilds, locked regions.
+        // The active pill IS the mode indicator (§6(e)): no duplicate
+        // mode label while a preset is active. The render gate waits
+        // for the district to be hittable with a stable frame before
+        // the capture fires — never a blank frame (§6(i)).
         app.buttons["worldmap-zoom-world"].tap()
-        expectLabel(app.staticTexts["worldmap-zoom-label"], "Whole world")
+        waitForPillActive(app.buttons["worldmap-zoom-world"])
+        XCTAssertFalse(app.staticTexts["worldmap-zoom-label"].exists)
+        waitForMapReady(app.buttons["worldmap-city-district"])
         capture("worldmap-zoomed-out", app)
         // Zoomed in: the capital district fills the frame.
         app.buttons["worldmap-zoom-city"].tap()
-        expectLabel(app.staticTexts["worldmap-zoom-label"], "City")
+        waitForPillActive(app.buttons["worldmap-zoom-city"])
+        XCTAssertFalse(app.staticTexts["worldmap-zoom-label"].exists)
+        waitForMapReady(app.buttons["worldmap-city-district"])
         capture("worldmap-zoomed-in", app)
         // Drag to pan, then wait: two seconds later the patrol and the
         // windmill have moved — the animated proof capture.
@@ -197,12 +218,11 @@ final class RetentionAcceptanceUITests: XCTestCase {
         capture("worldmap-animated", app)
         // A stage chip zooms to its region; a den there opens the march composer.
         app.buttons["worldmap-stage-frostDens"].tap()
-        expectLabel(app.staticTexts["worldmap-zoom-label"], "Frost Dens")
-        // The region scroll fires 1.0s after the tap; let it settle so
-        // the capture shows the dens, not the pre-scroll snow (run
-        // 48341050804: the wilds shot was empty snow, captured early).
-        settle(seconds: 2)
-        // Verification shot (c): panned to a wilds area with an outpost.
+        // The Frost Dens focus lands on the LIVE DEN NODES' bounds
+        // centre (§6(i)), not the biome's empty geometric centre.
+        // The dens gate waits for a den node to be hittable before
+        // the capture — never empty snow again.
+        waitForDensReady(app)
         capture("worldmap-wilds", app)
         let nodes = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "worldmap-node"))
         let target = nodes.allElementsBoundByIndex.first(where: { $0.isHittable })
@@ -213,15 +233,93 @@ final class RetentionAcceptanceUITests: XCTestCase {
         // The capital district opens the City tab (compact badge, no nav bar).
         app.buttons["worldmap-zoom-city"].tap()
         // The zoom + scroll animation settles ~1.25s after the tap; the
-        // district button is huge, so its center is only hittable once
+        // district polygon is large, so its center is only hittable once
         // the scroll has centered it (CI run 48302943892: the tap's hit
-        // point was y 455, off-screen, mid-animation). Let the scroll
-        // settle, then tap directly (see the plot tap above: polling
-        // the frame is too slow, ~3.4s per AX re-resolve).
+        // point was y 455, off-screen, mid-animation). The render gate
+        // waits for it to be hittable with a stable frame, then tap.
         let district = app.buttons["worldmap-city-district"]
-        settle(seconds: 3)
+        waitForMapReady(district)
         district.tap()
         XCTAssertTrue(app.staticTexts["Emberhold"].waitForExistence(timeout: 5))
+    }
+
+    func testStageLab() {
+        continueAfterFailure = false
+        let app = launchApp(["--emberfall-acceptance", "--show-stage-lab"])
+        // Same-type side-by-side: Farm at Lv 2 / 3 / 5, plus the
+        // stage 2/3 cluster. The terrain A/B is on the same screen.
+        XCTAssertTrue(app.staticTexts["Sunfield Farm — Lv 2 · Stage 1"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Sunfield Farm — Lv 3 · Stage 2"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Sunfield Farm — Lv 5 · Stage 3"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["District ground — after (warm earth ≈#76543C)"].waitForExistence(timeout: 5))
+        capture("stage-side-by-side", app)
+        capture("terrain-ab", app)
+    }
+
+    func testTroopLab() {
+        continueAfterFailure = false
+        let app = launchApp(["--emberfall-acceptance", "--show-troop-lab"])
+        // 12 soldiers in one Inferno uniform, with role silhouettes
+        // and the count labels.
+        XCTAssertTrue(app.otherElements["troop-lab"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Ashguard ×6"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Sparkshot Archers ×3"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Ember Riders ×3"].waitForExistence(timeout: 5))
+        capture("troop-formation", app)
+    }
+
+    /// Render gate (review §6(i)): wait until the named map element
+    /// exists, is hittable (rendered and on screen), and its frame is
+    /// stable across two polls — the camera has settled and the canvas
+    /// has drawn. Fails loudly with diagnostics instead of capturing
+    /// a blank/white frame. The AX re-resolve is slow (~3.4s), so the
+    /// timeout is generous.
+    private func waitForMapReady(_ element: XCUIElement, timeout: TimeInterval = 20) {
+        XCTAssertTrue(element.waitForExistence(timeout: timeout),
+                      "map element must exist (camera/render gate)")
+        let end = Date().addingTimeInterval(timeout)
+        var lastFrame: CGRect?
+        var stablePolls = 0
+        while Date() < end {
+            if element.isHittable {
+                let frame = element.frame
+                if let last = lastFrame, last == frame {
+                    stablePolls += 1
+                    if stablePolls >= 2 { return }
+                } else {
+                    stablePolls = 0
+                }
+                lastFrame = frame
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        XCTFail("map element never became hittable with a stable frame (camera/render gate)")
+    }
+
+    /// Render gate for the Frost Dens capture (review §6(i)): at least
+    /// one den node must be hittable (rendered and on screen) before
+    /// the capture fires — otherwise the shot is empty snow again.
+    private func waitForDensReady(_ app: XCUIApplication, timeout: TimeInterval = 20) {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            let nodes = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "worldmap-node"))
+            if nodes.allElementsBoundByIndex.contains(where: { $0.isHittable }) { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+        }
+        XCTFail("no frost den node became hittable (camera/render gate)")
+    }
+
+    /// Wait for a zoom preset pill to report "active" (review §6(e):
+    /// the active pill IS the mode indicator). Polls the accessibility
+    /// value; the AX re-resolve is slow, so the timeout is generous.
+    private func waitForPillActive(_ pill: XCUIElement, timeout: TimeInterval = 10) {
+        XCTAssertTrue(pill.waitForExistence(timeout: timeout))
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if (pill.value as? String) == "active" { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTFail("zoom pill never reported active: \(pill.identifier)")
     }
 
     /// Run the runloop for a fixed duration, letting a camera scroll
@@ -234,20 +332,6 @@ final class RetentionAcceptanceUITests: XCTestCase {
     private func dismissWelcomeBack(_ app: XCUIApplication) {
         let welcome = app.buttons["Welcome back"]
         if welcome.waitForExistence(timeout: 3) { welcome.tap() }
-    }
-
-    private func expectLabel(_ element: XCUIElement, _ text: String, timeout: TimeInterval = 5) {
-        // Poll the label directly. The NSPredicate expectation
-        // (label == ...) is flaky for StaticText: it failed in CI run
-        // 48322979969 even though the AX dump shows the label IS the
-        // expected text ("Whole world"). A direct .label read is
-        // reliable.
-        XCTAssertTrue(element.waitForExistence(timeout: timeout))
-        let end = Date().addingTimeInterval(timeout)
-        while Date() < end && element.label != text {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
-        }
-        XCTAssertEqual(element.label, text)
     }
 
     private func capture(_ name: String, _ app: XCUIApplication) {

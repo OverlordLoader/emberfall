@@ -978,10 +978,19 @@ struct WorldMapCanvas: View {
         let block = BuildingBlock(key: b.type, level: b.level, size: size, showLevel: showDetail)
             .offset(x: ground.x - size / 2, y: ground.y - size)
         if let select = onSelectBuilding {
-            Button(action: { select(b) }) { block }
-                .buttonStyle(.plain)
+            // A high-priority tap gesture, not a Button: a Button
+            // inside the scaled ScrollView does not reliably fire
+            // (the district-marker fix, CI runs 48290609287 through
+            // 48341050804) — and the Citadel must be tappable, on the
+            // City tab for players and for the GameFlow journey
+            // (review addendum fix 10). The button trait keeps it
+            // discoverable as a button for tests and VoiceOver.
+            block
+                .contentShape(Rectangle())
+                .highPriorityGesture(TapGesture().onEnded { select(b) })
                 .accessibilityIdentifier("worldmap-building-\(b.type.rawValue)")
                 .accessibilityLabel("\(ThemePack.active.building(b.type).name), level \(b.level)")
+                .accessibilityAddTraits(.isButton)
         } else {
             block
         }
@@ -1867,30 +1876,30 @@ struct StageLabView: View {
 
     var body: some View {
         let theme = ThemePack.active
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("Building stages — same type, same light, same scale")
                 .font(.headline).foregroundColor(theme.text)
-            Text("Stage 1: Lv 1–2 · Stage 2: Lv 3–4 · Stage 3: Lv 5 (max Lv 5) — a stage changes the silhouette, detail, gold and glow")
+            Text("Stage 1: Lv 1–2 · Stage 2: Lv 3–4 · Stage 3: Lv 5 (max Lv 5)")
                 .font(.caption).foregroundColor(theme.textDim)
             // Farm at Lv 2 / 3 / 5 — the same type at all three stages.
             HStack(alignment: .bottom, spacing: 28) {
-                stageCell(key: .farm, level: 2, stage: 1, size: 110, theme: theme)
-                stageCell(key: .farm, level: 3, stage: 2, size: 110, theme: theme)
-                stageCell(key: .farm, level: 5, stage: 3, size: 110, theme: theme)
+                stageCell(key: .farm, level: 2, stage: 1, size: 96, theme: theme)
+                stageCell(key: .farm, level: 3, stage: 2, size: 96, theme: theme)
+                stageCell(key: .farm, level: 5, stage: 3, size: 96, theme: theme)
             }
             .frame(maxWidth: .infinity)
             // A stage 2/3 cluster across types.
             HStack(alignment: .bottom, spacing: 20) {
-                stageCell(key: .citadel, level: 5, stage: 3, size: 76, theme: theme)
-                stageCell(key: .barracks, level: 3, stage: 2, size: 76, theme: theme)
-                stageCell(key: .academy, level: 4, stage: 2, size: 76, theme: theme)
-                stageCell(key: .farm, level: 3, stage: 2, size: 76, theme: theme)
+                stageCell(key: .citadel, level: 5, stage: 3, size: 64, theme: theme)
+                stageCell(key: .barracks, level: 3, stage: 2, size: 64, theme: theme)
+                stageCell(key: .academy, level: 4, stage: 2, size: 64, theme: theme)
+                stageCell(key: .farm, level: 3, stage: 2, size: 64, theme: theme)
             }
             .frame(maxWidth: .infinity)
             terrainAB(theme)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.background)
         .accessibilityIdentifier("stage-lab")
@@ -1945,7 +1954,7 @@ struct StageLabView: View {
                 }
                 context.transform = saved
             }
-            .frame(width: 200, height: 100)
+            .frame(width: 160, height: 80)
             Text(label).font(.caption2).foregroundColor(theme.textDim)
         }
     }

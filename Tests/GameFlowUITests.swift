@@ -54,18 +54,51 @@ final class EmberfallUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Purchases aren't available yet. You can keep playing for free."].waitForExistence(timeout: 5))
         capture("settings", app)
         app.tabBars.buttons["City"].tap()
-        // The shipped fresh realm places its Citadel at slot 27.
-        let citadelElements = app.otherElements.matching(identifier: "slot:27")
-        XCTAssertTrue(citadelElements.firstMatch.waitForExistence(timeout: 5))
-        // SpriteKit exposes both the zero-size building container and its
-        // visible tile with this name. Tap the actual on-screen hit target.
-        guard let citadelTile = citadelElements.allElementsBoundByIndex.first(where: { $0.isHittable }) else {
-            XCTFail("The saved Citadel must have a visible, tappable tile")
-            return
-        }
-        citadelTile.tap()
+        // The Citadel is a canvas building now (Step 1: the City tab
+        // is the isometric world, not the SpriteKit scene) — the old
+        // slot:27 node is gone, and no game code is edited to bring
+        // it back. Retarget to the canvas Citadel (review addendum
+        // fix 10).
+        // (1) Wait for the world renderer/camera: the Citadel exists
+        // AND is hittable — the canvas has drawn and the camera has
+        // settled on the capital.
+        let citadel = app.buttons["worldmap-building-citadel"]
+        XCTAssertTrue(citadel.waitForExistence(timeout: 15),
+                      "the canvas Citadel must exist once the world renderer is ready")
+        XCTAssertTrue(waitForHittable(citadel, timeout: 20),
+                      "the Citadel must become hittable once the camera settles on the capital")
+        // (3) Tap the actual Citadel.
+        citadel.tap()
+        // (4) The selection opens the Citadel's detail: the building
+        // name and its contextual action (an upgrade button, or the
+        // max-level note at max level — level-independent, since the
+        // fresh realm's Citadel level is not the acceptance seed's).
         XCTAssertTrue(app.staticTexts["Ember Citadel"].waitForExistence(timeout: 5))
+        let upgrade = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Upgrade to Lv")).firstMatch
+        XCTAssertTrue(upgrade.waitForExistence(timeout: 5) || app.staticTexts["Max level reached"].exists,
+                      "the Citadel detail must show its contextual action")
         capture("citadel-detail-after-relaunch", app)
+        // (5) The canvas is still interactive after the tap: dismiss
+        // the detail and the bottom bar is reachable — the tap did
+        // not become a pan or a placement command.
+        app.swipeDown()
+        XCTAssertTrue(app.buttons["city-bar-train"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-bar-train"].isHittable,
+                      "the bottom bar must be reachable after the Citadel tap")
+        XCTAssertFalse(app.staticTexts["Build mode — tap a plot to build, or a building to select it."].exists,
+                       "the tap must not have entered build mode")
+    }
+
+    /// Poll until the element is hittable (rendered and on screen),
+    /// or fail after the timeout. Existence alone is not enough: the
+    /// camera may still be settling and the element off-screen.
+    private func waitForHittable(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if element.isHittable { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        return element.isHittable
     }
 
     private func capture(_ name: String, _ app: XCUIApplication) {
