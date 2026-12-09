@@ -585,7 +585,9 @@ final class LocalSim: ObservableObject {
         guard currentAP() >= ActionPoints.marchCost else { return false }
         let primaryId = primaryCommanderId ?? state.marchPrimaryId
         let secondaryId = secondaryCommanderId ?? state.marchSecondaryId
-        guard primaryId != secondaryId else { return false }
+        // Two different wardens may lead; either slot may be empty — but
+        // never the same warden in both slots.
+        guard primaryId == nil || secondaryId == nil || primaryId != secondaryId else { return false }
         if let p = primaryId, state.commanders.first(where: { $0.id == p }) == nil { return false }
         if let s = secondaryId, state.commanders.first(where: { $0.id == s }) == nil { return false }
         state.actionPoints = currentAP() - ActionPoints.marchCost
@@ -886,7 +888,7 @@ final class LocalSim: ObservableObject {
     func setMarchCommanders(primaryId: String?, secondaryId: String?) -> Bool {
         if let p = primaryId, state.commanders.first(where: { $0.id == p }) == nil { return false }
         if let s = secondaryId, state.commanders.first(where: { $0.id == s }) == nil { return false }
-        guard primaryId != secondaryId else { return false }
+        guard primaryId == nil || secondaryId == nil || primaryId != secondaryId else { return false }
         state.marchPrimaryId = primaryId
         state.marchSecondaryId = secondaryId
         save(); objectWillChange.send()
