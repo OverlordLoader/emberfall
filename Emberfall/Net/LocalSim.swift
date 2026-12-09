@@ -979,8 +979,10 @@ final class LocalSim: ObservableObject {
                                       returning: false, returnsAt: nil,
                                       primaryCommanderId: "acc-pyra",
                                       secondaryCommanderId: "acc-kaelis")]
-            state.troops["2"]?["infantry"] = max(0, (state.troops["2"]?["infantry"] ?? 0) - 15)
-            state.troops["2"]?["archers"] = max(0, (state.troops["2"]?["archers"] ?? 0) - 5)
+            var t2 = state.troops["2"] ?? [:]
+            t2["infantry"] = max(0, (t2["infantry"] ?? 0) - 15)
+            t2["archers"] = max(0, (t2["archers"] ?? 0) - 5)
+            state.troops["2"] = t2
         }
         state.onboardingDone = true
         state.onboardingStep = 3
