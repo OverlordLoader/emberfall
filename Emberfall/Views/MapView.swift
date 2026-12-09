@@ -165,6 +165,7 @@ struct MarchSheet: View {
                 Text("This den fields mostly \(theme.troop(dominant).name) — \(theme.troop(counter).name) are strong against them.")
                     .font(.caption).foregroundColor(theme.gold)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("march-counter-hint")
                 // MATCH 4: the AP cost, stated before the player commits.
                 HStack(spacing: 6) {
@@ -179,6 +180,7 @@ struct MarchSheet: View {
                     Text("Scouts warn this pack has beaten you \(losses)×. Bring more troops — or find an easier den.")
                         .font(.caption).foregroundColor(theme.gold)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
                     ForEach(1...game.maximumTroopTier, id: \.self) { t in

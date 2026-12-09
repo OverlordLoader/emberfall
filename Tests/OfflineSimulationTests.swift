@@ -265,6 +265,7 @@ struct OfflineSimulationTests {
         let (cmds, _) = try fixture {
             $0.commanders = [Commander(id: "cmd-1", key: "Bram", level: 1, xp: 0, stars: 1,
                                        rarity: CommanderRarity.common.rawValue)]
+            $0.inventory[CommanderProgression.materialKey(for: "Bram")] = 30
         }
         expect(cmds.grantCommanderXP(id: "cmd-1", amount: 250), "XP grant accepted")
         let bram = cmds.state.commanders[0]
@@ -286,7 +287,6 @@ struct OfflineSimulationTests {
         // Skill upgrades spend commander-specific tomes + gold.
         let matKey = CommanderProgression.materialKey(for: "Bram")
         expect(matKey == "tome_bram", "material key is the commander slug")
-        cmds.state.inventory[matKey] = 30
         expect(cmds.upgradeCommanderSkill(id: "cmd-1", slot: 0), "skill upgrade spends tomes")
         expect(cmds.state.commanders[0].skills[0] == 2, "first skill rises to level 2")
         expect(cmds.state.inventory[matKey] == 20, "skill upgrade costs 10 tomes at level 2")
@@ -335,11 +335,17 @@ struct OfflineSimulationTests {
         expect(gating.maxTier() == 1, "research alone does not unlock tier 2 without the Academy")
         expect(gating.tierLockReason(tier: 2) == "Needs Academy Lv 3 (now Lv 0)", "tier 2 lock names the Academy level")
         expect(!gating.train(troops: [.infantry: 5], tier: 2), "tier 2 training rejected below Academy 3")
-        gating.state.buildings.append(LocalSim.BuildingRec(id: "acc", type: "academy", level: 3, slot: 5, state: "active"))
-        expect(gating.maxTier() == 2, "Academy 3 plus research unlocks tier 2")
-        expect(gating.tierLockReason(tier: 3)?.contains("Academy Lv 5") == true, "tier 3 lock names Academy 5")
-        gating.state.buildings[1].level = 5
-        expect(gating.maxTier() == 3, "Academy 5 plus research unlocks tier 3")
+        let (gating3, _) = try fixture {
+            $0.research = ["tier2_arms", "inferno_arms"]
+            $0.buildings.append(LocalSim.BuildingRec(id: "acc", type: "academy", level: 3, slot: 5, state: "active"))
+        }
+        expect(gating3.maxTier() == 2, "Academy 3 plus research unlocks tier 2")
+        expect(gating3.tierLockReason(tier: 3)?.contains("Academy Lv 5") == true, "tier 3 lock names Academy 5")
+        let (gating5, _) = try fixture {
+            $0.research = ["tier2_arms", "inferno_arms"]
+            $0.buildings.append(LocalSim.BuildingRec(id: "acc", type: "academy", level: 5, slot: 5, state: "active"))
+        }
+        expect(gating5.maxTier() == 3, "Academy 5 plus research unlocks tier 3")
 
         // Commanders earn victory XP when they lead a march.
         let (led, _) = try fixture {
@@ -372,10 +378,12 @@ struct OfflineSimulationTests {
         let apNode = ap.state.nodes[0]
         expect(ap.launchMarch(troops: [.infantry: 5], tier: 1, nodeId: apNode.id), "march launches on a full bar")
         expect(ap.currentAP() == 90, "march spends exactly 10 AP")
-        ap.state.actionPoints = 5
-        ap.state.apUpdatedAt = now
-        expect(!ap.launchMarch(troops: [.infantry: 5], tier: 1, nodeId: ap.state.nodes[1].id), "march rejected below 10 AP")
-        expect(ap.state.marches.count == 1, "rejected march leaves no march behind")
+        let (apLow, _) = try fixture {
+            $0.actionPoints = 5
+            $0.apUpdatedAt = now
+        }
+        expect(!apLow.launchMarch(troops: [.infantry: 5], tier: 1, nodeId: apLow.state.nodes[0].id), "march rejected below 10 AP")
+        expect(apLow.state.marches.isEmpty, "rejected march leaves no march behind")
         // Regen is exact across a relaunch: 90 AP + 10 minutes away = 92.
         let (apRegen, apRegenURL) = try fixture {
             $0.actionPoints = 90

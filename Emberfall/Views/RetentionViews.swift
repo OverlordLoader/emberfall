@@ -119,20 +119,21 @@ struct APBarView: View {
 
     var body: some View {
         let theme = ThemePack.active
-        HStack(spacing: 8) {
-            Image(systemName: "bolt.fill").foregroundColor(theme.gold)
-            Text("Action Points").font(.caption).bold().foregroundColor(theme.text)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: "bolt.fill").foregroundColor(theme.gold)
+                Text("Action Points").font(.caption).bold().foregroundColor(theme.text)
+                Spacer()
+                Text("\(game.actionPoints) / \(ActionPoints.cap) AP")
+                    .font(.caption).bold().foregroundColor(theme.text)
+                    .monospacedDigit()
+                    .accessibilityIdentifier("ap-bar")
+                Text(game.apFullInSeconds <= 0 ? "Full" : "Full in \(fmtCountdown(to: Date().addingTimeInterval(game.apFullInSeconds)))")
+                    .font(.caption2).foregroundColor(theme.textDim)
+                    .monospacedDigit()
+            }
             ProgressView(value: Double(game.actionPoints), total: Double(ActionPoints.cap))
                 .tint(theme.gold)
-                .frame(maxWidth: 120)
-            Text("\(game.actionPoints) / \(ActionPoints.cap) AP")
-                .font(.caption).bold().foregroundColor(theme.text)
-                .monospacedDigit()
-                .accessibilityIdentifier("ap-bar")
-            Spacer()
-            Text(game.apFullInSeconds <= 0 ? "Full" : "Full in \(fmtCountdown(to: Date().addingTimeInterval(game.apFullInSeconds)))")
-                .font(.caption2).foregroundColor(theme.textDim)
-                .monospacedDigit()
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 8)
@@ -152,11 +153,14 @@ struct CounterLegendView: View {
                 let def = theme.troop(type)
                 let strong = TroopCounters.strongAgainst(type)
                 let weak = TroopCounters.weakAgainst(type)
-                HStack(spacing: 6) {
+                HStack(alignment: .top, spacing: 6) {
                     Image(systemName: def.icon).foregroundColor(theme.primary).frame(width: 22)
-                    Text(def.name).font(.caption).bold().foregroundColor(theme.text)
-                    Text("beats \(theme.troop(strong).name) • loses to \(theme.troop(weak).name)")
-                        .font(.caption).foregroundColor(theme.textDim)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(def.name).font(.caption).bold().foregroundColor(theme.text)
+                        Text("beats \(theme.troop(strong).name) • loses to \(theme.troop(weak).name)")
+                            .font(.caption).foregroundColor(theme.textDim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             Text("Siege engines smash fortified dens but cavalry runs them down.")

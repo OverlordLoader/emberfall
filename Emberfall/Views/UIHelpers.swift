@@ -89,7 +89,8 @@ struct CostLine: View {
                 if v > 0, let kind = ResourceKind(rawValue: k) {
                     HStack(spacing: 2) {
                         themedImage(theme.resourceIcon(kind), systemFallback: kind.icon, size: 12)
-                        Text("\(v)").font(.caption2)
+                        Text(short(v)).font(.caption2)
+                            .lineLimit(1)
                     }.foregroundColor(theme.textDim)
                 }
             }
@@ -99,6 +100,12 @@ struct CostLine: View {
                 Text(fmtTime(cost.seconds)).font(.caption2)
             }.foregroundColor(theme.textDim)
         }
+    }
+
+    /// Compact costs so four-figure amounts never wrap mid-number in a row.
+    private func short(_ v: Int) -> String {
+        if v >= 1000 { return String(format: "%.1fK", Double(v) / 1000) }
+        return "\(v)"
     }
 }
 

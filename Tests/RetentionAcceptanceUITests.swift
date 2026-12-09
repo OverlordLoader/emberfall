@@ -40,11 +40,11 @@ final class RetentionAcceptanceUITests: XCTestCase {
         dismissWelcomeBack(app)
         // The first warden's detail sheet opens on launch.
         XCTAssertTrue(app.staticTexts["Level cap Lv 50 at 5★"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["40 / 1200 XP"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["40 / 1,200 XP"].waitForExistence(timeout: 5))
         capture("commander-detail", app)
         // Drill: +50 XP for 100 food.
         app.buttons["commander-drill"].tap()
-        XCTAssertTrue(app.staticTexts["90 / 1200 XP"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["90 / 1,200 XP"].waitForExistence(timeout: 5))
         // Skill upgrade: Ember Slash 3 -> 4 with tomes + gold.
         app.buttons["skill-upgrade-0"].tap()
         XCTAssertTrue(app.staticTexts["Lv 4/5 • Tomes 5/25 • 500 gold"].waitForExistence(timeout: 5))
