@@ -448,6 +448,10 @@ struct WorldMapCanvas: View {
     @Binding var selectedNode: NodeView?
     /// Tap the district to open the City tab (World Map tab only).
     var onOpenCity: () -> Void = {}
+    /// Tap the Frost Dens region label to focus the dens (World Map
+    /// tab only — the region label is the map-native way to reach the
+    /// dens now that the expansion strip is gone).
+    var onFocusDens: (() -> Void)? = nil
     /// Tap a building to select it — contextual info, only after
     /// selection (City tab only). When nil the district is one button.
     var onSelectBuilding: ((BuildingView) -> Void)? = nil
@@ -1161,18 +1165,36 @@ struct WorldMapCanvas: View {
         }
     }
 
+    @ViewBuilder
     private func regionLabel(for stage: WorldMapExpansion.Stage, at rect: CGRect, subtitle: String) -> some View {
         // `rect` is in cells; the label sits at the region's projected
         // bounding box, offset in projected points.
         let bounds = WorldMapGeometry.projectedRect(for: rect)
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(stage.title).font(.headline).bold().foregroundColor(.white)
-                .shadow(color: .black.opacity(0.6), radius: 2)
-            Text(subtitle).font(.caption).foregroundColor(.white.opacity(0.85))
-                .shadow(color: .black.opacity(0.6), radius: 2)
+        if stage == .frostDens, onFocusDens != nil {
+            // The Frost Dens label is the map-native way to focus the
+            // dens (v2 Priority 1: the expansion strip is gone). A
+            // high-priority gesture, like the district tap — a plain
+            // tap inside the scaled canvas does not reliably fire.
+            VStack(alignment: .leading, spacing: 2) {
+                Text(stage.title).font(.headline).bold().foregroundColor(.white)
+                    .shadow(color: .black.opacity(0.6), radius: 2)
+                Text(subtitle).font(.caption).foregroundColor(.white.opacity(0.85))
+                    .shadow(color: .black.opacity(0.6), radius: 2)
+            }
+            .offset(x: bounds.minX + 14, y: bounds.minY + 10)
+            .accessibilityIdentifier("worldmap-region-\(stage.rawValue)")
+            .highPriorityGesture(TapGesture().onEnded { onFocusDens?() })
+            .accessibilityAddTraits(.isButton)
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(stage.title).font(.headline).bold().foregroundColor(.white)
+                    .shadow(color: .black.opacity(0.6), radius: 2)
+                Text(subtitle).font(.caption).foregroundColor(.white.opacity(0.85))
+                    .shadow(color: .black.opacity(0.6), radius: 2)
+            }
+            .offset(x: bounds.minX + 14, y: bounds.minY + 10)
+            .accessibilityIdentifier("worldmap-region-\(stage.rawValue)")
         }
-        .offset(x: bounds.minX + 14, y: bounds.minY + 10)
-        .accessibilityIdentifier("worldmap-region-\(stage.rawValue)")
     }
 
     /// A locked region: greyed out, lock icon, requirement — never a

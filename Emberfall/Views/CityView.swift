@@ -26,9 +26,19 @@ struct CityView: View {
     /// world is the default view. Expanding shows the next unlock,
     /// streak and economy (the old side panel's content, compact).
     @State private var questExpanded = false
-    /// Camera state: the world canvas is drawn at world size and scaled.
-    @State private var zoomScale: CGFloat = CGFloat(WorldCamera.defaultCityZoom)
-    @State private var baseZoomScale: CGFloat = CGFloat(WorldCamera.defaultCityZoom)
+    /// One deterministic camera (v2 Priority 1): centre (canvas
+    /// coords) + zoom + mode, shared with the World Map tab's camera
+    /// contract. The canvas is positioned by MapCamera.offset; pan
+    /// and pinch write this state; presets set it directly. No
+    /// ScrollViewReader, no delayed scrollTo.
+    @State private var cameraCenter: CGPoint = CGPoint(x: 4096, y: 2048)
+    @State private var cameraZoom: CGFloat = CGFloat(WorldCamera.defaultCityZoom)
+    @State private var cameraMode = "City"
+    @State private var mapViewportSize: CGSize = .zero
+    @State private var visibleWorldRect: CGRect = CGRect(x: 0, y: 0, width: 8192, height: 4096)
+    @StateObject private var receipt = SceneReceipt()
+    @State private var dragAnchor: CGPoint? = nil
+    @State private var pinchBaseZoom: CGFloat? = nil
     /// Opens the all-queues screen (presented as a sheet by RootView).
     var onShowQueues: () -> Void = {}
     /// Opens the Quests tab (passed down from RootView, which owns the tab).
@@ -50,28 +60,29 @@ struct CityView: View {
 
     var body: some View {
         let theme = ThemePack.active
-        ScrollViewReader { proxy in
+        GeometryReader { geo in
+            let offset = MapCamera.offset(center: (Double(cameraCenter.x), Double(cameraCenter.y)),
+                                          zoom: Double(cameraZoom),
+                                          viewport: (Double(geo.size.width), Double(geo.size.height)))
             ZStack(alignment: .topLeading) {
                     // The world, edge-to-edge behind the HUD.
-                    ScrollView([.horizontal, .vertical]) {
-                        WorldMapCanvas(selectedNode: $selectedNode,
-                                       onSelectBuilding: { selectedBuilding = $0 },
-                                       onSelectSlot: { selectedSlot = $0 },
-                                       zoomScale: zoomScale,
-                                       buildMode: buildMode)
-                            .scaleEffect(zoomScale, anchor: .topLeading)
-                            .frame(width: WorldMapGeometry.width * zoomScale,
-                                   height: WorldMapGeometry.projectedHeight * zoomScale,
-                                   alignment: .topLeading)
-                    }
-                    .gesture(MagnificationGesture()
-                        .onChanged { value in
-                            zoomScale = CGFloat(WorldCamera.clampZoom(Double(baseZoomScale * value)))
-                        }
-                        .onEnded { value in
-                            baseZoomScale = CGFloat(WorldCamera.clampZoom(Double(baseZoomScale * value)))
-                        })
-                    .onAppear { scrollToCapital(proxy) }
+                    WorldMapCanvas(selectedNode: $selectedNode,
+                                   onSelectBuilding: { selectedBuilding = $0 },
+                                   onSelectSlot: { selectedSlot = $0 },
+                                   zoomScale: cameraZoom, cameraCenter: cameraCenter,
+                                   visibleWorldRect: visibleWorldRect,
+                                   receipt: receipt,
+                                   debugGrid: ProcessInfo.processInfo.arguments.contains("--debug-grid"),
+                                   buildMode: buildMode)
+                        .frame(width: WorldMapGeometry.width, height: WorldMapGeometry.projectedHeight)
+                        .scaleEffect(cameraZoom, anchor: .topLeading)
+                        .offset(x: offset.x, y: offset.y)
+                        .accessibilityIdentifier("citymap-canvas")
+                    // Scene receipt, exposed for the capture gates (v2 P2).
+                    Color.clear.frame(width: 1, height: 1)
+                        .accessibilityIdentifier("citymap-scene-receipt")
+                        .accessibilityLabel(receipt.diagnostics)
+                        .accessibilityValue(receipt.ready ? "ready" : "not-ready")
                     // HUD on the EDGES as overlays — top band + quest
                     // strip + builder status on top, action bar at the
                     // bottom. Never a full-size VStack over the canvas:
@@ -79,68 +90,87 @@ struct CityView: View {
                     // 48296964822: the World Map tab's district tap never
                     // reached the canvas). Edge overlays are sized to
                     // their content, so buildings and plots in the middle
-                    // stay tappable.
-                    .overlay(alignment: .top) {
-                        VStack(spacing: 8) {
-                            topBand(theme)
-                            HStack(alignment: .top, spacing: 8) {
-                                questStrip(theme)
-                                nextUnlockChip(theme)
-                                Spacer()
-                                builderStatus(theme)
-                            }
-                            .padding(.horizontal, 10)
+                    // stay tappable. The overlays attach to the ZStack
+                    // (framed to the viewport below), never to the 1x1
+                    // receipt view — an overlay takes its base view's
+                    // size, and 1pt would crush the HUD.
+                }
+                // The ZStack must be exactly the viewport: without this
+                // frame it sizes to the 8192x4096 canvas and spills over
+                // the HUD. The clip cuts the canvas to the viewport.
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
+                .overlay(alignment: .top) {
+                    VStack(spacing: 8) {
+                        topBand(theme)
+                        HStack(alignment: .top, spacing: 8) {
+                            questStrip(theme)
+                            nextUnlockChip(theme)
+                            Spacer()
+                            builderStatus(theme)
                         }
-                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 10)
                     }
-                    .overlay(alignment: .bottom) {
-                        VStack(spacing: 8) {
-                            if buildMode {
-                                Text("Build mode — tap a plot to build, or a building to select it.")
-                                    .font(.caption).bold().foregroundColor(.white)
-                                    .padding(.horizontal, 10).padding(.vertical, 6)
-                                    .background(Color(hex: "2E1B0E").opacity(0.85))
-                                    .cornerRadius(8)
-                                    .accessibilityIdentifier("city-build-hint")
-                            }
-                            activeQueueBanner(theme)
-                                // Clear the zoom column on the right edge:
-                                // the banner's Speed up button sat under
-                                // the HOME zoom button (CI run 48302943892
-                                // city-hud).
+                    .frame(maxWidth: .infinity)
+                }
+                .overlay(alignment: .bottom) {
+                    VStack(spacing: 8) {
+                        if buildMode {
+                            Text("Build mode — tap a plot to build, or a building to select it.")
+                                .font(.caption).bold().foregroundColor(.white)
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(Color(hex: "2E1B0E").opacity(0.85))
+                                .cornerRadius(8)
+                                .accessibilityIdentifier("city-build-hint")
+                        }
+                        activeQueueBanner(theme)
+                            // Clear the zoom column on the right edge:
+                            // the banner's Speed up button sat under
+                            // the HOME zoom button (CI run 48302943892
+                            // city-hud).
+                            .padding(.trailing, 56)
+                        if !game.marches.isEmpty {
+                            MarchStripView()
                                 .padding(.trailing, 56)
-                            if !game.marches.isEmpty {
-                                MarchStripView()
-                                    .padding(.trailing, 56)
-                            }
-                            BottomActionBar(buildMode: buildMode,
-                                            marchAvailable: firstUndefeatedDen != nil,
-                                            onCity: { zoomHome(proxy) },
-                                            onWorld: onOpenWorld,
-                                            onBuild: { toggleBuildMode(proxy) },
-                                            onTrain: { showTrain = true },
-                                            onMarch: { selectedNode = firstUndefeatedDen },
-                                            onWardens: onOpenWardens,
-                                            onAlliance: { zoomToAlliance(proxy) },
-                                            onQuests: onOpenQuests)
                         }
-                        .frame(maxWidth: .infinity)
+                        BottomActionBar(buildMode: buildMode,
+                                        marchAvailable: firstUndefeatedDen != nil,
+                                        onCity: { zoomHome() },
+                                        onWorld: onOpenWorld,
+                                        onBuild: { toggleBuildMode() },
+                                        onTrain: { showTrain = true },
+                                        onMarch: { selectedNode = firstUndefeatedDen },
+                                        onWardens: onOpenWardens,
+                                        onAlliance: { zoomToAlliance() },
+                                        onQuests: onOpenQuests)
                     }
-                    // Zoom controls on the right edge, clear of the HUD.
-                    .overlay(alignment: .trailing) {
-                        VStack(spacing: 8) {
-                            zoomButton(theme, label: "+", id: "city-zoom-in") {
-                                zoomStep(closer: true)
-                            }
-                            zoomButton(theme, label: "−", id: "city-zoom-out") {
-                                zoomStep(closer: false)
-                            }
-                            zoomButton(theme, label: "HOME", id: "city-zoom-home", small: true) {
-                                zoomHome(proxy)
-                            }
+                    .frame(maxWidth: .infinity)
+                }
+                // Zoom controls on the right edge, clear of the HUD.
+                .overlay(alignment: .trailing) {
+                    VStack(spacing: 8) {
+                        zoomButton(theme, label: "+", id: "city-zoom-in") {
+                            zoomStep(closer: true)
                         }
-                        .padding(.trailing, 8)
+                        zoomButton(theme, label: "−", id: "city-zoom-out") {
+                            zoomStep(closer: false)
+                        }
+                        zoomButton(theme, label: "HOME", id: "city-zoom-home", small: true) {
+                            zoomHome()
+                        }
                     }
+                    .padding(.trailing, 8)
+                }
+                .gesture(dragGesture.simultaneously(with: pinchGesture))
+                .onAppear {
+                    mapViewportSize = geo.size
+                    applyCamera(center: capitalCenter,
+                                zoom: CGFloat(WorldCamera.defaultCityZoom),
+                                mode: "City", animated: false)
+                }
+                .onChange(of: geo.size) { _, newSize in
+                    mapViewportSize = newSize
+                    applyCamera(center: cameraCenter, zoom: cameraZoom, mode: cameraMode, animated: false)
                 }
                 .sheet(item: $selectedBuilding) { b in
                     BuildingSheet(building: b)
@@ -172,6 +202,13 @@ struct CityView: View {
                     }
                     applyCityAction()
                 }
+                .task {
+                    // Scene receipt evaluation (v2 Priority 2): 0.25s cycles.
+                    while !Task.isCancelled {
+                        receipt.evaluate(contentHash: SceneReceipt.contentHash(for: game))
+                        try? await Task.sleep(for: .milliseconds(250))
+                    }
+                }
                 .onChange(of: cityAction) { _, _ in applyCityAction() }
         }
         .background(theme.background)
@@ -189,63 +226,140 @@ struct CityView: View {
         cityAction = .none
     }
 
-    private func scrollToCapital(_ proxy: ScrollViewProxy) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            proxy.scrollTo("region-capital", anchor: .center)
+    /// The capital's projected centre (4096, 2048).
+    private var capitalCenter: CGPoint {
+        WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.midX,
+                                         y: WorldMapGeometry.capital.midY))
+    }
+
+    private func receiptMode(for mode: String) -> SceneReceipt.Mode {
+        switch mode {
+        case "City": return .city
+        case "Whole world": return .world
+        case "Frost Dens": return .dens
+        default: return .custom
         }
+    }
+
+    /// One-finger pan (v2 Priority 1): the centre moves by the
+    /// negative screen delta over zoom. A manual pan clears the
+    /// preset state — the mode becomes Custom. minimumDistance 8: a
+    /// tap (no movement) still reaches the canvas children.
+    private var dragGesture: some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { value in
+                if dragAnchor == nil { dragAnchor = cameraCenter }
+                let anchor = dragAnchor ?? cameraCenter
+                let p = MapCamera.pannedCenter((Double(anchor.x), Double(anchor.y)),
+                                               translation: (Double(value.translation.width),
+                                                             Double(value.translation.height)),
+                                               zoom: Double(cameraZoom))
+                cameraCenter = CGPoint(x: p.x, y: p.y)
+                cameraMode = "Custom"
+            }
+            .onEnded { _ in
+                dragAnchor = nil
+                applyCamera(center: cameraCenter, zoom: cameraZoom, mode: "Custom", animated: false)
+            }
+    }
+
+    /// Pinch zoom about the viewport centre (the gesture centroid is
+    /// not exposed by MagnificationGesture, so pinch-about-fingers
+    /// is a known limitation of this pass).
+    private var pinchGesture: some Gesture {
+        MagnificationGesture()
+            .onChanged { value in
+                if pinchBaseZoom == nil { pinchBaseZoom = cameraZoom }
+                cameraZoom = CGFloat(WorldCamera.clampZoom(Double((pinchBaseZoom ?? cameraZoom) * value)))
+                cameraMode = "Custom"
+            }
+            .onEnded { value in
+                let base = pinchBaseZoom ?? cameraZoom
+                pinchBaseZoom = nil
+                applyCamera(center: cameraCenter,
+                            zoom: CGFloat(WorldCamera.clampZoom(Double(base * value))),
+                            mode: "Custom", animated: false)
+            }
+    }
+
+    /// The single camera setter: clamps centre + zoom, bumps the
+    /// receipt generation, refreshes the visible rect. Every preset,
+    /// pan end and pinch end goes through here — no camera state is
+    /// set anywhere else.
+    private func applyCamera(center: CGPoint, zoom: CGFloat, mode: String, animated: Bool = true) {
+        let clampedZoom = CGFloat(WorldCamera.clampZoom(Double(zoom)))
+        let clamped = MapCamera.clampCenter((Double(center.x), Double(center.y)), zoom: Double(clampedZoom),
+                                            viewport: (Double(mapViewportSize.width), Double(mapViewportSize.height)))
+        let nextCenter = CGPoint(x: clamped.x, y: clamped.y)
+        let apply = {
+            cameraCenter = nextCenter
+            cameraZoom = clampedZoom
+            cameraMode = mode
+            receipt.noteCamera(center: nextCenter, zoom: clampedZoom,
+                               viewport: CGRect(origin: .zero, size: mapViewportSize),
+                               mode: receiptMode(for: mode))
+            updateVisibleRect()
+        }
+        if animated {
+            withAnimation(.easeInOut(duration: 0.6), apply)
+        } else {
+            apply()
+        }
+    }
+
+    /// The settled visible rect, quantized to 16-cell chunk
+    /// boundaries + a one-chunk prefetch ring (v2 Priority 3).
+    private func updateVisibleRect() {
+        guard mapViewportSize.width > 0, mapViewportSize.height > 0 else { return }
+        let vr = MapCamera.visibleRect(center: (Double(cameraCenter.x), Double(cameraCenter.y)),
+                                       zoom: Double(cameraZoom),
+                                       viewport: (Double(mapViewportSize.width), Double(mapViewportSize.height)))
+        let corners = [
+            WorldMapGeometry.unproject(CGPoint(x: vr.x, y: vr.y)),
+            WorldMapGeometry.unproject(CGPoint(x: vr.x + vr.width, y: vr.y)),
+            WorldMapGeometry.unproject(CGPoint(x: vr.x, y: vr.y + vr.height)),
+            WorldMapGeometry.unproject(CGPoint(x: vr.x + vr.width, y: vr.y + vr.height)),
+        ]
+        let us = corners.map(\.x), vs = corners.map(\.y)
+        let u0 = max(0, Int(floor((us.min() ?? 0) / 16)) * 16 - 16)
+        let v0 = max(0, Int(floor((vs.min() ?? 0) / 16)) * 16 - 16)
+        let u1 = min(128, Int(ceil((us.max() ?? 128) / 16)) * 16 + 16)
+        let v1 = min(128, Int(ceil((vs.max() ?? 128) / 16)) * 16 + 16)
+        let rect = CGRect(x: CGFloat(u0), y: CGFloat(v0),
+                          width: CGFloat(max(0, u1 - u0)), height: CGFloat(max(0, v1 - v0)))
+        visibleWorldRect = WorldMapGeometry.projectedRect(for: rect)
     }
 
     /// One on-screen +/− step, animated (MAP-SPEC §1).
     private func zoomStep(closer: Bool) {
-        withAnimation(.easeInOut(duration: 0.4)) {
-            zoomScale = CGFloat(WorldCamera.zoomed(Double(zoomScale), closer: closer))
-            baseZoomScale = zoomScale
-        }
+        let z = CGFloat(WorldCamera.zoomed(Double(cameraZoom), closer: closer))
+        applyCamera(center: cameraCenter, zoom: z, mode: "Custom")
     }
 
     /// HOME: back to the default city view, animated.
-    private func zoomHome(_ proxy: ScrollViewProxy) {
-        withAnimation(.easeInOut(duration: 0.6)) {
-            zoomScale = CGFloat(WorldCamera.defaultCityZoom)
-            baseZoomScale = zoomScale
-        }
-        // Scroll after the zoom animation (see MapView.zoomToCity):
-        // scrolling on the next runloop races the layout update.
-        // Instant (no animation) so it lands exactly on the anchor.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-            proxy.scrollTo("region-capital", anchor: .center)
-        }
+    private func zoomHome() {
+        applyCamera(center: capitalCenter, zoom: CGFloat(WorldCamera.defaultCityZoom), mode: "City")
     }
 
     /// Alliance: the camera flies to the locked alliance territory —
     /// the expansion order, shown on the map (Package B unlocks it).
-    private func zoomToAlliance(_ proxy: ScrollViewProxy) {
-        withAnimation(.easeInOut(duration: 0.6)) {
-            zoomScale = 0.45
-            baseZoomScale = 0.45
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-            proxy.scrollTo("region-alliance", anchor: .center)
-        }
+    private func zoomToAlliance() {
+        let c = WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.alliance.midX,
+                                                 y: WorldMapGeometry.alliance.midY))
+        applyCamera(center: c, zoom: 0.45, mode: "Alliance Territory")
     }
 
     /// Entering build mode shows the district so plots are visible
     /// and tappable. At the default city zoom most plots are
     /// off-screen (CI run 48302943892: plot 26 sat at x -584, its tap
-    /// had no hit point). Zoom to the City preset and scroll to the
-    /// capital once the layout settles.
-    private func toggleBuildMode(_ proxy: ScrollViewProxy) {
+    /// had no hit point). Zoom to the City preset on the capital.
+    private func toggleBuildMode() {
         buildMode.toggle()
         Haptics.tap()
         guard buildMode else { return }
-        withAnimation(.easeInOut(duration: 0.6)) {
-            zoomScale = CGFloat(WorldCamera.cityPreset)
-            baseZoomScale = CGFloat(WorldCamera.cityPreset)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-            proxy.scrollTo("region-capital", anchor: .center)
-        }
+        applyCamera(center: capitalCenter, zoom: CGFloat(WorldCamera.cityPreset), mode: "City")
     }
+
 
     private func zoomButton(_ theme: ThemePack, label: String, id: String, small: Bool = false,
                             action: @escaping () -> Void) -> some View {
