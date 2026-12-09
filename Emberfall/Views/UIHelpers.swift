@@ -235,7 +235,7 @@ struct MarchStripView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
-        .background(theme.panelColor.opacity(0.92))
+        .background(theme.surface.opacity(0.92))
     }
 
     private func destinationName(for march: MarchView) -> String {
@@ -287,7 +287,7 @@ struct TopBandView: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 48)
-        .background(theme.panelColor.opacity(0.92))
+        .background(theme.surface.opacity(0.92))
         .sheet(isPresented: $showAP) {
             VStack(spacing: 12) {
                 APBarView()

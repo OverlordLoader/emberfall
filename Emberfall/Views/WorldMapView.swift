@@ -102,7 +102,7 @@ struct BottomActionBar: View {
         .padding(.vertical, 6)
         .frame(height: 48)
         .frame(maxWidth: .infinity)
-        .background(theme.panelColor.opacity(0.92))
+        .background(theme.surface.opacity(0.92))
     }
 
     private func barButton(_ theme: ThemePack, icon: String, label: String, id: String,
