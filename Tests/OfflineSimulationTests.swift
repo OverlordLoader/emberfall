@@ -500,6 +500,30 @@ struct OfflineSimulationTests {
         expect(abs(WorldCamera.zoomed(0.65, closer: false) - 0.541667) < 0.001,
                "zoom-out steps by 1/1.20x")
 
+        // Region focus (review §6(i)): the camera target comes from the
+        // live POI bounds, not from a scroll-view offset or the region's
+        // geometric centre (the Frost Dens centre is mostly empty snow).
+        let nodePts: [(x: Double, y: Double)] = [(5600, 1900), (5900, 2100), (5750, 2400)]
+        let nodeBounds = WorldCamera.bounds(of: nodePts, padding: 80)
+        expect(abs(nodeBounds.x - 5520) < 0.001 && abs(nodeBounds.width - 460) < 0.001,
+               "node bounds pad the live POI extent, not the biome rect")
+        expect(abs(nodeBounds.y - 1820) < 0.001 && abs(nodeBounds.height - 660) < 0.001,
+               "node bounds cover the full POI height")
+        let densFocus = WorldCamera.focusRegion(bounds: nodeBounds, viewportWidth: 800, viewportHeight: 300)
+        expect(abs(densFocus.centerX - 5750) < 0.001 && abs(densFocus.centerY - 2150) < 0.001,
+               "region focus centres on the POI bounds centroid")
+        expect(abs(densFocus.zoom - 0.45) < 0.001,
+               "region focus never zooms below the 0.45 legibility floor for a region-sized bounds")
+        let smallFocus = WorldCamera.focusRegion(bounds: (x: 100, y: 100, width: 200, height: 100),
+                                                 viewportWidth: 800, viewportHeight: 300)
+        expect(abs(smallFocus.centerX - 200) < 0.001 && abs(smallFocus.centerY - 150) < 0.001,
+               "small-bounds focus centres on the bounds")
+        expect(abs(smallFocus.zoom - 2.2) < 0.001,
+               "small-bounds fit zoom clamps to the 2.20 maximum")
+        let emptyBounds = WorldCamera.bounds(of: [], padding: 0)
+        expect(abs(emptyBounds.x - 4096) < 0.001 && abs(emptyBounds.y - 2048) < 0.001,
+               "empty POI set falls back to the world centre")
+
         let corruptURL = root.appendingPathComponent(UUID().uuidString + ".json")
         let corrupt = Data("original damaged save".utf8)
         try corrupt.write(to: corruptURL)

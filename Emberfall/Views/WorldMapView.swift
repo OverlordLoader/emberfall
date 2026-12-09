@@ -168,6 +168,18 @@ enum WorldMapGeometry {
     static let nearWilds = CGRect(x: 48, y: 32, width: 32, height: 24)
     /// 2 Frost dens — the PvE march targets (live nodes from the sim).
     static let frostDens = CGRect(x: 80, y: 24, width: 32, height: 32)
+
+    /// Den node position in world cells for a grid point (review §6(i)):
+    /// the offline grid is 24 cells, online 64 with a map origin offset.
+    /// Static so the map view can compute the same focus target as the
+    /// canvas anchor — one source of truth for where the dens are.
+    static func densPoint(gridX: Int, gridY: Int, grid: Int, originX: Int, originY: Int) -> CGPoint {
+        let nx = CGFloat(gridX - originX) / CGFloat(max(1, grid - 1))
+        let ny = CGFloat(gridY - originY) / CGFloat(max(1, grid - 1))
+        let r = frostDens
+        return CGPoint(x: r.minX + 2 + nx * (r.width - 4), y: r.minY + 2 + ny * (r.height - 4))
+    }
+
     /// 3 Alliance territory — locked until Alliance (Package B).
     static let alliance = CGRect(x: 80, y: 72, width: 32, height: 32)
     /// 4 Frostfront expedition — locked until the near wilds are cleared.
@@ -263,11 +275,22 @@ struct WorldMapCanvas: View {
         let grid = game.mode == .offline ? 24 : 64
         let ox = game.mode == .offline ? 0 : game.mapOriginX
         let oy = game.mode == .offline ? 0 : game.mapOriginY
-        let nx = CGFloat(gridX - ox) / CGFloat(max(1, grid - 1))
-        let ny = CGFloat(gridY - oy) / CGFloat(max(1, grid - 1))
-        let r = WorldMapGeometry.frostDens
-        return CGPoint(x: r.minX + 2 + nx * (r.width - 4),
-                       y: r.minY + 2 + ny * (r.height - 4))
+        return WorldMapGeometry.densPoint(gridX: gridX, gridY: gridY, grid: grid, originX: ox, originY: oy)
+    }
+
+    /// Focus anchor for the Frost Dens region (review §6(i)): the
+    /// CENTRE OF THE LIVE DEN NODES' projected bounds — not the
+    /// region's geometric centre, which is mostly empty snow. The map
+    /// view scrolls this anchor into the viewport centre, so the dens
+    /// land in frame instead of the empty middle of the biome. Falls
+    /// back to the region centre when no node is live.
+    private var densFocusPoint: CGPoint {
+        let pts = game.nodes.filter { !$0.defeated }.map { WorldMapGeometry.project(densPoint(gridX: $0.x, gridY: $0.y)) }
+        guard !pts.isEmpty else {
+            return WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.frostDens.midX, y: WorldMapGeometry.frostDens.midY))
+        }
+        let b = WorldCamera.bounds(of: pts.map { ($0.x, $0.y) }, padding: 80)
+        return CGPoint(x: b.x + b.width / 2, y: b.y + b.height / 2)
     }
 
     private var undefeatedNodes: [NodeView] { game.nodes.filter { !$0.defeated } }
@@ -335,6 +358,11 @@ struct WorldMapCanvas: View {
                                                             y: WorldMapGeometry.frostDens.midY)).x,
                         y: WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.frostDens.midX,
                                                             y: WorldMapGeometry.frostDens.midY)).y)
+            // Frost Dens FOCUS anchor — the live nodes' bounds centre,
+            // not the biome's geometric centre (which is mostly empty
+            // snow — review §6(i)). The map view scrolls this one.
+            Color.clear.frame(width: 1, height: 1).id("region-dens-focus")
+                .offset(x: densFocusPoint.x, y: densFocusPoint.y)
             Color.clear.frame(width: 1, height: 1).id("region-alliance")
                 .offset(x: WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.alliance.midX,
                                                             y: WorldMapGeometry.alliance.midY)).x,

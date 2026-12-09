@@ -323,4 +323,33 @@ enum WorldCamera {
     static func zoomed(_ scale: Double, closer: Bool) -> Double {
         clampZoom(scale * (closer ? zoomStepFactor : 1 / zoomStepFactor))
     }
+
+    /// Projected bounding box of a set of canvas points, padded by the
+    /// given margin (for labels and camera controls). Pure math.
+    static func bounds(of points: [(x: Double, y: Double)], padding: Double = 0) -> (x: Double, y: Double, width: Double, height: Double) {
+        guard let first = points.first else { return (Double(worldWidth) / 2, Double(projectedHeight) / 2, 0, 0) }
+        var minX = first.x, maxX = first.x, minY = first.y, maxY = first.y
+        for p in points {
+            minX = min(minX, p.x); maxX = max(maxX, p.x)
+            minY = min(minY, p.y); maxY = max(maxY, p.y)
+        }
+        return (minX - padding, minY - padding, maxX - minX + 2 * padding, maxY - minY + 2 * padding)
+    }
+
+    /// Focus target for a world-space bounds rect (review §6(i)):
+    /// the bounds centroid plus the zoom that fits the bounds in the
+    /// viewport, clamped to the legible range. The view applies the
+    /// zoom and scrolls the centroid anchor into the viewport centre
+    /// as ONE camera move — no scroll-view offset is the source of
+    /// truth. Region focus never zooms below the established region
+    /// zoom (0.45): fitting a whole region would shrink its nodes to
+    /// unreadable dots, so the centroid is what must land in frame.
+    static func focusRegion(bounds: (x: Double, y: Double, width: Double, height: Double),
+                            viewportWidth: Double, viewportHeight: Double,
+                            padding: Double = 64) -> (centerX: Double, centerY: Double, zoom: Double) {
+        let fit = min((viewportWidth - padding) / max(1, bounds.width),
+                      (viewportHeight - padding) / max(1, bounds.height))
+        let zoom = clampZoom(max(fit, 0.45))
+        return (bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, zoom)
+    }
 }
