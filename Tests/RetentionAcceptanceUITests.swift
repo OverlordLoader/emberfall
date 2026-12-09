@@ -215,17 +215,23 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Emberhold"].waitForExistence(timeout: 5))
     }
 
-    /// Poll until the element is hittable (on screen with a valid hit
-    /// point), up to `timeout` seconds. waitForExistence only proves
-    /// the element is in the tree; a huge or mid-animation element can
-    /// exist without being tappable.
+    /// Poll until the element's center is on screen (inside the
+    /// 874x402 landscape frame), up to `timeout` seconds.
+    /// waitForExistence only proves the element is in the tree; a huge
+    /// or mid-animation element can exist without being tappable.
+    /// Poll the FRAME, not isHittable: accessing isHittable on an
+    /// off-screen element raises "Failed to determine hittability"
+    /// instead of returning false (CI run 48322979969, plot 26).
+    /// The frame is safe to read; a center on screen is tappable.
     private func waitHittable(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
         let end = Date().addingTimeInterval(timeout)
         while Date() < end {
-            if element.isHittable { return true }
+            let f = element.frame
+            if f.midX >= 0 && f.midX <= 874 && f.midY >= 0 && f.midY <= 402 { return true }
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
-        return element.isHittable
+        let f = element.frame
+        return f.midX >= 0 && f.midX <= 874 && f.midY >= 0 && f.midY <= 402
     }
 
     private func dismissWelcomeBack(_ app: XCUIApplication) {
@@ -234,9 +240,17 @@ final class RetentionAcceptanceUITests: XCTestCase {
     }
 
     private func expectLabel(_ element: XCUIElement, _ text: String, timeout: TimeInterval = 5) {
-        let predicate = NSPredicate(format: "label == %@", text)
-        expectation(for: predicate, evaluatedWith: element, handler: nil)
-        waitForExpectations(timeout: timeout)
+        // Poll the label directly. The NSPredicate expectation
+        // (label == ...) is flaky for StaticText: it failed in CI run
+        // 48322979969 even though the AX dump shows the label IS the
+        // expected text ("Whole world"). A direct .label read is
+        // reliable.
+        XCTAssertTrue(element.waitForExistence(timeout: timeout))
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end && element.label != text {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        XCTAssertEqual(element.label, text)
     }
 
     private func capture(_ name: String, _ app: XCUIApplication) {
