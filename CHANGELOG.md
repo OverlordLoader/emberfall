@@ -23,8 +23,8 @@ Added a free public macOS compile/startup workflow, evidence capture, and a shar
 ## December 8, 2026 — retention Package A (MATCH 1–4, offline-first)
 
 - One queue of each kind (build / research / one troop queue per Barracks),
-  all visible on a single Queues tab with timers and a warm "keep every
-  queue busy" nudge — never a punishment visual.
+  all visible on a single Queues screen (opened from City) with timers and
+  a warm "keep every queue busy" nudge — never a punishment visual.
 - Commander depth underneath the portraits: star-tied level caps (1★ = Lv 10,
   +10/star to 60), XP + drills, 4 skills upgraded with commander-specific
   tomes, talent trees (1 point/level, primary-only in a march), primary +

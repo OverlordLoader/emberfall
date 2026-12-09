@@ -8,6 +8,8 @@ struct CityView: View {
     @State private var selectedBuilding: BuildingView?
     @State private var showTrain = false
     @State private var showResearch = false
+    /// Opens the all-queues screen (presented as a sheet by RootView).
+    var onShowQueues: () -> Void = {}
 
     var body: some View {
         let theme = ThemePack.active
@@ -102,6 +104,13 @@ struct CityView: View {
                     .background(theme.surface).foregroundColor(theme.text)
                     .cornerRadius(12)
             }
+            Button(action: onShowQueues) {
+                Label("Queues", systemImage: "timer")
+                    .frame(maxWidth: .infinity).padding()
+                    .background(theme.surface).foregroundColor(theme.text)
+                    .cornerRadius(12)
+            }
+            .accessibilityIdentifier("city-queues")
         }
     }
 }

@@ -5,11 +5,13 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject var game: GameState
     @State private var tab = RootView.initialTab()
+    /// Queues is a sheet off City, not a sixth tab: six tabs push
+    /// Settings into the "More" overflow and break tab-bar navigation.
+    @State private var showQueues = ProcessInfo.processInfo.arguments.contains("--show-queues")
 
     /// Retention acceptance launches straight to the screen under test.
     static func initialTab() -> Int {
         let args = ProcessInfo.processInfo.arguments
-        if args.contains("--show-queues") { return 5 }
         if args.contains("--show-commanders") { return 2 }
         if args.contains("--show-ap") || args.contains("--show-march") { return 1 }
         if args.contains("--show-troops") { return 0 }
@@ -21,7 +23,7 @@ struct RootView: View {
         ZStack {
             theme.background.ignoresSafeArea()
             TabView(selection: $tab) {
-                CityView().tabItem {
+                CityView(onShowQueues: { showQueues = true }).tabItem {
                     Label("City", systemImage: "crown.fill")
                 }.tag(0)
                 MapView().tabItem {
@@ -36,11 +38,9 @@ struct RootView: View {
                 SettingsView().tabItem {
                     Label("Settings", systemImage: "gearshape.fill")
                 }.tag(4)
-                QueuesView().tabItem {
-                    Label("Queues", systemImage: "timer")
-                }.tag(5)
             }
             .tint(theme.primary)
+            .sheet(isPresented: $showQueues) { QueuesView() }
 
             if !game.onboardingDone {
                 OnboardingView()

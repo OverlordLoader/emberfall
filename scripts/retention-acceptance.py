@@ -123,6 +123,12 @@ def main():
         if booted_here:
             run("xcrun", "simctl", "boot", device_id)
         run("xcrun", "simctl", "bootstatus", device_id, "-b")
+        # Hermetic suite: the GameFlow smoke step runs first on this same
+        # shared simulator and leaves a played realm behind. The acceptance
+        # seed only applies to a fresh realm, so uninstall first — without
+        # this, every test fails at its first assertion on the dirty realm.
+        subprocess.run(["xcrun", "simctl", "uninstall", device_id, "app.emberfall.game"],
+                       check=False, capture_output=True)
         with (evidence / "retention-test.log").open("w", encoding="utf-8") as log:
             result = subprocess.run([
                 "xcodebuild", "test", "-project", str(project), "-scheme", "Review",

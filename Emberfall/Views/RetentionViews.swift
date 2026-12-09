@@ -9,6 +9,7 @@ import SwiftUI
 
 struct QueuesView: View {
     @EnvironmentObject var game: GameState
+    @Environment(\.dismiss) private var dismiss
     @State private var showTrain = false
     @State private var showResearch = false
 
@@ -57,6 +58,12 @@ struct QueuesView: View {
             .background(theme.background)
             .navigationTitle("Queues")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                        .accessibilityIdentifier("queues-done")
+                }
+            }
             .sheet(isPresented: $showTrain) { TrainSheet() }
             .sheet(isPresented: $showResearch) { ResearchSheet() }
         }
