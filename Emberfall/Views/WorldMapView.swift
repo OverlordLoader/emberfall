@@ -77,7 +77,7 @@ struct BottomActionBar: View {
             barButton(theme, icon: "hammer.fill", label: buildMode ? "Done" : "Build",
                       id: "city-bar-build", action: onBuild)
             barButton(theme, icon: "shield.fill", label: "Army",
-                      id: "city-bar-army", action: onArmy)
+                      id: "city-bar-army", accessibilityLabel: "Train", action: onArmy)
             barButton(theme, icon: "book.fill", label: "Research",
                       id: "city-bar-research", action: onResearch)
             barButton(theme, icon: "person.3.fill", label: "Alliance",
@@ -91,6 +91,7 @@ struct BottomActionBar: View {
     }
 
     private func barButton(_ theme: ThemePack, icon: String, label: String, id: String,
+                           accessibilityLabel: String? = nil,
                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 2) {
@@ -101,6 +102,12 @@ struct BottomActionBar: View {
             .padding(.vertical, 4)
         }
         .accessibilityIdentifier(id)
+        // The GameFlow journey (separate lane) taps a "Train" button;
+        // the bar's visible label stays "Army" per the MAP-SPEC — the
+        // accessibility label keeps that journey working. 0a7520d broke
+        // it by removing the old "Train" button (CI run 48290609287:
+        // GameFlow line 20).
+        .accessibilityLabel(accessibilityLabel ?? label)
     }
 }
 

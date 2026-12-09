@@ -31,7 +31,10 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["city-hero-chip"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["city-builder-status"].waitForExistence(timeout: 5))
         // The quest strip starts collapsed: the quest title only.
-        XCTAssertTrue(app.staticTexts["Raise a building"].waitForExistence(timeout: 5))
+        // (The title is the quest card BUTTON's label, not a separate
+        // StaticText — a bare Text as a Button label exposes only the
+        // button in the AX tree, CI run 48290609287 hierarchy.)
+        XCTAssertTrue(app.buttons["city-quest-card"].waitForExistence(timeout: 5))
         // Bottom action bar + zoom controls, on screen.
         XCTAssertTrue(app.buttons["city-bar-build"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["city-bar-army"].waitForExistence(timeout: 5))

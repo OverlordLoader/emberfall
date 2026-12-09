@@ -28,12 +28,15 @@ struct MapView: View {
         let theme = ThemePack.active
         NavigationStack {
             // LANDSCAPE: the world map on the left, AP + marches in a
-            // rail on the right. Both columns scroll independently.
+            // rail on the right. Both columns fill the tab height —
+            // the map column must stretch, or its ScrollView collapses
+            // (CI run 48290609287: 406x61.3 viewport).
             HStack(alignment: .top, spacing: 12) {
                 VStack(spacing: 10) {
                     ResourceBar(game: game)
                     mapCamera(theme)
                 }
+                .frame(maxHeight: .infinity)
                 ScrollView {
                     VStack(spacing: 10) {
                         APBarView()
@@ -42,6 +45,7 @@ struct MapView: View {
                 }
                 .frame(width: 300)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding()
             .background(theme.background)
             .navigationTitle("World Map")
@@ -72,13 +76,20 @@ struct MapView: View {
     }
 
     // MARK: - Camera: expansion strip + zoom row + scroll/zoom canvas
+    //
+    // The map fills the column; the HUD floats over it (design review):
+    // expansion strip + zoom row on top, action bar at the bottom.
+    // The ScrollView used to be a VStack row — its viewport collapsed
+    // to ~61pt (CI run 48290609287: worldmap-scroll was 406x61.3, the
+    // whole world a thin strip, the district tap landing off-screen)
+    // because the HStack sized to the rail's content. The ZStack +
+    // stretched column below is the fix: the GeometryReader gets the
+    // full column height and the ScrollView fills it.
 
     private func mapCamera(_ theme: ThemePack) -> some View {
         GeometryReader { geo in
             ScrollViewReader { proxy in
-                VStack(spacing: 8) {
-                    expansionStrip(theme, proxy: proxy)
-                    zoomRow(theme, proxy: proxy)
+                ZStack(alignment: .topLeading) {
                     ScrollView([.horizontal, .vertical]) {
                         WorldMapCanvas(selectedNode: $selectedNode, onOpenCity: onOpenCity)
                             .scaleEffect(zoomScale, anchor: .topLeading)
@@ -98,27 +109,35 @@ struct MapView: View {
                     .cornerRadius(12)
                     .onAppear { fitFrom(geo) }
                     .onChange(of: geo.size) { _, _ in fitFrom(geo) }
-                    // The same bottom action bar as the City tab
-                    // (MAP-SPEC §5): Build/Army/Research hand off to the
-                    // City tab; Alliance flies to the locked territory;
-                    // World fits the whole world.
-                    BottomActionBar(onBuild: { onCityAction(.build) },
-                                    onArmy: { onCityAction(.train) },
-                                    onResearch: { onCityAction(.research) },
-                                    onAlliance: { zoomToRegion(proxy, anchor: "region-alliance", mode: "Alliance Territory") },
-                                    onWorld: { zoomToWorld(proxy) })
+                    // The HUD floats over the world: strip + zoom row on
+                    // top, action bar at the bottom.
+                    VStack(spacing: 8) {
+                        expansionStrip(theme, proxy: proxy)
+                        zoomRow(theme, proxy: proxy)
+                        Spacer()
+                        // The same bottom action bar as the City tab
+                        // (MAP-SPEC §5): Build/Army/Research hand off to
+                        // the City tab; Alliance flies to the locked
+                        // territory; World fits the whole world.
+                        BottomActionBar(onBuild: { onCityAction(.build) },
+                                        onArmy: { onCityAction(.train) },
+                                        onResearch: { onCityAction(.research) },
+                                        onAlliance: { zoomToRegion(proxy, anchor: "region-alliance", mode: "Alliance Territory") },
+                                        onWorld: { zoomToWorld(proxy) })
+                    }
+                    .padding(8)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// The scale that fits the whole world in the canvas area.
+    /// The scale that fits the whole world in the canvas area. The
+    /// HUD floats over the map, so the fit is against the whole
+    /// column, not the leftover strip.
     private func fitFrom(_ geo: GeometryProxy) {
-        // The canvas area is the column minus the expansion strip,
-        // the zoom row and the bottom action bar (~140pt).
         let fit = min(geo.size.width / WorldMapGeometry.width,
-                      max(120, geo.size.height - 140) / WorldMapGeometry.projectedHeight)
+                      geo.size.height / WorldMapGeometry.projectedHeight)
         let clamped = min(0.5, max(0.15, fit))
         guard abs(clamped - fitScale) > 0.005 else { return }
         fitScale = clamped
