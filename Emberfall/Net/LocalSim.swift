@@ -429,7 +429,6 @@ final class LocalSim: ObservableObject {
         let now = clock()
         let instant = existing == nil && state.buildings.count <= 1 && state.buildQueues.isEmpty
         let seconds = instant ? 0 : buildSeconds(base: cost.seconds)
-        let theme = ThemePack.active
         let rec: BuildingRec
         if let e = existing {
             rec = e
