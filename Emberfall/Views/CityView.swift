@@ -85,7 +85,11 @@ struct CityView: View {
                         .frame(width: WorldMapGeometry.width, height: WorldMapGeometry.projectedHeight)
                         .scaleEffect(CGFloat(camera.zoom), anchor: .topLeading)
                         .offset(x: offset.x, y: offset.y)
-                        .accessibilityIdentifier("citymap-canvas")
+                    // No accessibilityIdentifier on the canvas itself:
+                    // an ancestor identifier hides the descendants'
+                    // own ids in the AX tree (buildings, grid cells,
+                    // nodes all reported the canvas id, so no test
+                    // could query them — CI 48447443754 testCityHUD).
                     // Scene receipt, exposed for the capture gates (v2 P2).
                     Color.clear.frame(width: 1, height: 1)
                         .accessibilityIdentifier("citymap-scene-receipt")
@@ -106,7 +110,14 @@ struct CityView: View {
                 // The ZStack must be exactly the viewport: without this
                 // frame it sizes to the 8192x4096 canvas and spills over
                 // the HUD. The clip cuts the canvas to the viewport.
-                .frame(width: geo.size.width, height: geo.size.height)
+                // alignment .topLeading is load-bearing: .frame defaults
+                // to .center, which centres the 8192x4096 content in
+                // the viewport frame and shifts the whole canvas
+                // off-screen by (-3721,-1857) (CI 48447443754: black
+                // map, every canvas element at negative coords). The
+                // canvas offset is computed from the viewport's
+                // topLeading corner, so the content must anchor there too.
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
                 .clipped()
                 .overlay(alignment: .top) {
                     VStack(spacing: 8) {

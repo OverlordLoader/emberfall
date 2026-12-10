@@ -1200,6 +1200,12 @@ struct WorldMapCanvas: View {
             // dens (v2 Priority 1: the expansion strip is gone). A
             // high-priority gesture, like the district tap — a plain
             // tap inside the scaled canvas does not reliably fire.
+            // children:.contain: the container stays one Button
+            // (identifier worldmap-region-frostDens, for the dens
+            // focus tap) AND the title Text is exposed as a StaticText
+            // "Frost Dens" — with only .isButton the Texts exposed as
+            // Buttons and app.staticTexts["Frost Dens"] never matched
+            // (CI 48447443754 testWorldMap).
             VStack(alignment: .leading, spacing: 2) {
                 Text(stage.title).font(.headline).bold().foregroundColor(.white)
                     .shadow(color: .black.opacity(0.6), radius: 2)
@@ -1207,6 +1213,7 @@ struct WorldMapCanvas: View {
                     .shadow(color: .black.opacity(0.6), radius: 2)
             }
             .offset(x: bounds.minX + 14, y: bounds.minY + 10)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("worldmap-region-\(stage.rawValue)")
             .highPriorityGesture(TapGesture().onEnded { onFocusDens?() })
             .accessibilityAddTraits(.isButton)
@@ -1635,6 +1642,13 @@ struct WorldMapCanvas: View {
                 .buttonStyle(.plain)
                 .contentShape(cellDiamond)
                 .offset(x: top.x - 32, y: top.y)
+                // .accessibilityElement(children:.combine): the cell's
+                // own identifier must be the element's — without it a
+                // plain Button inside the canvas reported the canvas
+                // identifier and app.buttons["city-cell-<u>-<v>"] never
+                // matched (CI 48447443754 testCityHUD), the same
+                // mechanism the building blocks already work around.
+                .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("city-cell-\(u)-\(v)")
                 .accessibilityLabel(building.map {
                     "\(ThemePack.active.building($0.type).name), level \($0.level)"
