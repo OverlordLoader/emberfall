@@ -546,12 +546,16 @@ struct WorldMapCanvas: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             terrainLayer
-            districtTapDiamond
             districtBase
             worldObjectsLayer
             districtFront
             if buildMode { buildGridLayer }
             regionLabelsLayer
+            // The district anchor sits above the buildings: drawn
+            // below them the Citadel sprite covers its centre and it
+            // can never be hittable (CI 48454717194). It carries no
+            // gesture, so taps still reach the canvas pick.
+            districtTapDiamond
             // Animated life sits above the static world and never eats
             // taps: smoke, flags, windmill, saw blade, brazier flame,
             // dust, workers, patrols, marching dots, drifting clouds,
@@ -1381,8 +1385,8 @@ struct WorldMapCanvas: View {
         }
     }
 
-    /// The district tap target (World Map tab only): a 1x1 clear
-    /// view at the district centre, carrying the
+    /// The district tap target (World Map tab only): a real, hittable
+    /// anchor at the district centre, carrying the
     /// worldmap-city-district identifier so the retention test's
     /// district tap still lands. The tap itself is handled by the
     /// canvas pick (Claude #3) — this view carries no gesture; a
@@ -1391,14 +1395,24 @@ struct WorldMapCanvas: View {
     /// (4096,2048) is the Citadel's ground point, at the bottom edge
     /// of the Citadel sprite's frame, so the hit test lands here,
     /// not on the sprite.
+    /// It must be a genuine hit target, not a 1x1 clear view: a 1x1
+    /// Color.clear is not hit-testable, and the Citadel sprite drawn
+    /// above it covers its centre, so it could never be hittable and
+    /// the camera/render gate (waitForMapReady) failed (CI 48454717194).
+    /// 64x64 canvas points (~19pt at World zoom, ~42pt at City zoom),
+    /// a nearly-invisible fill so it hit-tests without drawing, drawn
+    /// above the buildings so nothing covers it. It carries no gesture,
+    /// so taps still reach the canvas pick — Citadel taps inside its
+    /// area are resolved to the building by the pick, as before.
     @ViewBuilder
     private var districtTapDiamond: some View {
         if onSelectBuilding == nil {
             let centre = WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.midX,
                                                           y: WorldMapGeometry.capital.midY))
-            Color.clear
-                .frame(width: 1, height: 1)
-                .offset(x: centre.x, y: centre.y)
+            Color.white.opacity(0.01)
+                .frame(width: 64, height: 64)
+                .contentShape(Rectangle())
+                .offset(x: centre.x - 32, y: centre.y - 32)
                 .accessibilityIdentifier("worldmap-city-district")
                 .accessibilityLabel("Capital district — open your city")
                 .accessibilityAddTraits(.isButton)
