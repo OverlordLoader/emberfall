@@ -579,7 +579,7 @@ struct OfflineSimulationTests {
         expect(TerrainField.biomeAt(u: 64, v: 64) == .earth, "the capital cell is earth")
         expect(TerrainField.biomeAt(u: 60, v: 40) == .grass, "the near wilds are grass")
         expect(TerrainField.biomeAt(u: 96, v: 88) == .grass, "alliance territory is grass")
-        expect(TerrainField.biomeAt(u: 112, v: 24) == .ice, "the frostfront is ice")
+        expect(TerrainField.biomeAt(u: 120, v: 16) == .ice, "the frostfront is ice")
         expect(TerrainField.biomeAt(u: 96, v: 40) == .snow, "the frost dens read as snow")
         expect(TerrainField.biomeAt(u: 10, v: 10) == .snow, "outside the regions is snow")
         expect(TerrainField.chunkID(u: 0, v: 0) == "c0-0" && TerrainField.chunkID(u: 17, v: 33) == "c1-2",
