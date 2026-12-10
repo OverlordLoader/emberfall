@@ -8,9 +8,10 @@ import SwiftUI
 /// offline it shows your local wilds.
 ///
 /// Camera (Codex v2 Priority 1): ONE deterministic camera — centre
-/// (canvas coords) + zoom + mode + generation — held as @State. The
-/// canvas is positioned by MapCamera.offset inside a GeometryReader;
-/// pan and pinch write this state; presets set it directly. No
+/// (canvas coords) + zoom + mode + generation — the shared
+/// WorldCameraModel owned by RootView (Claude A1.4). The canvas is
+/// positioned by MapCamera.offset inside a GeometryReader; pan and
+/// pinch write this state; presets set it directly. No
 /// ScrollViewReader, no delayed scrollTo, no scroll animation until
 /// geometry is ready. The §5.4 layout frames the map: top band 48,
 /// map rect (0,48,844,294), 8-action bottom bar 48. The old 300pt
@@ -20,6 +21,8 @@ import SwiftUI
 /// compact march overlay.
 struct MapView: View {
     @EnvironmentObject var game: GameState
+    /// The shared world camera (Claude A1.4), owned by RootView.
+    @ObservedObject var camera: WorldCameraModel
     @State private var selectedNode: NodeView?
     @State private var showReports = false
     /// The acceptance auto-open runs once, on the next runloop, so the
@@ -39,10 +42,8 @@ struct MapView: View {
     var onOpenQuests: () -> Void = {}
 
     /// One deterministic camera (v2 Priority 1): centre + zoom +
-    /// mode. The receipt generation bumps on every camera move.
-    @State private var cameraCenter: CGPoint = CGPoint(x: 4096, y: 2048)
-    @State private var cameraZoom: CGFloat = CGFloat(WorldCamera.worldPreset)
-    @State private var cameraMode = "Whole world"
+    /// mode, on the shared model. The receipt generation bumps on
+    /// every camera move.
     /// The map viewport's size, for camera clamping and the receipt.
     @State private var mapViewportSize: CGSize = .zero
     /// The settled visible world rect (quantized to chunk boundaries
@@ -58,7 +59,10 @@ struct MapView: View {
     /// translation is total, not incremental).
     @State private var dragAnchor: CGPoint? = nil
     /// Pinch base zoom (the zoom when the pinch started).
-    @State private var pinchBaseZoom: CGFloat? = nil
+    @State private var pinchBaseZoom: Double? = nil
+    /// The world point under the fingers when the pinch started
+    /// (MagnifyGesture startAnchor) — it stays under them.
+    @State private var pinchAnchorWorld: (x: Double, y: Double)? = nil
 
     /// The first den that can still be marched on — the March bar
     /// action's target, and the March button's enabled state.
@@ -138,19 +142,19 @@ struct MapView: View {
 
     private func mapViewport(_ theme: ThemePack) -> some View {
         GeometryReader { geo in
-            let offset = MapCamera.offset(center: (Double(cameraCenter.x), Double(cameraCenter.y)),
-                                          zoom: Double(cameraZoom),
+            let offset = MapCamera.offset(center: (Double(camera.center.x), Double(camera.center.y)),
+                                          zoom: Double(camera.zoom),
                                           viewport: (Double(geo.size.width), Double(geo.size.height)))
             ZStack(alignment: .topLeading) {
                 WorldMapCanvas(selectedNode: $selectedNode, onOpenCity: onOpenCity,
                                onFocusDens: { focusDens() },
-                               zoomScale: cameraZoom, cameraCenter: cameraCenter,
+                               zoomScale: CGFloat(camera.zoom), cameraCenter: CGPoint(x: camera.center.x, y: camera.center.y),
                                focusNodeIDs: focusNodeIDs,
                                visibleWorldRect: visibleWorldRect,
                                receipt: receipt,
                                debugGrid: ProcessInfo.processInfo.arguments.contains("--debug-grid"))
                     .frame(width: WorldMapGeometry.width, height: WorldMapGeometry.projectedHeight)
-                    .scaleEffect(cameraZoom, anchor: .topLeading)
+                    .scaleEffect(CGFloat(camera.zoom), anchor: .topLeading)
                     .offset(x: offset.x, y: offset.y)
                     .accessibilityIdentifier("worldmap-canvas")
                 // Scene receipt, exposed for the capture gates (v2 P2):
@@ -187,13 +191,24 @@ struct MapView: View {
             .gesture(dragGesture.simultaneously(with: pinchGesture))
             .onAppear {
                 mapViewportSize = geo.size
-                applyCamera(center: capitalCenter, zoom: CGFloat(WorldCamera.worldPreset),
-                            mode: "Whole world", animated: false)
+                camera.viewport = (Double(geo.size.width), Double(geo.size.height))
+                // The World tab clamps to the whole world (no region).
+                // It does NOT re-apply the World preset on appear —
+                // RootView applies the initial preset once, and the
+                // bar callbacks apply it on every switch.
+                camera.clampRegion = nil
             }
             .onChange(of: geo.size) { _, newSize in
                 mapViewportSize = newSize
-                applyCamera(center: cameraCenter, zoom: cameraZoom, mode: cameraMode, animated: false)
+                camera.viewport = (Double(newSize.width), Double(newSize.height))
+                camera.commit(mode: camera.mode)
             }
+            // The shared camera also moves from outside this tab
+            // (route switches from RootView / the City tab's bar) —
+            // the receipt and the culled rect follow every move.
+            .onChange(of: camera.center) { _, _ in syncCameraToReceipt() }
+            .onChange(of: camera.zoom) { _, _ in syncCameraToReceipt() }
+            .onChange(of: camera.generation) { _, _ in syncCameraToReceipt() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -201,63 +216,74 @@ struct MapView: View {
     /// One-finger pan: the centre moves by the negative screen delta
     /// over zoom (v2 Priority 1). A manual pan clears the preset
     /// state — the mode becomes Custom. minimumDistance 8: a tap
-    /// (no movement) still reaches the canvas children.
+    /// (no movement) still reaches the canvas children. The drag
+    /// writes the shared camera live (no generation bump per frame);
+    /// the end commits (clamp + bump).
     private var dragGesture: some Gesture {
         DragGesture(minimumDistance: 8)
             .onChanged { value in
-                if dragAnchor == nil { dragAnchor = cameraCenter }
-                let anchor = dragAnchor ?? cameraCenter
+                if dragAnchor == nil { dragAnchor = CGPoint(x: camera.center.x, y: camera.center.y) }
+                let anchor = dragAnchor ?? CGPoint(x: camera.center.x, y: camera.center.y)
                 let p = MapCamera.pannedCenter((Double(anchor.x), Double(anchor.y)),
                                                translation: (Double(value.translation.width),
                                                              Double(value.translation.height)),
-                                               zoom: Double(cameraZoom))
-                cameraCenter = CGPoint(x: p.x, y: p.y)
-                cameraMode = "Custom"
+                                               zoom: Double(camera.zoom))
+                camera.center = p
+                camera.mode = "Custom"
             }
             .onEnded { _ in
                 dragAnchor = nil
-                applyCamera(center: cameraCenter, zoom: cameraZoom, mode: "Custom", animated: false)
+                camera.commit(mode: "Custom")
+                syncCameraToReceipt()
             }
     }
 
-    /// Pinch zoom about the viewport centre (v2 Priority 1 for
-    /// buttons; the gesture centroid is not exposed by
-    /// MagnificationGesture, so pinch-about-fingers is a known
-    /// limitation of this pass, not implemented). The zoom clamps to
-    /// the camera range on every change.
+    /// Pinch zoom about the fingers (Claude A1.9): MagnifyGesture
+    /// exposes the gesture's start anchor, so the world point under
+    /// the fingers at pinch start stays under them through the pinch
+    /// (MapCamera.pinchCenter, offline-tested). Writes the shared
+    /// camera live; the end commits.
     private var pinchGesture: some Gesture {
-        MagnificationGesture()
+        MagnifyGesture()
             .onChanged { value in
-                if pinchBaseZoom == nil { pinchBaseZoom = cameraZoom }
-                cameraZoom = CGFloat(WorldCamera.clampZoom(Double((pinchBaseZoom ?? cameraZoom) * value)))
-                cameraMode = "Custom"
+                if pinchBaseZoom == nil {
+                    pinchBaseZoom = camera.zoom
+                    let centroid = CGPoint(x: value.startAnchor.x * mapViewportSize.width,
+                                           y: value.startAnchor.y * mapViewportSize.height)
+                    pinchAnchorWorld = MapCamera.worldPoint(screen: (Double(centroid.x), Double(centroid.y)),
+                                                            center: (Double(camera.center.x), Double(camera.center.y)),
+                                                            zoom: Double(camera.zoom),
+                                                            viewport: (Double(mapViewportSize.width), Double(mapViewportSize.height)))
+                }
+                guard let anchor = pinchAnchorWorld, let base = pinchBaseZoom else { return }
+                let newZoom = WorldCamera.clampZoom(Double(base) * Double(value.magnification))
+                let centroid = CGPoint(x: value.startAnchor.x * mapViewportSize.width,
+                                       y: value.startAnchor.y * mapViewportSize.height)
+                let c = MapCamera.pinchCenter(anchorWorld: anchor,
+                                              centroid: (Double(centroid.x), Double(centroid.y)),
+                                              newZoom: newZoom,
+                                              viewport: (Double(mapViewportSize.width), Double(mapViewportSize.height)))
+                camera.center = c
+                camera.zoom = newZoom
+                camera.mode = "Custom"
             }
-            .onEnded { value in
-                let base = pinchBaseZoom ?? cameraZoom
+            .onEnded { _ in
                 pinchBaseZoom = nil
-                applyCamera(center: cameraCenter,
-                            zoom: CGFloat(WorldCamera.clampZoom(Double(base * value))),
-                            mode: "Custom", animated: false)
+                pinchAnchorWorld = nil
+                camera.commit(mode: "Custom")
+                syncCameraToReceipt()
             }
     }
 
-    /// The single camera setter: clamps centre + zoom, bumps the
-    /// receipt generation, refreshes the visible rect. Every preset,
-    /// pan end and pinch end goes through here — no camera state is
-    /// set anywhere else.
+    /// The single camera setter: a preset / committed move on the
+    /// shared camera (clamp + generation bump). Every preset, pan
+    /// end and pinch end goes through here — no camera state is set
+    /// anywhere else.
     private func applyCamera(center: CGPoint, zoom: CGFloat, mode: String, animated: Bool = true) {
-        let clampedZoom = CGFloat(WorldCamera.clampZoom(Double(zoom)))
-        let clamped = MapCamera.clampCenter((Double(center.x), Double(center.y)), zoom: Double(clampedZoom),
-                                            viewport: (Double(mapViewportSize.width), Double(mapViewportSize.height)))
-        let nextCenter = CGPoint(x: clamped.x, y: clamped.y)
         let apply = {
-            cameraCenter = nextCenter
-            cameraZoom = clampedZoom
-            cameraMode = mode
-            receipt.noteCamera(center: nextCenter, zoom: clampedZoom,
-                               viewport: CGRect(origin: .zero, size: mapViewportSize),
-                               mode: receiptMode(for: mode))
-            updateVisibleRect()
+            camera.goTo(center: (Double(center.x), Double(center.y)),
+                        zoom: Double(zoom), mode: mode)
+            syncCameraToReceipt()
         }
         if animated {
             withAnimation(.easeInOut(duration: 0.6), apply)
@@ -266,12 +292,24 @@ struct MapView: View {
         }
     }
 
+    /// The receipt + visible rect follow the shared camera: any move
+    /// (preset, drag, pinch, route switch) notes the camera and
+    /// refreshes the culled rect. Called from applyCamera, gesture
+    /// ends, and the camera's onChange observers in body.
+    private func syncCameraToReceipt() {
+        receipt.noteCamera(center: CGPoint(x: camera.center.x, y: camera.center.y),
+                           zoom: CGFloat(camera.zoom),
+                           viewport: CGRect(origin: .zero, size: mapViewportSize),
+                           mode: receiptMode(for: camera.mode))
+        updateVisibleRect()
+    }
+
     /// The settled visible rect, quantized to 16-cell chunk
     /// boundaries + a one-chunk prefetch ring (v2 Priority 3).
     private func updateVisibleRect() {
         guard mapViewportSize.width > 0, mapViewportSize.height > 0 else { return }
-        let vr = MapCamera.visibleRect(center: (Double(cameraCenter.x), Double(cameraCenter.y)),
-                                       zoom: Double(cameraZoom),
+        let vr = MapCamera.visibleRect(center: (Double(camera.center.x), Double(camera.center.y)),
+                                       zoom: Double(camera.zoom),
                                        viewport: (Double(mapViewportSize.width), Double(mapViewportSize.height)))
         let corners = [
             WorldMapGeometry.unproject(CGPoint(x: vr.x, y: vr.y)),
@@ -355,8 +393,8 @@ struct MapView: View {
 
     /// One on-screen +/− step, about the viewport centre.
     private func zoomStep(closer: Bool) {
-        let z = CGFloat(WorldCamera.zoomed(Double(cameraZoom), closer: closer))
-        applyCamera(center: cameraCenter, zoom: z, mode: "Custom")
+        let z = CGFloat(WorldCamera.zoomed(Double(camera.zoom), closer: closer))
+        applyCamera(center: CGPoint(x: camera.center.x, y: camera.center.y), zoom: z, mode: "Custom")
     }
 
     // MARK: - §5.4 overlays
@@ -407,11 +445,11 @@ struct MapView: View {
     /// mode label returns only in free-pan/custom-zoom state.
     private func presetPills(_ theme: ThemePack) -> some View {
         HStack(spacing: 8) {
-            presetPill(title: "Whole world", active: cameraMode == "Whole world",
+            presetPill(title: "Whole world", active: camera.mode == "Whole world",
                        id: "worldmap-zoom-world", theme: theme) { zoomToWorld() }
-            presetPill(title: "City", active: cameraMode == "City",
+            presetPill(title: "City", active: camera.mode == "City",
                        id: "worldmap-zoom-city", theme: theme) { zoomToCity() }
-            if cameraMode == "Custom" {
+            if camera.mode == "Custom" {
                 Text("Custom zoom").font(.caption).foregroundColor(theme.textDim)
                     .accessibilityIdentifier("worldmap-zoom-label")
             }
@@ -459,12 +497,12 @@ struct MapView: View {
     /// eats taps (allowsHitTesting false).
     @ViewBuilder
     private func capitalPill(_ theme: ThemePack, viewport: CGSize) -> some View {
-        if cameraZoom < 0.65 {
+        if camera.zoom < 0.65 {
             let edge = WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.minX,
                                                         y: WorldMapGeometry.capital.midY))
             let s = MapCamera.screenPoint(world: (Double(edge.x), Double(edge.y)),
-                                          center: (Double(cameraCenter.x), Double(cameraCenter.y)),
-                                          zoom: Double(cameraZoom),
+                                          center: (Double(camera.center.x), Double(camera.center.y)),
+                                          zoom: Double(camera.zoom),
                                           viewport: (Double(viewport.width), Double(viewport.height)))
             let pillCenter = CGPoint(x: s.x - 90, y: s.y)
             if pillCenter.x > 40, pillCenter.x < viewport.width - 40,

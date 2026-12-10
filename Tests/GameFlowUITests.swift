@@ -29,17 +29,15 @@ final class EmberfallUITests: XCTestCase {
         if !speedup.isHittable { app.swipeUp() }
         XCTAssertTrue(speedup.waitForExistence(timeout: 5))
         speedup.tap()
-        // The native tab strip is hidden on the City tab (v2 Priority
-        // 1) — navigate by the custom 8-action bar instead. (On the
-        // Wardens/Quests/Settings tabs the strip is visible, so the
-        // tabBars selectors below still hold there.)
+        // The native tab strip is gone (Claude A1.1, Commit C) —
+        // navigate by the custom 8-action bar on every route.
         app.buttons["city-bar-quests"].tap()
         let trainReward = app.buttons["claim-quest-train"]
         XCTAssertTrue(trainReward.waitForExistence(timeout: 5))
         trainReward.tap()
         XCTAssertFalse(trainReward.exists)
         capture("quest-after-training", app)
-        app.tabBars.buttons["Wardens"].tap()
+        app.buttons["city-bar-wardens"].tap()
         app.buttons["Summon 1×"].tap()
         XCTAssertTrue(app.buttons["Welcome them"].waitForExistence(timeout: 5))
         capture("summon-result", app)
@@ -50,16 +48,16 @@ final class EmberfallUITests: XCTestCase {
         let welcome = app.buttons["Welcome back"]
         if welcome.waitForExistence(timeout: 3) { welcome.tap() }
         XCTAssertFalse(app.buttons["Begin"].exists)
-        // Relaunch lands on the City tab, where the native tab strip
-        // is hidden — the bar again.
+        // Relaunch lands on the City route, where the bar again
+        // navigates — no tab strip anywhere.
         app.buttons["city-bar-wardens"].tap()
         XCTAssertTrue(app.staticTexts["Your wardens (1)"].waitForExistence(timeout: 5))
-        app.tabBars.buttons["Quests"].tap()
+        app.buttons["city-bar-quests"].tap()
         XCTAssertFalse(app.buttons["claim-quest-train"].exists)
-        app.tabBars.buttons["Settings"].tap()
+        app.buttons["city-settings"].tap()
         XCTAssertTrue(app.staticTexts["Purchases aren't available yet. You can keep playing for free."].waitForExistence(timeout: 5))
         capture("settings", app)
-        app.tabBars.buttons["City"].tap()
+        app.buttons["city-bar-city"].tap()
         // The Citadel is a canvas building now (Step 1: the City tab
         // is the isometric world, not the SpriteKit scene) — the old
         // slot:27 node is gone, and no game code is edited to bring

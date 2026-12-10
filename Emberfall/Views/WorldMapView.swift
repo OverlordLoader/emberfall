@@ -109,7 +109,7 @@ private func wobbledCellEllipse(at cell: CGPoint, radiusX: CGFloat, radiusY: CGF
 /// and consumed once by CityView (MAP-SPEC §5: the world map and the
 /// kingdom are two views of one game — the bar works on both).
 enum CityAction: Equatable {
-    case none, train, research, build
+    case none, train, research, build, alliance
 }
 
 /// The §5.4 eight-action bottom bar (48pt, full width): City, World,
