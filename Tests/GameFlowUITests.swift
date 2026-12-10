@@ -118,20 +118,14 @@ final class EmberfallUITests: XCTestCase {
         // (5) The canvas is still interactive after the tap: dismiss
         // the detail and the bottom bar is reachable — the tap did
         // not become a pan or a placement command.
-        // Dismiss with a drag that starts well inside the sheet (75%
-        // down the screen) and flicks to the bottom edge.
-        // app.swipeDown() starts at the screen centre — the medium
-        // sheet's top edge — and can miss the sheet entirely: the
-        // sheet stayed up and the bar was not hittable in CI
-        // 48514743370 and 48521455055, while the same swipe worked
-        // in CI 48505294011. A drag from inside the sheet is not
-        // subject to that edge.
-        let sheetStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-        let sheetEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
-        sheetStart.press(forDuration: 0.05, thenDragTo: sheetEnd)
-        if app.staticTexts["Ember Citadel"].exists {
-            app.swipeDown()
-        }
+        // Dismiss via the sheet's Close button. The sheet is
+        // full-screen in landscape (compact height ignores the
+        // .medium detent), so drag-to-dismiss does not work:
+        // app.swipeDown() left the sheet up (CI 48514743370 /
+        // 48521455055) and a drag from inside the sheet did too
+        // (CI 48527379314). The Close button is the dismiss path
+        // for users and for this test.
+        app.buttons["building-sheet-close"].tap()
         XCTAssertTrue(waitForGone(app.staticTexts["Ember Citadel"], timeout: 5),
                       "the Citadel detail must dismiss")
         XCTAssertTrue(app.buttons["city-bar-train"].waitForExistence(timeout: 5))

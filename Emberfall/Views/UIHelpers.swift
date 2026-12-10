@@ -26,11 +26,11 @@ struct ResourceBar: View {
 
     var body: some View {
         let theme = ThemePack.active
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             ForEach(ResourceKind.allCases, id: \.self) { kind in
                 if let r = game.snapshot?.resources[kind] {
                     Button(action: { detailKind = kind; showDetail = true }) {
-                        HStack(spacing: 3) {
+                        HStack(spacing: 2) {
                             themedImage(theme.resourceIcon(kind), systemFallback: kind.icon)
                             Text(short(r.interpolated))
                                 .font(.caption).bold()
@@ -47,7 +47,7 @@ struct ResourceBar: View {
                 }
             }
             Button(action: { showPowerDetail = true }) {
-                HStack(spacing: 3) {
+                HStack(spacing: 2) {
                     themedImage(theme.powerIcon(), systemFallback: "bolt.fill")
                     Text("\(game.snapshot?.power ?? 0)")
                         .font(.caption).bold().foregroundColor(theme.text)
@@ -59,7 +59,7 @@ struct ResourceBar: View {
             .accessibilityLabel("Power \(game.snapshot?.power ?? 0)")
         }
         .padding(.vertical, 6)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 6)
         .background(theme.surface)
         .cornerRadius(10)
         .sheet(isPresented: $showDetail) {
@@ -359,12 +359,12 @@ struct TopBandView: View {
     @State private var showAP = false
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             cityBadge
                 // The badge must never be the item that compresses:
-                // its "Citadel Lv" + "AP" texts truncated to "Citadel
-                // L…" / "AP 90/1…" at World zoom (CI 48505294011).
-                // The badge and the resource bar keep their full text;
+                // its level + AP texts truncated to "Citadel L…" /
+                // "AP 90/1…" at World zoom (CI 48505294011). The
+                // badge and the resource bar keep their full text;
                 // the chips give way first.
                 .layoutPriority(1)
             ResourceBar(game: game)
@@ -377,6 +377,9 @@ struct TopBandView: View {
             heroChip
             if game.mode == .offline {
                 Text("Offline").font(.caption2).bold()
+                    // Never wrap: it wrapped to "Offl / ine" when the
+                    // band ran out of width (CI 48527379314).
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 6).padding(.vertical, 6)
                     .background(theme.surface).foregroundColor(theme.textDim)
                     .cornerRadius(8)
@@ -388,7 +391,7 @@ struct TopBandView: View {
                     // pushed the city badge into truncation.
                     Image(systemName: "list.bullet")
                         .font(.caption).bold()
-                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .padding(.horizontal, 8).padding(.vertical, 6)
                         .background(theme.surface).foregroundColor(theme.text)
                         .cornerRadius(10)
                 }
@@ -399,7 +402,7 @@ struct TopBandView: View {
                 Button(action: onOpenSettings) {
                     Image(systemName: "gearshape.fill")
                         .font(.caption).bold()
-                        .frame(width: 44, height: 44)
+                        .frame(width: 40, height: 40)
                         .background(theme.surface).foregroundColor(theme.text)
                         .cornerRadius(10)
                 }
@@ -438,7 +441,14 @@ struct TopBandView: View {
                     .font(.caption).bold().foregroundColor(theme.text)
                     .fixedSize(horizontal: true, vertical: false)
                 HStack(spacing: 6) {
-                    Text("Citadel Lv \(citadel)").font(.caption2).foregroundColor(theme.textDim)
+                    // "Lv 3", not "Citadel Lv 3": the band is 750pt
+                    // wide (landscape safe area) and the full label
+                    // cost ~40pt the band does not have — with it,
+                    // the streak number vanished and the Offline pill
+                    // wrapped (CI 48527379314). The crown + city name
+                    // above make "Lv 3" unambiguous: it is the
+                    // Citadel level. The number still reads in full.
+                    Text("Lv \(citadel)").font(.caption2).foregroundColor(theme.textDim)
                         .fixedSize(horizontal: true, vertical: false)
                     Button(action: { showAP = true }) {
                         Text("AP \(game.actionPoints)/\(ActionPoints.cap)")
@@ -449,7 +459,7 @@ struct TopBandView: View {
                 }
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
+        .padding(.horizontal, 8).padding(.vertical, 6)
         .background(theme.surface)
         .cornerRadius(10)
         .accessibilityIdentifier("city-badge")
@@ -460,8 +470,13 @@ struct TopBandView: View {
         return HStack(spacing: 4) {
             Image(systemName: "flame.fill").foregroundColor(theme.primary)
             Text("\(days)").font(.caption).bold().foregroundColor(theme.text)
+                // Never compress away: the streak number vanished
+                // (flame only) when the band ran out of width
+                // (CI 48527379314). The band now fits, and this
+                // keeps the number visible if it ever gets tight.
+                .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
+        .padding(.horizontal, 8).padding(.vertical, 6)
         .background(theme.surface)
         .cornerRadius(10)
         .accessibilityIdentifier("city-streak")
@@ -491,7 +506,7 @@ struct TopBandView: View {
                     Text("Recruit a Warden").font(.caption).bold().foregroundColor(theme.text)
                 }
             }
-            .padding(.horizontal, 10).padding(.vertical, 6)
+            .padding(.horizontal, 8).padding(.vertical, 6)
             .background(theme.surface)
             .cornerRadius(10)
         }

@@ -737,6 +737,26 @@ struct BuildingSheet: View {
         let theme = ThemePack.active
         let def = theme.building(building.type)
         VStack(spacing: 12) {
+            // Close affordance: in landscape the sheet is full-screen
+            // (compact height ignores the .medium detent), so there
+            // is no drag-to-dismiss and no way out except the Upgrade
+            // button — at max level there is no button at all. A
+            // user who opens the detail and does not want to upgrade
+            // is trapped. The X is the dismiss path (and the UI
+            // test's), for every building state.
+            HStack {
+                Spacer()
+                Button(action: { dismiss() }) {
+                    Image(systemName: "xmark")
+                        .font(.headline).bold()
+                        .foregroundColor(theme.textDim)
+                        .frame(width: 44, height: 44)
+                        .background(theme.surface)
+                        .clipShape(Circle())
+                }
+                .accessibilityIdentifier("building-sheet-close")
+                .accessibilityLabel("Close")
+            }
             themedImage(theme.buildingSprite(building.type, level: building.level),
                         systemFallback: def.icon, size: 96)
             Text(def.name).font(.title2).bold().foregroundColor(theme.text)

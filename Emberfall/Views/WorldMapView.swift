@@ -1424,6 +1424,15 @@ struct WorldMapCanvas: View {
                 .cornerRadius(10)
             }
             .buttonStyle(.plain)
+            // The canvas carries a highPriorityGesture SpatialTap
+            // (projection picking) that swallows this Button's tap:
+            // the tap reached handleCanvasTap and the camera never
+            // moved (receipt stayed mode=world, CI 48527379314).
+            // A highPriorityGesture on the Button itself wins over
+            // the ancestor's — innermost high-priority gesture
+            // first — so the focus fires. The Button action stays
+            // as well; focusDens is idempotent (same camera target).
+            .highPriorityGesture(TapGesture().onEnded { _ in onFocusDens?() })
             .scaleEffect(1 / max(zoomScale, 0.01), anchor: .topLeading)
             // Anchored WEST of the region's west vertex: at World zoom
             // the vertex sits at ~672pt and the pill is ~130pt wide,
