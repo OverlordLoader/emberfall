@@ -55,6 +55,10 @@ final class EmberfallUITests: XCTestCase {
         app.buttons["city-bar-quests"].tap()
         XCTAssertFalse(app.buttons["claim-quest-train"].exists)
         app.buttons["city-settings"].tap()
+        // The shop section sits below the account section; the List
+        // virtualizes off-screen rows, so scroll it into view before
+        // asserting on its rows.
+        app.swipeUp()
         XCTAssertTrue(app.staticTexts["Purchases aren't available yet. You can keep playing for free."].waitForExistence(timeout: 5))
         capture("settings", app)
         app.buttons["city-bar-city"].tap()
