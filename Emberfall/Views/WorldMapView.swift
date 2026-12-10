@@ -1649,18 +1649,21 @@ struct WorldMapCanvas: View {
         let block = BuildingBlock(key: b.type, level: b.level, size: size, showLevel: showDetail)
             .offset(x: ground.x - size / 2, y: ground.y - size)
             .accessibilityElement(children: .combine)
-        if onSelectBuilding != nil {
-            // No gesture here (Claude #3): the canvas tap resolves
-            // the tap by projection picking. The identifier + button
-            // trait keep the building discoverable for tests and
-            // VoiceOver — a tap on it lands at the block's centre
-            // and the pick resolves it. (The old high-priority tap
-            // gesture was the cause of every "tap didn't fire" CI
-            // run: ~170 individually-offset subviews hit-testing.)
-            block
-                .accessibilityIdentifier("worldmap-building-\(b.type.rawValue)")
-                .accessibilityLabel("\(ThemePack.active.building(b.type).name), level \(b.level)")
-                .accessibilityAddTraits(.isButton)
+        if let select = onSelectBuilding {
+            // A real Button, not just the button trait: the canvas
+            // pick alone never fired for a building tap (CI 48476106535
+            // — the Citadel existed and was hittable, the tap
+            // synthesized, but no sheet ever opened), while the build
+            // grid cells and den nodes — real Buttons — tap fine. The
+            // canvas pick stays as the backup for taps on the sprite
+            // outside the Button's frame; both paths select the same
+            // building, so a double fire is idempotent.
+            Button(action: { select(b) }) {
+                block
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("worldmap-building-\(b.type.rawValue)")
+            .accessibilityLabel("\(ThemePack.active.building(b.type).name), level \(b.level)")
         } else {
             block
         }
