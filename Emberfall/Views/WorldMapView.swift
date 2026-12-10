@@ -1088,7 +1088,7 @@ struct WorldMapCanvas: View {
     /// Split a road polyline at the river centreline (u+v = 202),
     /// leaving a 3-cell gap for the bridge deck. Returns the remaining
     /// segments and the crossing points (cell + projected direction).
-    private func splitRoadAtRiver(_ line: [CGPoint]) -> (segments: [[CGPoint]], crossings: [(cell: CGPoint, direction: CGPoint)]) {
+    private static func splitRoadAtRiver(_ line: [CGPoint]) -> (segments: [[CGPoint]], crossings: [(cell: CGPoint, direction: CGPoint)]) {
         var segments: [[CGPoint]] = []
         var crossings: [(cell: CGPoint, direction: CGPoint)] = []
         var current: [CGPoint] = []
