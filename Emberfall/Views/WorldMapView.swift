@@ -1576,8 +1576,6 @@ struct WorldMapCanvas: View {
         }
         .offset(x: bounds.minX, y: bounds.minY)
     }
-        .accessibilityIdentifier("worldmap-region-\(stage.rawValue)")
-    }
 
     // MARK: - Near-wilds resource nodes (markers, not buttons)
 
