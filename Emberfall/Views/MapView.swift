@@ -147,7 +147,6 @@ struct MapView: View {
                                           viewport: (Double(geo.size.width), Double(geo.size.height)))
             ZStack(alignment: .topLeading) {
                 WorldMapCanvas(selectedNode: $selectedNode, onOpenCity: onOpenCity,
-                               onFocusDens: { focusDens() },
                                zoomScale: CGFloat(camera.zoom), cameraCenter: CGPoint(x: camera.center.x, y: camera.center.y),
                                focusNodeIDs: focusNodeIDs,
                                visibleWorldRect: visibleWorldRect,
@@ -179,6 +178,16 @@ struct MapView: View {
                 cameraControls(theme)
                     .offset(x: geo.size.width - 52, y: 56)
                 capitalPill(theme, viewport: geo.size)
+                // Frost Dens region label — the map-native way to
+                // focus the dens (v2 Priority 1: the expansion strip
+                // is gone). A SIBLING of the canvas, not a child:
+                // inside the canvas the canvas's highPriorityGesture
+                // SpatialTap swallows the Button's tap (CI 48527379314
+                // / 48535492096), and a highPriorityGesture on the
+                // Button itself did not win over the ancestor's. As a
+                // sibling it is a normal control and its tap fires
+                // focusDens directly.
+                frostDensLabel(theme: theme, viewport: geo.size)
                 if !game.marches.isEmpty {
                     MarchStripView()
                         .offset(x: 8, y: geo.size.height - 50)
@@ -547,6 +556,45 @@ struct MapView: View {
                 .allowsHitTesting(false)
             }
         }
+    }
+
+    /// The Frost Dens region label, in viewport coordinates — the
+    /// map-native way to focus the dens (v2 Priority 1: the
+    /// expansion strip is gone). Positioned from the region's
+    /// projected bounds through MapCamera.screenPoint (the same
+    /// transform as the canvas), anchored WEST of the region's west
+    /// vertex so it clears the zoom controls (CI 48514743370).
+    /// Verified: at World zoom it lands at absolute (611.6, 78.3),
+    /// the same spot the canvas label occupied. No counter-scale: it
+    /// is already in screen space, so it renders at a constant
+    /// legible size at every zoom. It tracks the region as the camera
+    /// moves and slides off-screen at City zoom, like any map label.
+    /// Always rendered (never gated on being on screen): the test
+    /// checks the button exists before any camera move, and an
+    /// off-screen sibling still exists in the AX tree — it just is
+    /// not hittable until the camera brings it on screen.
+    private func frostDensLabel(_ theme: ThemePack, viewport: CGSize) -> some View {
+        let bounds = WorldMapGeometry.projectedRect(for: WorldMapGeometry.frostDens)
+        let anchor = MapCamera.screenPoint(world: (Double(bounds.minX - 186), Double(bounds.minY + 10)),
+                                           center: (Double(camera.center.x), Double(camera.center.y)),
+                                           zoom: Double(camera.zoom),
+                                           viewport: (Double(viewport.width), Double(viewport.height)))
+        let count = game.nodes.filter { !$0.defeated }.count
+        return Button(action: { focusDens() }) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Frost Dens").font(.headline).bold().foregroundColor(.white)
+                // Short on purpose: the full "tap one to march"
+                // subtitle ran off the right edge at World zoom
+                // and under the zoom controls (CI 48514743370).
+                Text("\(count) dens • tap").font(.caption).foregroundColor(.white.opacity(0.85))
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(Color(hex: "1F1812").opacity(0.88))
+            .cornerRadius(10)
+        }
+        .buttonStyle(.plain)
+        .offset(x: anchor.x, y: anchor.y)
+        .accessibilityIdentifier("worldmap-region-frostDens")
     }
 
     /// Acceptance auto-open, retried whenever the node/march lists settle:

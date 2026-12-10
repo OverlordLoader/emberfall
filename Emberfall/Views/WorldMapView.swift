@@ -493,10 +493,6 @@ struct WorldMapCanvas: View {
     @Binding var selectedNode: NodeView?
     /// Tap the district to open the City tab (World Map tab only).
     var onOpenCity: () -> Void = {}
-    /// Tap the Frost Dens region label to focus the dens (World Map
-    /// tab only — the region label is the map-native way to reach the
-    /// dens now that the expansion strip is gone).
-    var onFocusDens: (() -> Void)? = nil
     /// Tap a building to select it — contextual info, only after
     /// selection (City tab only). When nil the district is one button.
     var onSelectBuilding: ((BuildingView) -> Void)? = nil
@@ -1387,76 +1383,18 @@ struct WorldMapCanvas: View {
 
     private var regionLabelsLayer: some View {
         ZStack(alignment: .topLeading) {
-            regionLabel(for: .frostDens, at: WorldMapGeometry.frostDens,
-                        // Short on purpose: the full "tap one to march"
-                        // subtitle ran off the right edge at World zoom
-                        // and under the zoom controls (CI 48514743370).
-                        subtitle: "\(undefeatedNodes.count) dens • tap")
+            // The Frost Dens label is NOT here: it is a HUD button in
+            // MapView (a sibling of the canvas, not a child). Inside
+            // the canvas the canvas's highPriorityGesture SpatialTap
+            // swallows the Button's tap — the tap reached
+            // handleCanvasTap and the camera never moved (receipt
+            // stayed mode=world, CI 48527379314 / 48535492096), and a
+            // highPriorityGesture on the Button itself did not win
+            // over the ancestor's. As a sibling the Button is a
+            // normal control and its tap fires focusDens directly.
             lockedRegion(for: .alliance, in: WorldMapGeometry.alliance)
             lockedRegion(for: .frostfront, in: WorldMapGeometry.frostfront)
             lockedRegion(for: .thawWar, in: WorldMapGeometry.thawWar)
-        }
-    }
-
-    @ViewBuilder
-    private func regionLabel(for stage: WorldMapExpansion.Stage, at rect: CGRect, subtitle: String) -> some View {
-        // `rect` is in cells; the label sits at the region's projected
-        // bounding box, offset in projected points.
-        let bounds = WorldMapGeometry.projectedRect(for: rect)
-        if stage == .frostDens, onFocusDens != nil {
-            // The Frost Dens label is the map-native way to focus the
-            // dens (v2 Priority 1: the expansion strip is gone). It is
-            // a real Button now — the old highPriorityGesture
-            // TapGesture on a VStack never fired the focus (the wilds
-            // capture came back as the World preset, CI 48505294011:
-            // the tap silently did nothing and the gates passed
-            // vacuously). The content is counter-scaled by 1/zoom so
-            // the label renders at a constant, legible screen size
-            // instead of shrinking to ~5pt at World zoom, on a dark
-            // pill so it reads on the pale snow.
-            Button(action: { onFocusDens?() }) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(stage.title).font(.headline).bold().foregroundColor(.white)
-                    Text(subtitle).font(.caption).foregroundColor(.white.opacity(0.85))
-                }
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .background(Color(hex: "1F1812").opacity(0.88))
-                .cornerRadius(10)
-            }
-            .buttonStyle(.plain)
-            // The canvas carries a highPriorityGesture SpatialTap
-            // (projection picking) that swallows this Button's tap:
-            // the tap reached handleCanvasTap and the camera never
-            // moved (receipt stayed mode=world, CI 48527379314).
-            // A highPriorityGesture on the Button itself wins over
-            // the ancestor's — innermost high-priority gesture
-            // first — so the focus fires. The Button action stays
-            // as well; focusDens is idempotent (same camera target).
-            .highPriorityGesture(TapGesture().onEnded { _ in onFocusDens?() })
-            .scaleEffect(1 / max(zoomScale, 0.01), anchor: .topLeading)
-            // Anchored WEST of the region's west vertex: at World zoom
-            // the vertex sits at ~672pt and the pill is ~130pt wide,
-            // so starting at the vertex runs it off the right edge
-            // and under the zoom controls (CI 48514743370). 200 canvas
-            // points west (~60 screen pt at World zoom) clears them.
-            .offset(x: bounds.minX - 186, y: bounds.minY + 10)
-            // NO .accessibilityElement(children: .contain) here: it
-            // wraps the Button in an "Other" container that takes the
-            // identifier, leaving the inner Button unidentified — so
-            // app.buttons["worldmap-region-frostDens"] never matches
-            // (CI 48514743370 / 48521455055 AX hierarchy). The
-            // identifier sits on the Button itself; the test checks
-            // the button, not a StaticText, for this label.
-            .accessibilityIdentifier("worldmap-region-\(stage.rawValue)")
-        } else {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(stage.title).font(.headline).bold().foregroundColor(.white)
-                    .shadow(color: .black.opacity(0.6), radius: 2)
-                Text(subtitle).font(.caption).foregroundColor(.white.opacity(0.85))
-                    .shadow(color: .black.opacity(0.6), radius: 2)
-            }
-            .offset(x: bounds.minX + 14, y: bounds.minY + 10)
-            .accessibilityIdentifier("worldmap-region-\(stage.rawValue)")
         }
     }
 
