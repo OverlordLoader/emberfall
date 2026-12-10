@@ -68,32 +68,7 @@ struct RootView: View {
         let theme = ThemePack.active
         ZStack {
             theme.background.ignoresSafeArea()
-            switch route {
-            case .city:
-                CityView(camera: camera,
-                         onShowQueues: { showQueues = true },
-                         onOpenQuests: { route = .quests },
-                         onOpenWorld: { goToWorld() },
-                         onOpenWardens: { route = .wardens },
-                         onOpenSettings: { route = .settings },
-                         cityAction: $cityAction)
-            case .world:
-                MapView(camera: camera,
-                        onOpenCity: { goToCity() },
-                        onCityAction: { action in cityAction = action; goToCity() },
-                        onOpenWardens: { route = .wardens },
-                        onOpenSettings: { route = .settings },
-                        onOpenQuests: { route = .quests })
-            case .wardens:
-                routeChrome(theme: theme) { SummonView() }
-            case .quests:
-                routeChrome(theme: theme) { QuestsView() }
-            case .settings:
-                routeChrome(theme: theme) { SettingsView() }
-            }
-            .sheet(isPresented: $showQueues) { QueuesView() }
-            .fullScreenCover(isPresented: $showStageLab) { StageLabView() }
-            .fullScreenCover(isPresented: $showTroopLab) { TroopLabView() }
+            routeContent(theme: theme)
 
             if !game.onboardingDone {
                 OnboardingView()
@@ -101,6 +76,9 @@ struct RootView: View {
                     .zIndex(10)
             }
         }
+        .sheet(isPresented: $showQueues) { QueuesView() }
+        .fullScreenCover(isPresented: $showStageLab) { StageLabView() }
+        .fullScreenCover(isPresented: $showTroopLab) { TroopLabView() }
         .sheet(item: $game.awaySheet) { box in
             AwaySheet(values: box.values)
         }
@@ -125,6 +103,37 @@ struct RootView: View {
             case .wardens, .quests, .settings:
                 break
             }
+        }
+    }
+
+    /// The active route's content. The switch lives in its own
+    /// @ViewBuilder function: a switch with a modifier chained onto
+    /// it inside the ZStack builder does not compile ("instance
+    /// member 'sheet' cannot be used on type 'View'").
+    @ViewBuilder
+    private func routeContent(theme: ThemePack) -> some View {
+        switch route {
+        case .city:
+            CityView(camera: camera,
+                     onShowQueues: { showQueues = true },
+                     onOpenQuests: { route = .quests },
+                     onOpenWorld: { goToWorld() },
+                     onOpenWardens: { route = .wardens },
+                     onOpenSettings: { route = .settings },
+                     cityAction: $cityAction)
+        case .world:
+            MapView(camera: camera,
+                    onOpenCity: { goToCity() },
+                    onCityAction: { action in cityAction = action; goToCity() },
+                    onOpenWardens: { route = .wardens },
+                    onOpenSettings: { route = .settings },
+                    onOpenQuests: { route = .quests })
+        case .wardens:
+            routeChrome(theme: theme) { SummonView() }
+        case .quests:
+            routeChrome(theme: theme) { QuestsView() }
+        case .settings:
+            routeChrome(theme: theme) { SettingsView() }
         }
     }
 
