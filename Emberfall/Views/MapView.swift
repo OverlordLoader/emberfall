@@ -187,7 +187,7 @@ struct MapView: View {
                 // Button itself did not win over the ancestor's. As a
                 // sibling it is a normal control and its tap fires
                 // focusDens directly.
-                frostDensLabel(theme: theme, viewport: geo.size)
+                frostDensLabel(theme, viewport: geo.size)
                 if !game.marches.isEmpty {
                     MarchStripView()
                         .offset(x: 8, y: geo.size.height - 50)
