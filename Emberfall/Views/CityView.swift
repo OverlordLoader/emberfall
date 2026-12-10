@@ -191,7 +191,8 @@ struct CityView: View {
                 // The shared camera also moves from outside this tab
                 // (route switches from RootView / the World tab's bar)
                 // — the receipt and the culled rect follow every move.
-                .onChange(of: camera.center) { _, _ in syncCameraToReceipt() }
+                .onChange(of: camera.center.x) { _, _ in syncCameraToReceipt() }
+                .onChange(of: camera.center.y) { _, _ in syncCameraToReceipt() }
                 .onChange(of: camera.zoom) { _, _ in syncCameraToReceipt() }
                 .onChange(of: camera.generation) { _, _ in syncCameraToReceipt() }
                 .sheet(item: $selectedBuilding) { b in

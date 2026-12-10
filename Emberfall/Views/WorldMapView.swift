@@ -201,6 +201,7 @@ enum WorldMapGeometry {
     /// Projected canvas width (the diamond spans u-v in (-128,128)).
     static let width: CGFloat = 8192
     /// Projected canvas height (u+v in [0,256)).
+    static var projectedHeight: CGFloat { 4096 }
 
     /// Project a cell coordinate (u,v) onto the isometric canvas.
     static func project(_ p: CGPoint) -> CGPoint {
