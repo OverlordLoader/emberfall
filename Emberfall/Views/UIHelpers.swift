@@ -479,9 +479,14 @@ struct TopBandView: View {
                 Image(systemName: "sparkles").foregroundColor(theme.gold)
                 if let c = primary {
                     Text("\(firstName(c.key)) • Lv \(c.level)").font(.caption).bold().foregroundColor(theme.text)
-                        // Truncate, never wrap or push the resource bar
-                        // off the top band (CI run 48302943892 city-hud).
-                        .lineLimit(1)
+                        // Never truncate: the hero level is a top-band
+                        // value and must read in full ("Pyra • Lv 12",
+                        // not "Pyra • …", CI 48521455055). The old
+                        // lineLimit(1) truncation was to protect the
+                        // resource bar, but the bar now has
+                        // layoutPriority(1) and compresses last, so
+                        // the chip can size to its content.
+                        .fixedSize(horizontal: true, vertical: false)
                 } else {
                     Text("Recruit a Warden").font(.caption).bold().foregroundColor(theme.text)
                 }

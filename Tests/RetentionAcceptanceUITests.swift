@@ -197,10 +197,12 @@ final class RetentionAcceptanceUITests: XCTestCase {
         // expansion strip is gone (v2 Priority 1): the growth order
         // now lives on the region labels + the quest/next-unlock chips.
         let app = launchApp(["--emberfall-acceptance", "--show-worldmap"])
-        // Region labels on the map: Frost Dens (label) + the locked
-        // regions (title + requirement). "Capital" is the CAPITAL edge
-        // pill; the district button is the proof the capital is here.
-        XCTAssertTrue(app.staticTexts["Frost Dens"].waitForExistence(timeout: 15))
+        // Region labels on the map: Frost Dens (a button — the
+        // map-native dens trigger) + the locked regions (title +
+        // requirement). "Capital" is the CAPITAL edge pill; the
+        // district button is the proof the capital is here.
+        XCTAssertTrue(app.buttons["worldmap-region-frostDens"].waitForExistence(timeout: 15),
+                      "the Frost Dens label must exist at World zoom")
         XCTAssertTrue(app.staticTexts["Alliance Territory"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Frostfront"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Thaw War"].waitForExistence(timeout: 5))

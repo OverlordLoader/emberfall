@@ -118,12 +118,38 @@ final class EmberfallUITests: XCTestCase {
         // (5) The canvas is still interactive after the tap: dismiss
         // the detail and the bottom bar is reachable — the tap did
         // not become a pan or a placement command.
-        app.swipeDown()
+        // Dismiss with a drag that starts well inside the sheet (75%
+        // down the screen) and flicks to the bottom edge.
+        // app.swipeDown() starts at the screen centre — the medium
+        // sheet's top edge — and can miss the sheet entirely: the
+        // sheet stayed up and the bar was not hittable in CI
+        // 48514743370 and 48521455055, while the same swipe worked
+        // in CI 48505294011. A drag from inside the sheet is not
+        // subject to that edge.
+        let sheetStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+        let sheetEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
+        sheetStart.press(forDuration: 0.05, thenDragTo: sheetEnd)
+        if app.staticTexts["Ember Citadel"].exists {
+            app.swipeDown()
+        }
+        XCTAssertTrue(waitForGone(app.staticTexts["Ember Citadel"], timeout: 5),
+                      "the Citadel detail must dismiss")
         XCTAssertTrue(app.buttons["city-bar-train"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["city-bar-train"].isHittable,
                       "the bottom bar must be reachable after the Citadel tap")
         XCTAssertFalse(app.staticTexts["Build mode — tap a plot to build, or a building to select it."].exists,
                        "the tap must not have entered build mode")
+    }
+
+    /// Poll until the element is gone (dismissed), or fail after the
+    /// timeout.
+    private func waitForGone(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if !element.exists { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        return !element.exists
     }
 
     /// Poll until the element is hittable (rendered and on screen),

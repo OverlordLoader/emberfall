@@ -1413,11 +1413,7 @@ struct WorldMapCanvas: View {
             // vacuously). The content is counter-scaled by 1/zoom so
             // the label renders at a constant, legible screen size
             // instead of shrinking to ~5pt at World zoom, on a dark
-            // pill so it reads on the pale snow. children:.contain:
-            // the container stays one Button (identifier
-            // worldmap-region-frostDens, for the dens focus tap) AND
-            // the title Text is exposed as a StaticText "Frost Dens"
-            // (CI 48447443754 testWorldMap).
+            // pill so it reads on the pale snow.
             Button(action: { onFocusDens?() }) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(stage.title).font(.headline).bold().foregroundColor(.white)
@@ -1435,13 +1431,14 @@ struct WorldMapCanvas: View {
             // and under the zoom controls (CI 48514743370). 200 canvas
             // points west (~60 screen pt at World zoom) clears them.
             .offset(x: bounds.minX - 186, y: bounds.minY + 10)
-            .accessibilityElement(children: .contain)
+            // NO .accessibilityElement(children: .contain) here: it
+            // wraps the Button in an "Other" container that takes the
+            // identifier, leaving the inner Button unidentified — so
+            // app.buttons["worldmap-region-frostDens"] never matches
+            // (CI 48514743370 / 48521455055 AX hierarchy). The
+            // identifier sits on the Button itself; the test checks
+            // the button, not a StaticText, for this label.
             .accessibilityIdentifier("worldmap-region-\(stage.rawValue)")
-            // The .isButton trait is what makes the container report
-            // as a Button in the AX tree (app.buttons[...]): without
-            // it the container is a generic element and the test's
-            // densLabel query never matches (CI 48514743370) — the
-            // old VStack relied on this same trait.
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 Text(stage.title).font(.headline).bold().foregroundColor(.white)
