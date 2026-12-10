@@ -1656,17 +1656,19 @@ struct WorldMapCanvas: View {
 
     @ViewBuilder
     private func buildingView(_ b: BuildingView, ground: CGPoint, size: CGFloat) -> some View {
-        // .accessibilityElement(children:.combine): the identifier on
-        // the container propagates to its child elements, so every
-        // building appeared TWICE in the AX tree — the container and
-        // its tiny "Lv N" pip — and app.buttons[id] resolved to the
-        // pip, which can never be hittable (CI run 48420922600: the
-        // GameFlow Citadel tap failed because the Citadel existed but
-        // was never hittable). Combining makes one element per
-        // building, the whole sprite, with the button trait.
+        // The block itself is NOT an accessibility element when it is
+        // wrapped in a Button: .accessibilityElement(children:.combine)
+        // on the inner block made the block (which has no action) the
+        // AX element, shadowing the Button, so a tap on the Citadel
+        // activated the block and never fired the Button (CI
+        // 48493188743 — receipt ready, camera settled, Button
+        // hittable, tap synthesized, still no sheet). A Button is
+        // already a single accessibility element that combines its
+        // content, so the identifier/label go on the Button and the
+        // inner block stays a plain view. (The .combine is kept only
+        // on the World route, where there is no Button.)
         let block = BuildingBlock(key: b.type, level: b.level, size: size, showLevel: showDetail)
             .offset(x: ground.x - size / 2, y: ground.y - size)
-            .accessibilityElement(children: .combine)
         if let select = onSelectBuilding {
             // A real Button, not just the button trait: the canvas
             // pick alone never fired for a building tap (CI 48476106535
@@ -1684,6 +1686,7 @@ struct WorldMapCanvas: View {
             .accessibilityLabel("\(ThemePack.active.building(b.type).name), level \(b.level)")
         } else {
             block
+                .accessibilityElement(children: .combine)
         }
     }
 
