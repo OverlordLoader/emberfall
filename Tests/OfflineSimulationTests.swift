@@ -651,6 +651,41 @@ struct OfflineSimulationTests {
         let decoded = try JSONDecoder().decode(LocalSim.BuildingRec.self, from: newSave)
         expect(decoded.cell == CGPoint(x: 58, y: 58), "a new cell save decodes its cell directly")
 
+        // Projection picking (Claude #3): canvas point -> unproject
+        // -> building / den / district / ground / none, pure in cell
+        // space. The seed composition, as (id, cell, footprint).
+        let seedBuildings: [(id: String, cell: (x: Double, y: Double), footprint: (w: Double, h: Double))] = [
+            ("citadel-0", (62, 62), (3, 3)), ("acc-farm", (58, 58), (2, 2)),
+            ("acc-lumber", (68, 58), (2, 2)), ("acc-quarry", (58, 66), (2, 2)),
+            ("acc-goldmint", (68, 66), (2, 2)), ("acc-barracks", (60, 68), (2, 2)),
+            ("acc-academy", (66, 68), (2, 2)), ("acc-walls", (70, 60), (2, 2)),
+        ]
+        let seedNodes: [(id: String, point: (x: Double, y: Double))] = [
+            ("node-0", (96, 40)), ("node-1", (100, 44)),
+        ]
+        let unproj = DistrictGrid.unproject(canvasPoint: (4096, 2048))
+        expect(abs(unproj.x - 64) < 0.001 && abs(unproj.y - 64) < 0.001,
+               "unproject maps the canvas centre to the district centre cell (64,64)")
+        // Farm ground (59.5,59.5) projects to (4096,1904).
+        expect(DistrictGrid.pick(canvasPoint: (4096, 1904), buildings: seedBuildings, nodes: seedNodes) == .building("acc-farm"),
+               "a tap on the farm's ground point picks the farm")
+        // The Citadel sprite centre is ~65pt above its ground
+        // (4096,2048) — it unprojects ~2 cells north of the 3x3
+        // footprint, inside the 1-cell sprite margin.
+        expect(DistrictGrid.pick(canvasPoint: (4096, 1983), buildings: seedBuildings, nodes: seedNodes) == .building("citadel-0"),
+               "a tap on the Citadel sprite centre picks the Citadel via the margin")
+        // A den node at cell (96,40) projects to (5888,2176).
+        expect(DistrictGrid.pick(canvasPoint: (5888, 2176), buildings: seedBuildings, nodes: seedNodes) == .node("node-0"),
+               "a tap on a den node picks the node")
+        // Empty district cell (60,62) projects to (4032,1952).
+        expect(DistrictGrid.pick(canvasPoint: (4032, 1952), buildings: seedBuildings, nodes: seedNodes) == .district(cell: (60, 62)),
+               "a tap on an empty district cell picks the district")
+        // Open wilds cell (40,40) projects to (4096,1280).
+        expect(DistrictGrid.pick(canvasPoint: (4096, 1280), buildings: seedBuildings, nodes: seedNodes) == .ground(cell: (40, 40)),
+               "a tap on open wilds picks the ground cell")
+        expect(DistrictGrid.pick(canvasPoint: (-100, -100), buildings: seedBuildings, nodes: seedNodes) == .none,
+               "a tap outside the world picks nothing")
+
         let corruptURL = root.appendingPathComponent(UUID().uuidString + ".json")
         let corrupt = Data("original damaged save".utf8)
         try corrupt.write(to: corruptURL)

@@ -620,6 +620,90 @@ enum DistrictGrid {
         let rect = (x: cell.x, y: cell.y, w: footprint.w, h: footprint.h)
         return !existing.contains { footprintsOverlap(a: rect, b: $0) }
     }
+
+    /// Inverse of the 2:1 isometric projection (the single source of
+    /// truth — WorldMapGeometry.unproject delegates here): canvas
+    /// point -> cell coordinates. P(u,v) = (32*(u-v) + 4096,
+    /// 16*(u+v)), so u = (x-4096)/64 + y/32, v = y/32 - (x-4096)/64.
+    static func unproject(canvasPoint p: (x: Double, y: Double)) -> (x: Double, y: Double) {
+        let dx = p.x - 4096
+        return (dx / 64 + p.y / 32, p.y / 32 - dx / 64)
+    }
+
+    /// What a canvas tap resolves to (Claude #3): one pure pick in
+    /// cell space, offline-tested. The canvas tap gesture calls this
+    /// and the canvas dispatches — no per-building hit-testing.
+    enum PickResult: Equatable {
+        /// A building's footprint (or its 1-cell sprite-overhang
+        /// margin) — the building id.
+        case building(String)
+        /// A frost-den node within 1 cell — the node id.
+        case node(String)
+        /// An empty district cell (in [56,72)^2).
+        case district(cell: (x: Double, y: Double))
+        /// Any other cell inside the 128x128 world.
+        case ground(cell: (x: Double, y: Double))
+        /// Outside the world entirely.
+        case none
+
+        static func == (a: PickResult, b: PickResult) -> Bool {
+            switch (a, b) {
+            case (.building(let x), .building(let y)): return x == y
+            case (.node(let x), .node(let y)): return x == y
+            case (.district(let x), .district(let y)): return x == y
+            case (.ground(let x), .ground(let y)): return x == y
+            case (.none, .none): return true
+            default: return false
+            }
+        }
+    }
+
+    /// Pure projection picking: canvas point -> unproject -> the
+    /// topmost thing under it. Buildings win over dens (they never
+    /// overlap in the world, but the order is explicit); exact
+    /// footprint containment wins over the 1-cell sprite margin, so
+    /// a tap between two neighbours resolves to the one it is
+    /// actually on.
+    static func pick(canvasPoint p: (x: Double, y: Double),
+                     buildings: [(id: String, cell: (x: Double, y: Double), footprint: (w: Double, h: Double))],
+                     nodes: [(id: String, point: (x: Double, y: Double))]) -> PickResult {
+        let cell = unproject(canvasPoint: p)
+        // Exact footprint containment first.
+        for b in buildings where footprintContains(cell: cell, origin: b.cell,
+                                                   footprint: b.footprint) {
+            return .building(b.id)
+        }
+        // Then the 1-cell sprite-overhang margin (a tap on the upper
+        // half of a sprite unprojects north of its footprint — for
+        // the Citadel the sprite centre is ~2 cells north). First
+        // margin match wins; margins only overlap at shared edges.
+        for b in buildings {
+            let rx = (x: b.cell.x - 1, w: b.footprint.w + 2)
+            let ry = (y: b.cell.y - 1, h: b.footprint.h + 2)
+            if cell.x >= rx.x && cell.x < rx.x + rx.w
+                && cell.y >= ry.y && cell.y < ry.y + ry.h {
+                return .building(b.id)
+            }
+        }
+        // Den nodes within 1 cell.
+        var bestNode: (id: String, d: Double)? = nil
+        for n in nodes {
+            let dx = n.point.x - cell.x, dy = n.point.y - cell.y
+            let d = dx * dx + dy * dy
+            if d <= 1 && (bestNode == nil || d < bestNode!.d) { bestNode = (n.id, d) }
+        }
+        if let bestNode { return .node(bestNode.id) }
+        // The district itself.
+        if cell.x >= capitalOrigin.x && cell.x < capitalOrigin.x + capitalSize
+            && cell.y >= capitalOrigin.y && cell.y < capitalOrigin.y + capitalSize {
+            return .district(cell: cell)
+        }
+        // Open ground inside the world.
+        if cell.x >= 0 && cell.x < 128 && cell.y >= 0 && cell.y < 128 {
+            return .ground(cell: cell)
+        }
+        return .none
+    }
 }
 
 /// One shared world camera (Claude A1.4/A1.9): centre (canvas coords)

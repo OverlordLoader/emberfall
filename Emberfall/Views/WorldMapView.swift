@@ -208,9 +208,11 @@ enum WorldMapGeometry {
     }
 
     /// Inverse of `project`: a canvas point back to cell coordinates.
+    /// DistrictGrid.unproject is the single source of truth (the
+    /// pure pick in Commit E uses the same math offline).
     static func unproject(_ p: CGPoint) -> CGPoint {
-        let dx = p.x - xOffset
-        return CGPoint(x: dx / 64 + p.y / 32, y: p.y / 32 - dx / 64)
+        let c = DistrictGrid.unproject(canvasPoint: (Double(p.x), Double(p.y)))
+        return CGPoint(x: c.x, y: c.y)
     }
 
     /// Projected bounding box of a cell rect (its four corners).
@@ -577,6 +579,14 @@ struct WorldMapCanvas: View {
         }
         .frame(width: WorldMapGeometry.width, height: WorldMapGeometry.projectedHeight)
         .background(Color(hex: "E2EDF4"))
+        // ONE tap for the whole canvas (Claude #3): projection
+        // picking, not per-building hit-testing. The location is in
+        // the canvas's local 8192x4096 coords, so the pick unprojects
+        // it straight to a cell. HUD buttons are siblings above the
+        // canvas, so they never trigger this tap.
+        .gesture(SpatialTapGesture().onEnded { value in
+            handleCanvasTap(at: value.location)
+        })
         // Scene receipt (v2 Priority 2): report the required entity
         // bounds on appear and whenever they change. Plain-var writes
         // only — no publish from the render path.
@@ -1290,32 +1300,70 @@ struct WorldMapCanvas: View {
     /// 48310048123: a district tap whose centre is off-screen
     /// misses). The small central marker existed for that reason; the
     /// polygon replaces it because the district itself is the target.
+    /// Dispatch one canvas tap (Claude #3): the pure pick resolves
+    /// the canvas point to a building, a den, the district, or open
+    /// ground. Dens node Buttons stay AND the pick fires — setting
+    /// selectedNode twice is idempotent. On the World tab there is
+    /// no building selection, so any district tap opens the city.
+    private func handleCanvasTap(at location: CGPoint) {
+        let buildings = districtBuildings.map { b in
+            (id: b.id, cell: (Double(b.cell.x), Double(b.cell.y)),
+             footprint: (Double(b.footprint.width), Double(b.footprint.height)))
+        }
+        let nodes = game.nodes.map { n in
+            let p = densPoint(gridX: n.x, gridY: n.y)
+            return (id: n.id, point: (Double(p.x), Double(p.y)))
+        }
+        switch DistrictGrid.pick(canvasPoint: (Double(location.x), Double(location.y)),
+                                 buildings: buildings, nodes: nodes) {
+        case .building(let id):
+            if let b = districtBuildings.first(where: { $0.id == id }),
+               let select = onSelectBuilding {
+                select(b)
+            } else {
+                onOpenCity()
+            }
+        case .node(let id):
+            if let n = game.nodes.first(where: { $0.id == id }) {
+                selectedNode = n
+            }
+        case .district(let cell):
+            if buildMode {
+                onSelectCell?(CGPoint(x: cell.x, y: cell.y))
+            } else if onSelectBuilding == nil {
+                onOpenCity()
+            }
+        case .ground(let cell):
+            if buildMode {
+                onSelectCell?(CGPoint(x: cell.x, y: cell.y))
+            }
+        case .none:
+            break
+        }
+    }
+
+    /// The district tap target (World Map tab only): a 1x1 clear
+    /// view at the district centre, carrying the
+    /// worldmap-city-district identifier so the retention test's
+    /// district tap still lands. The tap itself is handled by the
+    /// canvas pick (Claude #3) — this view carries no gesture; a
+    /// tap on it falls through to the canvas, which picks the
+    /// district centre cell and opens the city. The centre point
+    /// (4096,2048) is the Citadel's ground point, at the bottom edge
+    /// of the Citadel sprite's frame, so the hit test lands here,
+    /// not on the sprite.
     @ViewBuilder
     private var districtTapDiamond: some View {
-            // Hit priority (v2 Priority 5): building -> POI ->
-            // owned ground. The district diamond sits BELOW the
-            // district content, so a tap on a building reaches the
-            // building first; on the World tab buildings have no
-            // gesture, so the tap falls through to the diamond and
-            // opens the City tab. On the City tab the diamond is not
-            // shown at all (buildings are selected directly).
-            if onSelectBuilding == nil {
-                let rect = WorldMapGeometry.projectedRect(for: WorldMapGeometry.capital)
-                DiamondShape()
-                    .fill(Color.black.opacity(0.001))
-                    .frame(width: rect.width, height: rect.height)
-                    .offset(x: rect.minX, y: rect.minY)
-                    // A high-priority gesture: a plain tap gesture (and a
-                    // Button) inside the scaled ScrollView does not
-                    // reliably fire — the tap synthesises but the tab
-                    // never switches (CI runs 48290609287 through
-                    // 48362163726). The high-priority gesture takes
-                    // precedence over the ScrollView's pan gesture.
-                    .highPriorityGesture(TapGesture().onEnded { onOpenCity() })
-                    .accessibilityIdentifier("worldmap-city-district")
-                    .accessibilityLabel("Capital district — open your city")
-                    .accessibilityAddTraits(.isButton)
-            }
+        if onSelectBuilding == nil {
+            let centre = WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.midX,
+                                                          y: WorldMapGeometry.capital.midY))
+            Color.clear
+                .frame(width: 1, height: 1)
+                .offset(x: centre.x, y: centre.y)
+                .accessibilityIdentifier("worldmap-city-district")
+                .accessibilityLabel("Capital district — open your city")
+                .accessibilityAddTraits(.isButton)
+        }
     }
 
     /// A diamond (the projected shape of a cell rect) as a Shape —
@@ -1535,17 +1583,15 @@ struct WorldMapCanvas: View {
         let block = BuildingBlock(key: b.type, level: b.level, size: size, showLevel: showDetail)
             .offset(x: ground.x - size / 2, y: ground.y - size)
             .accessibilityElement(children: .combine)
-        if let select = onSelectBuilding {
-            // A high-priority tap gesture, not a Button: a Button
-            // inside the scaled ScrollView does not reliably fire
-            // (the district-marker fix, CI runs 48290609287 through
-            // 48341050804) — and the Citadel must be tappable, on the
-            // City tab for players and for the GameFlow journey
-            // (review addendum fix 10). The button trait keeps it
-            // discoverable as a button for tests and VoiceOver.
+        if onSelectBuilding != nil {
+            // No gesture here (Claude #3): the canvas tap resolves
+            // the tap by projection picking. The identifier + button
+            // trait keep the building discoverable for tests and
+            // VoiceOver — a tap on it lands at the block's centre
+            // and the pick resolves it. (The old high-priority tap
+            // gesture was the cause of every "tap didn't fire" CI
+            // run: ~170 individually-offset subviews hit-testing.)
             block
-                .contentShape(Rectangle())
-                .highPriorityGesture(TapGesture().onEnded { select(b) })
                 .accessibilityIdentifier("worldmap-building-\(b.type.rawValue)")
                 .accessibilityLabel("\(ThemePack.active.building(b.type).name), level \(b.level)")
                 .accessibilityAddTraits(.isButton)
