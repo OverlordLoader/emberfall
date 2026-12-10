@@ -214,6 +214,9 @@ struct MapView: View {
                 // RootView applies the initial preset once, and the
                 // bar callbacks apply it on every switch.
                 camera.clampRegion = nil
+                // Seed the receipt on appear (same gen=0 trap as the
+                // City tab: without a camera move nothing syncs it).
+                syncCameraToReceipt()
             }
             .onChange(of: geo.size) { _, newSize in
                 mapViewportSize = newSize

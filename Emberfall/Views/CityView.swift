@@ -201,6 +201,14 @@ struct CityView: View {
                         .insetBy(dx: -256, dy: -128)
                     camera.clampRegion = (Double(rect.minX), Double(rect.minY),
                                           Double(rect.width), Double(rect.height))
+                    // Seed the receipt on appear: without a camera move
+                    // nothing calls syncCameraToReceipt (the onChanges
+                    // below only fire on a change), so the receipt sat
+                    // at gen=0 with a zero viewport and could never
+                    // become ready (CI 48485978699 — GameFlow's scene
+                    // gate timed out on a fresh City route that never
+                    // moved the camera).
+                    syncCameraToReceipt()
                 }
                 .onChange(of: geo.size) { _, newSize in
                     mapViewportSize = newSize
