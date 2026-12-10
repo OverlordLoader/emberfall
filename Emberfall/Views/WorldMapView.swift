@@ -24,13 +24,16 @@ import SwiftUI
 //
 // World Pack drop-in contract (points; assets are 512/384/256px):
 //   terrain tile 512px -> 64x32 diamond   (WorldMapGeometry.tileW/tileH)
-//   tree 384px         -> 96pt square     (WorldArt.tree)
+//   tree 384px         -> 50pt square     (WorldArt.tree)
 //   prop 256px         -> 64pt square     (WorldArt.prop)
 //   brazier 384px      -> 96pt square
 //   fence 512x256px    -> 128x64pt
 //   water 512px        -> diamond tile (river) / 4x4-cell diamond (pond)
 enum WorldArt {
-    static let tree: CGFloat = 96
+    /// A tree is ~0.6x a building (round 4): the locked concept
+    /// shows modest trees around the district, not giants taller
+    /// than the buildings. Was 96.
+    static let tree: CGFloat = 50
     static let prop: CGFloat = 64
     static let brazier: CGFloat = 96
     static let fenceWidth: CGFloat = 128
@@ -152,14 +155,20 @@ enum CityAction: Equatable {
     case none, train, research, build, alliance
 }
 
-/// The §5.4 eight-action bottom bar (48pt, full width): City, World,
-/// Build, Train, March, Wardens, Alliance, Quests — the same bar on
-/// the City and World Map tabs (MAP-SPEC §5: the bar works on both).
+/// The §5.4 eight-action bottom bar (round 4): City, World, Build,
+/// Train, March, Wardens, Alliance, Quests — the same bar on the
+/// City and World Map tabs (MAP-SPEC §5: the bar works on both).
 /// Research is NOT one of the eight (review §5.4): it is reachable by
 /// Academy selection and Build detail. Build reads "Done" while build
 /// mode is on. March is disabled, with a reason, when no den is left
-/// to march on. The Train button's visible label IS "Train" (the
-/// GameFlow journey taps a "Train" button — CI run 48290609287).
+/// to march on.
+/// Round 4: a slim floating PILL, icon-only, centred — not a
+/// full-width labelled bar. The labels live on as accessibility
+/// labels (the GameFlow journey taps a "Train" button by label, CI
+/// run 48290609287, and every bar button keeps its id), so the bar
+/// is still fully reachable and testable. The concept has no bottom
+/// bar at all; the pill is the compromise that keeps all eight
+/// actions one tap away without eating the map.
 struct BottomActionBar: View {
     var buildMode: Bool = false
     var marchAvailable: Bool = true
@@ -174,7 +183,7 @@ struct BottomActionBar: View {
 
     var body: some View {
         let theme = ThemePack.active
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             barButton(theme, icon: "crown.fill", label: "City",
                       id: "city-bar-city", action: onCity)
             barButton(theme, icon: "map.fill", label: "World",
@@ -192,24 +201,21 @@ struct BottomActionBar: View {
             barButton(theme, icon: "scroll.fill", label: "Quests",
                       id: "city-bar-quests", action: onQuests)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
         .frame(height: 48)
-        .frame(maxWidth: .infinity)
         .background(theme.surface.opacity(0.92))
+        .cornerRadius(24)
+        .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
     }
 
     private func barButton(_ theme: ThemePack, icon: String, label: String, id: String,
                            accessibilityLabel: String? = nil, enabled: Bool = true,
                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 2) {
-                Image(systemName: icon).font(.title3).foregroundColor(theme.primary)
-                Text(label).font(.caption2).bold().foregroundColor(theme.text)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
-            .opacity(enabled ? 1 : 0.45)
+            Image(systemName: icon).font(.title3).foregroundColor(theme.primary)
+                .frame(width: 44, height: 44)
+                .opacity(enabled ? 1 : 0.45)
         }
         .accessibilityIdentifier(id)
         .accessibilityLabel(accessibilityLabel ?? label)
@@ -302,8 +308,11 @@ enum WorldMapGeometry {
     static let riverBand = CGRect(x: 2304, y: 3200, width: 3584, height: 64)
     /// Frozen pond, in the southeast wilds (cell 100,100).
     static var pondCell: CGPoint { CGPoint(x: 100, y: 100) }
-    /// Capital east gate — where marches and the patrol leave the city
-    /// (the district's east edge midpoint, cell 72,64).
+    /// Capital east gate (the district's east edge midpoint, cell
+    /// 72,64) — CLOSED since round 4: the stone wall runs
+    /// continuously there and marches/patrols leave by the south
+    /// gate (see densApproachCells). Kept as the geometric east
+    /// midpoint for the wall ring.
     static var capitalGateCell: CGPoint { CGPoint(x: 72, y: 64) }
     /// Capital south gate (the district's south corner, cell 64,72).
     static var capitalSouthGateCell: CGPoint { CGPoint(x: 64, y: 72) }
@@ -401,11 +410,14 @@ final class SceneReceipt: ObservableObject {
 
     func noteEntities(_ bounds: [String: CGRect]) { entityBounds = bounds }
 
-    /// Unobstructed map area, screen coords: the viewport minus the
-    /// top overlay band (quest/next-unlock chips), the right camera
-    /// controls, and the bottom march-strip zone.
+    /// Unobstructed map area, screen coords (round 4): the viewport
+    /// minus the floating HUD — the slim top band (48) + the quest
+    /// chip row (~40) above, the floating bottom bar (48+8) below,
+    /// and the right +/- column (60). The old 56pt top inset was
+    /// the letterboxed band's chrome; the full-bleed HUD sits
+    /// higher and the map must be clear of it.
     var unobstructed: CGRect {
-        viewport.inset(by: UIEdgeInsets(top: 56, left: 0, bottom: 52, right: 60))
+        viewport.inset(by: UIEdgeInsets(top: 96, left: 0, bottom: 56, right: 60))
     }
 
     /// Screen rect for a canvas-space bounds rect at the current camera.
@@ -653,10 +665,10 @@ struct WorldMapCanvas: View {
     private var districtBuildings: [BuildingView] {
         if let snap = game.snapshot, !snap.buildings.isEmpty { return snap.buildings }
         let fallbackCells: [BuildingKey: CGPoint] = [
-            .citadel: CGPoint(x: 62, y: 62), .farm: CGPoint(x: 58, y: 58),
-            .lumber: CGPoint(x: 68, y: 58), .quarry: CGPoint(x: 58, y: 66),
-            .goldmint: CGPoint(x: 68, y: 66), .barracks: CGPoint(x: 60, y: 68),
-            .academy: CGPoint(x: 66, y: 68), .walls: CGPoint(x: 70, y: 60),
+            .citadel: CGPoint(x: 62, y: 62), .farm: CGPoint(x: 57, y: 61),
+            .lumber: CGPoint(x: 61, y: 57), .quarry: CGPoint(x: 68, y: 56),
+            .goldmint: CGPoint(x: 56, y: 68), .barracks: CGPoint(x: 62, y: 68),
+            .academy: CGPoint(x: 68, y: 68), .walls: CGPoint(x: 68, y: 62),
         ]
         return BuildingKey.allCases.filter { $0 != .watchtower }.map { key in
             let fp = ThemePack.active.footprint(key)
@@ -706,11 +718,15 @@ struct WorldMapCanvas: View {
             // first, then the detail Canvas over it.
             terrainFieldLayer
             terrainLayer
+            // Round 4: the locked-region wash + outline sits UNDER
+            // the world objects (it used to paint black plates OVER
+            // the sprites). The region name labels are MapView
+            // siblings, not canvas children.
+            regionLabelsLayer
             districtBase
             worldObjectsLayer
             districtFront
             if buildMode { buildGridLayer }
-            regionLabelsLayer
             // The district anchor sits above the buildings: drawn
             // below them the Citadel sprite covers its centre and it
             // can never be hittable (CI 48454717194). It carries no
@@ -734,7 +750,7 @@ struct WorldMapCanvas: View {
                                  quarry: groundPoint(for: .quarry), goldmint: groundPoint(for: .goldmint),
                                  barracks: groundPoint(for: .barracks), academy: groundPoint(for: .academy),
                                  citadel: groundPoint(for: .citadel),
-                                 patrolRoad: patrolRoad, fencePatrol: fencePatrol,
+                                 patrolRoad: patrolRoad, wallPatrol: wallPatrol,
                                  marches: marchDots,
                                  river: riverBand, pond: pondPoint)
                 }
@@ -854,7 +870,9 @@ struct WorldMapCanvas: View {
                 out["dens-marker"] = CGRect(x: p.x - 26, y: p.y - 52, width: 52, height: 52)
             }
         }
-        let road = [WorldMapGeometry.capitalGateCell, CGPoint(x: 96, y: 64), CGPoint(x: 96, y: 40)]
+        // The dens route follows the shared approach (round 4):
+        // out the south gate, east, then north to the dens.
+        let road = WorldMapView.densApproachCells
             .map { WorldMapGeometry.project($0) }
         let xs = road.map(\.x), ys = road.map(\.y)
         out["dens-route"] = CGRect(x: xs.min()! - 20, y: ys.min()! - 20,
@@ -1003,40 +1021,25 @@ struct WorldMapCanvas: View {
     ///   grass #71864A, occlusion #493629, road #B89762,
     ///   paving #8A8C83, snow #DCE9F5, ice #92CFEB.
 
-    /// The warm-earth mask: the capital rect expanded ~4 cells, with
-    /// wobbled edges, plus lobes along the two gate roads so the earth
-    /// follows the approaches instead of stopping at a hard island edge.
-    private static var earthMaskPath: Path {
-        var p = wobbledCellPath(cells: [CGPoint(x: 52, y: 52), CGPoint(x: 76, y: 52),
-                                        CGPoint(x: 76, y: 76), CGPoint(x: 52, y: 76)],
-                                amplitude: 36, seed: 11)
-        p.addPath(wobbledCellEllipse(at: CGPoint(x: 84, y: 64), radiusX: 10, radiusY: 4.5, seed: 21))
-        p.addPath(wobbledCellEllipse(at: CGPoint(x: 64, y: 80), radiusX: 4.5, radiusY: 10, seed: 22))
-        return p
-    }
+    // ROUND 4: the warm-earth mask is DELETED — the district floor
+    // is grass now (the locked concept shows the stone-walled
+    // district sitting in open green terrain; the brown mask was the
+    // "one flat picture pasted on top of another" Claude named).
+    // Roads and the stone plaza carry the dirt/stone; the mask's
+    // fill, its four feather strokes and the 40pt ice stroke are
+    // gone with it (5 ops removed). The wobbledCellPath helper
+    // stays for the ice wash and ponds.
 
-    /// Grass coverage: broad irregular blobs across the whole world
-    /// — the near wilds, the alliance territory, the west plains, the
-    /// south meadows and the east groves — never a rect fill (the old
-    /// rect fill read as a green diamond island). The World zoom must
-    /// read as land in every direction, not snow void around one
-    /// brown district (CI 48505294011).
+    /// Grass coverage (round 4): 8 broad irregular blobs across the
+    /// whole world — the near wilds, the west plains, the south
+    /// meadows and the east groves — never a rect fill. The base
+    /// gradient is grass-family throughout now, so these are tonal
+    /// variation, not the only green. Was 21 blobs; the base carries
+    /// the green and the count cut keeps the suite fast.
     private static var grassBlobs: [(center: CGPoint, rx: CGFloat, ry: CGFloat, seed: Int)] {
-        [(CGPoint(x: 56, y: 40), 10, 6, 31), (CGPoint(x: 68, y: 36), 8, 5, 32),
-         (CGPoint(x: 60, y: 50), 9, 5, 33), (CGPoint(x: 88, y: 80), 10, 6, 34),
-         (CGPoint(x: 100, y: 88), 9, 5, 35), (CGPoint(x: 92, y: 96), 7, 4, 36),
-         (CGPoint(x: 76, y: 56), 6, 4, 37),
-         // West plains.
-         (CGPoint(x: 28, y: 60), 12, 7, 131), (CGPoint(x: 20, y: 82), 10, 6, 132),
-         (CGPoint(x: 36, y: 92), 9, 5, 133), (CGPoint(x: 16, y: 44), 8, 5, 134),
-         // South meadows.
-         (CGPoint(x: 56, y: 102), 11, 6, 135), (CGPoint(x: 78, y: 112), 10, 6, 136),
-         (CGPoint(x: 40, y: 108), 8, 5, 137),
-         // East groves.
-         (CGPoint(x: 104, y: 60), 10, 6, 138), (CGPoint(x: 112, y: 82), 9, 5, 139),
-         (CGPoint(x: 100, y: 48), 7, 4, 140),
-         // Far edges and corners, so the base is never bare.
-         (CGPoint(x: 14, y: 60), 9, 5, 141), (CGPoint(x: 116, y: 100), 9, 5, 142),
+        [(CGPoint(x: 60, y: 50), 9, 5, 33), (CGPoint(x: 92, y: 96), 7, 4, 36),
+         (CGPoint(x: 28, y: 60), 12, 7, 131), (CGPoint(x: 56, y: 102), 11, 6, 135),
+         (CGPoint(x: 104, y: 60), 10, 6, 138), (CGPoint(x: 14, y: 60), 9, 5, 141),
          (CGPoint(x: 48, y: 120), 9, 5, 143), (CGPoint(x: 88, y: 16), 8, 5, 144)]
     }
 
@@ -1064,13 +1067,14 @@ struct WorldMapCanvas: View {
     /// wash, grass blobs and earth mask layer on top for regional
     /// identity.
     private static func baseLandTiles() -> [TerrainDrawOp] {
+        // One green family (round 4): value variation, not hue —
+        // the old 6-stop gradient ran frost -> sage -> grass ->
+        // olive -> earth -> ochre, which is why the district read
+        // brown. Frost north, grass middle, warm grass south.
         let gradient = Gradient(stops: [
             .init(color: Color(hex: "A8C4D6"), location: 0),    // frost north
-            .init(color: Color(hex: "93AC7E"), location: 0.16), // cool sage
             .init(color: Color(hex: "71864A"), location: 0.38), // grass
-            .init(color: Color(hex: "7C7046"), location: 0.62), // grass-earth
-            .init(color: Color(hex: "8A6B48"), location: 0.85), // warm earth
-            .init(color: Color(hex: "96703F"), location: 1),    // warm meadow south
+            .init(color: Color(hex: "8A9455"), location: 1),    // warm grass south
         ])
         var ops: [TerrainDrawOp] = []
         for row in 0..<4 {
@@ -1086,44 +1090,26 @@ struct WorldMapCanvas: View {
         return ops
     }
 
-    /// Warm-earth tonal variation inside the mask (requested mid /
-    /// highlight roles, low opacity — the field must not read as
-    /// stamped patches), plus earth variation in the west and south
-    /// wilds so the whole world has tonal land, not just the capital.
-    /// Edge blobs: tonal variation at the far corners and edges, so
-    /// the base gradient is never flat where the camera can see it.
-    private static var earthBlobs: [(center: CGPoint, rx: CGFloat, ry: CGFloat, color: String, opacity: Double, seed: Int)] {
-        [(CGPoint(x: 60, y: 60), 5, 3, "A97E52", 0.35, 41), (CGPoint(x: 68, y: 66), 4, 3, "C79A67", 0.25, 42),
-         (CGPoint(x: 62, y: 70), 4, 2, "A97E52", 0.30, 43), (CGPoint(x: 70, y: 60), 3, 2, "C79A67", 0.20, 44),
-         (CGPoint(x: 26, y: 72), 6, 4, "A97E52", 0.28, 141), (CGPoint(x: 34, y: 84), 5, 3, "C79A67", 0.22, 142),
-         (CGPoint(x: 66, y: 102), 6, 4, "A97E52", 0.28, 143), (CGPoint(x: 84, y: 100), 5, 3, "C79A67", 0.22, 144),
-         (CGPoint(x: 108, y: 70), 5, 3, "A97E52", 0.25, 145),
-         // Far edges and corners.
-         (CGPoint(x: 14, y: 20), 6, 4, "A97E52", 0.22, 146), (CGPoint(x: 116, y: 20), 6, 4, "C79A67", 0.20, 147),
-         (CGPoint(x: 20, y: 116), 6, 4, "C79A67", 0.22, 148), (CGPoint(x: 112, y: 116), 6, 4, "A97E52", 0.22, 149),
-         (CGPoint(x: 64, y: 16), 7, 4, "A97E52", 0.18, 150), (CGPoint(x: 64, y: 120), 7, 4, "C79A67", 0.20, 151),
-         // Large soft drift INSIDE the capital mask: the 24x24-cell
-         // interior read as one flat tone at zoomed-in scale (round 2
-         // capture (b)) because the old blobs were only 3-5 cells
-         // across. These are 8-10 cells across at 0.10-0.12, so the
-         // interior has slow tonal drift, not stamped patches.
-         // Cost note (round 3b): five blobs + eight feather strokes
-         // slowed the suite ~2x on the simulator (control run 48621282582
-         // on the round-2 head: retention 285s, march taps <1s apart;
-         // round-3 head: retention 440-555s, march taps 5-9s apart and
-         // lost). Three blobs cover the interior with overlap; the two
-         // smallest (seeds 164, 165) are dropped.
-         (CGPoint(x: 58, y: 58), 9, 6, "8A6B48", 0.12, 161), (CGPoint(x: 70, y: 58), 8, 5, "6B4E36", 0.10, 162),
-         (CGPoint(x: 64, y: 70), 10, 6, "A97E52", 0.12, 163)]
+    /// Grass-family tonal variation (round 4, was `earthBlobs`):
+    /// 6 blobs in the green family at low opacity, so the field has
+    /// slow tonal drift, not stamped patches. The old 18 brown blobs
+    /// are gone with the earth mask — they were part of the brown
+    /// district read. Three large drift blobs inside the capital
+    /// keep the interior from reading flat at zoomed-in scale.
+    private static var toneBlobs: [(center: CGPoint, rx: CGFloat, ry: CGFloat, color: String, opacity: Double, seed: Int)] {
+        [(CGPoint(x: 60, y: 60), 5, 3, "5E6E46", 0.30, 41), (CGPoint(x: 68, y: 66), 4, 3, "8A9455", 0.25, 42),
+         (CGPoint(x: 26, y: 72), 6, 4, "5E6E46", 0.25, 141), (CGPoint(x: 66, y: 102), 6, 4, "8A9455", 0.25, 143),
+         (CGPoint(x: 58, y: 58), 9, 6, "5E6E46", 0.12, 161), (CGPoint(x: 64, y: 70), 10, 6, "8A9455", 0.12, 163)]
     }
 
     /// The material field as draw ops (see TerrainDrawOp): the base
     /// land first (the whole world rect, so no snow void anywhere),
-    /// then grass, the warm-earth mask, tonal variation, the ice wash
-    /// in the far north, transition bands and the stone plaza. Grass
-    /// first (under the earth where they overlap). Tonal blobs are
-    /// radial fades, not flat fills — flat fills ended in hard edges
-    /// that read as low-poly facets up close (round-1 capture (b)).
+    /// then grass tonal blobs, the desaturated ice wash in the far
+    /// north, and the stone plaza. Round 4: no earth mask, no feather
+    /// strokes, no 40pt ice stroke — the district floor is grass and
+    /// the dirt lives on the roads. Tonal blobs are radial fades, not
+    /// flat fills — flat fills ended in hard edges that read as
+    /// low-poly facets up close (round-1 capture (b)).
     private static func materialFieldOps() -> [TerrainDrawOp] {
         var ops: [TerrainDrawOp] = baseLandTiles()
         for blob in grassBlobs {
@@ -1138,9 +1124,7 @@ struct WorldMapCanvas: View {
                 paint: .fillRadial(radialFade(Color(hex: "71864A")), center,
                                    (blob.rx + blob.ry) * 16)))
         }
-        // Warm earth mask.
-        ops.append(TerrainDrawOp(path: earthMaskPath, paint: .fill(Color(hex: "76543C"))))
-        for blob in earthBlobs {
+        for blob in toneBlobs {
             let path = wobbledCellEllipse(at: blob.center, radiusX: blob.rx * 1.2,
                                           radiusY: blob.ry * 1.2, seed: blob.seed)
             let center = WorldMapGeometry.project(blob.center)
@@ -1150,34 +1134,13 @@ struct WorldMapCanvas: View {
                                    (blob.rx + blob.ry) * 16)))
         }
         // Ice wash over the frostfront (wobbled, partial opacity —
-        // an icy region, not a hard blue diamond).
+        // an icy region, not a hard blue diamond). Desaturated in
+        // round 4 (was #92CFEB at 0.55 with a 40pt stroke); the
+        // stroke is gone.
         let ice = wobbledCellPath(cells: [CGPoint(x: 102, y: 6), CGPoint(x: 130, y: 6),
                                           CGPoint(x: 130, y: 42), CGPoint(x: 102, y: 42)],
                                   amplitude: 30, seed: 51)
-        ops.append(TerrainDrawOp(path: ice, paint: .fill(Color(hex: "92CFEB").opacity(0.55))))
-        // Feather the mask edge: four concentric wobbled strokes at
-        // fine opacity steps, so the brown-to-green transition is a
-        // slow ramp, not hard steps. The old 3-band version
-        // (0.22/0.15/0.10) left a visible facet line at each band's
-        // outer edge — the "flat patch with a hard wavy edge" in the
-        // zoomed-in capture (round 2). The widest stroke reaches 36pt
-        // each side of the boundary; the biggest single step is 0.04.
-        // Cost note (round 3b): this was eight strokes; the control
-        // run (48621282582) proved the 8-stroke version slowed the
-        // suite ~2x on the simulator, so the ramp is four strokes
-        // with the same wide outermost band and small steps. The
-        // 8-stroke version is pixel-proven in run 48600894007; the
-        // 4-stroke version must be re-checked on the zoomed-in capture.
-        for (width, opacity) in [(72.0, 0.14), (44.0, 0.10),
-                                 (22.0, 0.07), (10.0, 0.04)] as [(CGFloat, Double)] {
-            ops.append(TerrainDrawOp(path: earthMaskPath,
-                                     paint: .stroke(Color(hex: "8A6B48").opacity(opacity), width, [])))
-        }
-        // The grass blobs are radial fades now — the old feather
-        // stroke rings around flat fills are retired with them (they
-        // banded visibly around the faded blobs).
-        ops.append(TerrainDrawOp(path: ice,
-                                 paint: .stroke(Color(hex: "92CFEB").opacity(0.25), 40, [])))
+        ops.append(TerrainDrawOp(path: ice, paint: .fill(Color(hex: "A8CFE0").opacity(0.45))))
         // Stone plaza: one wobbled blob under the Citadel (paving
         // #8A8C83), not a 3x3 of diamond tiles.
         let plaza = wobbledCellEllipse(at: CGPoint(x: 63.5, y: 63.5), radiusX: 3.4, radiusY: 3.4, seed: 61)
@@ -1251,9 +1214,11 @@ struct WorldMapCanvas: View {
     /// plus a second frozen pond inside the Frost Dens region — the
     /// river and the south pond sit far from the dens, so the wilds
     /// capture would otherwise show no water at all (CI 48505294011).
+    /// One pond (round 4): the second pond at (96,36) is dropped —
+    /// the locked concept shows open green, not scattered water.
     private static func pondOps() -> [TerrainDrawOp] {
         var ops: [TerrainDrawOp] = []
-        for (cell, seed) in [(WorldMapGeometry.pondCell, 81), (CGPoint(x: 96, y: 36), 82)] {
+        for (cell, seed) in [(WorldMapGeometry.pondCell, 81)] {
             let pond = wobbledCellEllipse(at: cell, radiusX: 3.6, radiusY: 3.6, seed: seed)
             ops.append(TerrainDrawOp(path: pond, paint: .fill(Color(hex: "92CFEB"))))
             ops.append(TerrainDrawOp(path: pond, paint: .stroke(Color(hex: "7FB8D8"), 3, [])))
@@ -1261,18 +1226,21 @@ struct WorldMapCanvas: View {
         return ops
     }
 
-    /// Roads as continuous ribbons (v2 Priority 4): a feathered dirt
-    /// shoulder, a dirt ribbon, and a dashed centre line on the main
-    /// roads only. No diamond road tiles. The alliance road crosses
-    /// the river — it splits at the crossing and a bridge deck spans
-    /// the gap (explicit crossing design; the river silhouette stays
-    /// visible beneath the deck).
+    /// Roads as continuous dirt ribbons (round 4): one dirt op per
+    /// segment — the feathered shoulder and the dashed centre line
+    /// are gone. The shoulder was for the brown-on-brown mask edge;
+    /// on green grass a clean dirt ribbon reads like the concept's
+    /// winding roads, and one op per segment keeps the suite fast
+    /// (the ring + spurs add 16 segments). No diamond road tiles.
+    /// The alliance road crosses the river — it splits at the
+    /// crossing and a bridge deck spans the gap (explicit crossing
+    /// design; the river silhouette stays visible beneath the deck).
     private static func roadOps() -> [TerrainDrawOp] {
         var ops: [TerrainDrawOp] = []
-        for (index, line) in roadPolylines.enumerated() {
+        for line in roadPolylines {
             let (segments, crossings) = splitRoadAtRiver(line)
             for segment in segments {
-                ops.append(contentsOf: roadSegmentOps(cells: segment, mainRoad: index < 2))
+                ops.append(contentsOf: roadSegmentOps(cells: segment))
             }
             for crossing in crossings {
                 ops.append(contentsOf: bridgeDeckOps(at: crossing.cell, direction: crossing.direction))
@@ -1281,24 +1249,13 @@ struct WorldMapCanvas: View {
         return ops
     }
 
-    private static func roadSegmentOps(cells: [CGPoint], mainRoad: Bool) -> [TerrainDrawOp] {
+    private static func roadSegmentOps(cells: [CGPoint]) -> [TerrainDrawOp] {
         guard cells.count >= 2 else { return [] }
         var path = Path()
         let projected = cells.map { WorldMapGeometry.project($0) }
         path.move(to: projected[0])
         for pt in projected.dropFirst() { path.addLine(to: pt) }
-        var ops: [TerrainDrawOp] = [
-            // Feathered shoulder under the dirt.
-            TerrainDrawOp(path: path, paint: .stroke(Color(hex: "5B4A3C").opacity(0.35), 34, [])),
-            // Dirt ribbon (#B89762, the addendum's road tone).
-            TerrainDrawOp(path: path, paint: .stroke(Color(hex: "B89762"), 26, [])),
-        ]
-        // Dashed centre line on the main roads only.
-        if mainRoad {
-            ops.append(TerrainDrawOp(path: path,
-                                     paint: .stroke(Color(hex: "8A6A45").opacity(0.6), 2, [10, 8])))
-        }
-        return ops
+        return [TerrainDrawOp(path: path, paint: .stroke(Color(hex: "B89762"), 26, []))]
     }
 
     /// Split a road polyline at the river centreline (u+v = 202),
@@ -1382,7 +1339,7 @@ struct WorldMapCanvas: View {
         guard let farm = districtBuildings.first(where: { $0.type == .farm }) else { return AnyView(EmptyView()) }
         let g = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: farm))
         return AnyView(ZStack(alignment: .topLeading) {
-            ForEach(0..<4, id: \.self) { r in
+            ForEach(0..<2, id: \.self) { r in
                 let y = g.y + 46 + CGFloat(r) * 16
                 let tuftColor = r % 2 == 0 ? Color(hex: "7A9159") : Color(hex: "E9AD51")
                 // Soil bed.
@@ -1421,20 +1378,53 @@ struct WorldMapCanvas: View {
     // the old per-64pt diamond road tiles are retired with the terrain
     // tiles. Navigation/pathing still reads these same polylines.
 
+    /// The dens approach, shared by the road, the patrol, the march
+    /// dots and the scene receipt (round 4): the east gate is CLOSED
+    /// (the wall runs continuously there), so everything to the dens
+    /// leaves by the SOUTH gate and goes east along the alliance road
+    /// before turning north. The road polyline below starts at
+    /// (96,88) because the south road already draws (64,72)->(96,88).
+    static var densApproachCells: [CGPoint] {
+        [WorldMapGeometry.capitalSouthGateCell, CGPoint(x: 64, y: 88),
+         CGPoint(x: 96, y: 88), CGPoint(x: 96, y: 64), CGPoint(x: 96, y: 40)]
+    }
+
     /// Roads as cell polylines (drawn by roadOps in the terrain field layer).
     private static var roadPolylines: [[CGPoint]] {
         [
-            // Capital east gate -> Frost dens (L-shaped: east, then north).
-            [WorldMapGeometry.capitalGateCell, CGPoint(x: 96, y: 64),
-             CGPoint(x: 96, y: 40)],
-            // Capital south gate -> Alliance territory (south, then east).
+            // South gate -> Alliance territory (south, then east).
             [WorldMapGeometry.capitalSouthGateCell, CGPoint(x: 64, y: 88),
              CGPoint(x: 96, y: 88)],
+            // Alliance road -> Frost dens branch (east, then north).
+            [CGPoint(x: 96, y: 88), CGPoint(x: 96, y: 64),
+             CGPoint(x: 96, y: 40)],
             // Frost dens -> Frostfront.
             [CGPoint(x: 96, y: 40), CGPoint(x: 116, y: 24)],
             // Alliance territory -> Thaw War (crosses the river — the
             // bridge deck spans it; see splitRoadAtRiver).
             [CGPoint(x: 96, y: 88), CGPoint(x: 116, y: 104)],
+            // Internal ring road (closed octagon ~6.5 cells from the
+            // Citadel) + one driveway spur per building + the gate
+            // stem from the ring to the south gate. The ring clears
+            // every re-seeded footprint; the spurs end at each
+            // building's ground point (they run under the sprite,
+            // reading as a driveway to the door).
+            [CGPoint(x: 64, y: 57.5), CGPoint(x: 69, y: 58.5), CGPoint(x: 71, y: 64),
+             CGPoint(x: 70, y: 68.5), CGPoint(x: 64, y: 70.5), CGPoint(x: 59, y: 69.5),
+             CGPoint(x: 57, y: 64), CGPoint(x: 59, y: 58.5), CGPoint(x: 64, y: 57.5)],
+            [CGPoint(x: 57, y: 64), CGPoint(x: 58.5, y: 62.5)],   // farm
+            [CGPoint(x: 64, y: 57.5), CGPoint(x: 62.5, y: 58.5)], // lumber
+            [CGPoint(x: 69, y: 58.5), CGPoint(x: 69.5, y: 57.5)], // quarry
+            [CGPoint(x: 59, y: 69.5), CGPoint(x: 57.5, y: 69.5)], // goldmint
+            [CGPoint(x: 64, y: 70.5), CGPoint(x: 63.5, y: 69.5)], // barracks
+            [CGPoint(x: 70, y: 68.5), CGPoint(x: 69.5, y: 69.5)], // academy
+            [CGPoint(x: 71, y: 64), CGPoint(x: 69.5, y: 63.5)],   // walls
+            [CGPoint(x: 64, y: 70.5), CGPoint(x: 64, y: 72)],     // gate stem
+            // West road: out the south gate, west along the south
+            // wall, then north-west to the frame edge (the concept's
+            // road running outside the left wall).
+            [CGPoint(x: 64, y: 72), CGPoint(x: 56, y: 72), CGPoint(x: 48, y: 68),
+             CGPoint(x: 40, y: 60), CGPoint(x: 32, y: 52)],
         ]
     }
 
@@ -1556,54 +1546,59 @@ struct WorldMapCanvas: View {
             // highPriorityGesture on the Button itself did not win
             // over the ancestor's. As a sibling the Button is a
             // normal control and its tap fires focusDens directly.
-            lockedRegion(for: .alliance, in: WorldMapGeometry.alliance)
-            lockedRegion(for: .frostfront, in: WorldMapGeometry.frostfront)
-            lockedRegion(for: .thawWar, in: WorldMapGeometry.thawWar)
+            // Same for the locked regions: their name labels are
+            // MapView siblings (worldmap-region-<stage>); the canvas
+            // only carries the wash + outline below.
+            lockedRegionTreatment(for: .alliance, in: WorldMapGeometry.alliance)
+            lockedRegionTreatment(for: .frostfront, in: WorldMapGeometry.frostfront)
+            lockedRegionTreatment(for: .thawWar, in: WorldMapGeometry.thawWar)
         }
     }
 
-    /// A locked region: greyed out, lock icon, requirement — never a
-    /// dead button, just the expansion order stated on the map. The
-    /// shape is the region's projected DIAMOND (Claude A2.10): the
-    /// old axis-aligned RoundedRectangle bbox was 2x the diamond's
-    /// area and greyed out live terrain.
-    private func lockedRegion(for stage: WorldMapExpansion.Stage, in rect: CGRect) -> some View {
+    /// A locked region's ground treatment (round 4): a light
+    /// desaturation wash + a thin boundary line, drawn UNDER the
+    /// world objects — the old version painted a 45%-black diamond
+    /// plate OVER the sprites, which is literally what Claude
+    /// diagnosed as "one flat picture pasted on top of another".
+    /// The name + requirement live on a small screen-space label in
+    /// MapView (a sibling, like the Frost Dens label), so the
+    /// region's title and requirement texts still exist in the
+    /// accessibility tree.
+    private func lockedRegionTreatment(for stage: WorldMapExpansion.Stage, in rect: CGRect) -> some View {
         let bounds = WorldMapGeometry.projectedRect(for: rect)
         return ZStack {
             DiamondShape()
-                .fill(Color.black.opacity(0.45))
+                .fill(Color(hex: "5B6B7A").opacity(0.16))
                 .frame(width: bounds.width, height: bounds.height)
-            VStack(spacing: 6) {
-                Image(systemName: "lock.fill").font(.title2).foregroundColor(.white.opacity(0.9))
-                Text(stage.title).font(.headline).bold().foregroundColor(.white)
-                Text(stage.requirement).font(.caption).foregroundColor(.white.opacity(0.85))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-            }
-            .frame(width: bounds.width, height: bounds.height)
+            DiamondShape()
+                .stroke(Color.white.opacity(0.45), lineWidth: 2)
+                .frame(width: bounds.width, height: bounds.height)
         }
         .offset(x: bounds.minX, y: bounds.minY)
+    }
         .accessibilityIdentifier("worldmap-region-\(stage.rawValue)")
     }
 
     // MARK: - Near-wilds resource nodes (markers, not buttons)
 
-    /// One resource-node marker (Claude A2.9): drawn inside the
-    /// global depth sort, so it sorts against trees, buildings and
-    /// dens by ground Y like everything else.
+    /// One resource-node marker (round 4): a small grounded icon,
+    /// no disc, no ring, no name — the old 52pt coloured disc + name
+    /// was a labelled element on every node and the name duplicated
+    /// the wilds' own labels. The name still shows on tap (the
+    /// picker's node detail). Gated on showDetail (zoom >= 0.45) so
+    /// the world zoom stays clean.
     private func resourceNodeMarker(_ node: (name: String, icon: String, color: Color, point: CGPoint)) -> some View {
         let p = WorldMapGeometry.project(node.point)
-        return VStack(spacing: 2) {
-            ZStack {
-                Circle().fill(node.color).frame(width: 52, height: 52)
-                    .overlay(Circle().stroke(Color(hex: "2E1B0E"), lineWidth: 3))
-                Image(systemName: node.icon).font(.title3).foregroundColor(.white)
+        return Group {
+            if showDetail {
+                Image(systemName: node.icon)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundColor(node.color)
+                    .shadow(color: .black.opacity(0.5), radius: 2)
+                    .frame(width: 24, height: 24)
+                    .offset(x: p.x - 12, y: p.y - 24)
             }
-            Text(node.name).font(.caption2).bold().foregroundColor(.white)
-                .shadow(color: .black.opacity(0.7), radius: 2)
         }
-        .offset(x: p.x - 26, y: p.y - 52)
     }
 
     /// Near-wilds resource nodes, in cell coordinates (projected by
@@ -1733,40 +1728,48 @@ struct WorldMapCanvas: View {
         }
     }
 
-    /// The Walls are the fence around the district edge (prop-fence.png):
-    /// five sheared segments per edge, spaced 3.2 cells apart so the
-    /// runs read as one continuous fence along the isometric ground —
-    /// never a diagonal, never a staircase. Each sheared fence spans
-    /// ~3.6 cells along the edge, so 3.2-cell spacing overlaps the
-    /// joints slightly. The FAR runs (north + east edges) draw behind
-    /// the buildings; the NEAR runs (south + west edges) draw in front
-    /// (districtFront), so the fence occludes correctly both sides of
-    /// the enclosure (v2 Priority 4). Gate breaks at the east gate
-    /// (72,64) and south gate (64,72) keep the road entrances open.
+    /// The stone wall ring (round 4) — PLACEHOLDER GEOMETRY, NOT
+    /// MATCHED ART. The ring's geometry, placement and gate are
+    /// implemented: 19 sheared sandstone runs, 9 towers, a gatehouse
+    /// at the south gate, the east gate CLOSED (the wall runs
+    /// continuously there). But the wall itself is code-drawn flat
+    /// sandstone with crenellation notches — NOT the commissioned
+    /// tile set. The exact asset spec is in the round-4 notes
+    /// (tileable stone wall segments, corner + mid-run towers,
+    /// gatehouse with arch, banners). Do not call this matched.
+    /// The FAR runs (north + east edges) draw behind the buildings;
+    /// the NEAR runs (south + west edges) draw in front
+    /// (districtFront), so the wall occludes correctly both sides of
+    /// the enclosure (v2 Priority 4). The old 18-segment wooden
+    /// fence cage (prop-fence.png) is retired — the concept's
+    /// district is stone-walled, and the fence read as a cage.
     private var districtBase: some View {
         let r = WorldMapGeometry.capital
         return ZStack(alignment: .topLeading) {
             // North edge (u-direction), behind the buildings.
             ForEach(0..<5, id: \.self) { i in
-                scatterProp(.fence, at: CGPoint(x: r.minX + 1.6 + CGFloat(i) * 3.2, y: r.minY + 1))
+                let x = r.minX + 1.6 + CGFloat(i) * 3.2
+                wallSegment(from: CGPoint(x: x, y: r.minY + 1),
+                            to: CGPoint(x: x + 3.6, y: r.minY + 1))
             }
-            // East edge (v-direction), behind the buildings — skips the
-            // segment that would cross the east gate (72,64).
+            // East edge (v-direction), behind the buildings — NO skip:
+            // the east gate is closed in round 4.
             ForEach(0..<5, id: \.self) { i in
                 let y = r.minY + 1.6 + CGFloat(i) * 3.2
-                if abs(y - 64) > 2 {
-                    scatterProp(.fenceV, at: CGPoint(x: r.maxX - 1, y: y))
-                }
+                wallSegment(from: CGPoint(x: r.maxX - 1, y: y),
+                            to: CGPoint(x: r.maxX - 1, y: y + 3.6))
             }
-            cornerPost(at: CGPoint(x: r.minX + 1, y: r.minY + 1))
-            cornerPost(at: CGPoint(x: r.maxX - 1, y: r.minY + 1))
+            wallTower(at: CGPoint(x: r.minX + 1, y: r.minY + 1))
+            wallTower(at: CGPoint(x: r.maxX - 1, y: r.minY + 1))
+            wallTower(at: CGPoint(x: 64, y: r.minY + 1))
+            wallTower(at: CGPoint(x: r.maxX - 1, y: 64))
         }
     }
 
-    /// The NEAR fence runs: south edge (u-direction) and west edge
+    /// The NEAR wall runs: south edge (u-direction) and west edge
     /// (v-direction), drawn AFTER the buildings so they overlap the
     /// sprites in front of the enclosure. Gate break at the south
-    /// gate (64,72).
+    /// gate (64,72), where the gatehouse stands.
     private var districtFront: some View {
         let r = WorldMapGeometry.capital
         return ZStack(alignment: .topLeading) {
@@ -1775,26 +1778,88 @@ struct WorldMapCanvas: View {
             ForEach(0..<5, id: \.self) { i in
                 let x = r.minX + 1.6 + CGFloat(i) * 3.2
                 if abs(x - 64) > 2 {
-                    scatterProp(.fence, at: CGPoint(x: x, y: r.maxY - 1))
+                    wallSegment(from: CGPoint(x: x, y: r.maxY - 1),
+                                to: CGPoint(x: x + 3.6, y: r.maxY - 1))
                 }
             }
             // West edge (v-direction), in front.
             ForEach(0..<5, id: \.self) { i in
-                scatterProp(.fenceV, at: CGPoint(x: r.minX + 1, y: r.minY + 1.6 + CGFloat(i) * 3.2))
+                let y = r.minY + 1.6 + CGFloat(i) * 3.2
+                wallSegment(from: CGPoint(x: r.minX + 1, y: y),
+                            to: CGPoint(x: r.minX + 1, y: y + 3.6))
             }
-            cornerPost(at: CGPoint(x: r.minX + 1, y: r.maxY - 1))
-            cornerPost(at: CGPoint(x: r.maxX - 1, y: r.maxY - 1))
+            wallTower(at: CGPoint(x: r.minX + 1, y: r.maxY - 1))
+            wallTower(at: CGPoint(x: r.maxX - 1, y: r.maxY - 1))
+            wallTower(at: CGPoint(x: r.minX + 1, y: 64))
+            gatehouse
         }
     }
 
-    /// A fence corner post: a short vertical wooden post at the
-    /// ground point, closing the corner where two runs meet.
-    private func cornerPost(at cell: CGPoint) -> some View {
+    /// One wall run segment (PLACEHOLDER art — see districtBase): a
+    /// sheared sandstone block whose bottom edge follows the ground
+    /// slope, with crenellation notches on its top edge. The segment
+    /// spans ~3.6 cells, so 3.2-cell spacing overlaps the joints
+    /// slightly and the runs read as one continuous wall.
+    private func wallSegment(from a: CGPoint, to b: CGPoint) -> some View {
+        let pa = WorldMapGeometry.project(a), pb = WorldMapGeometry.project(b)
+        let h: CGFloat = 40
+        var block = Path()
+        block.move(to: pa)
+        block.addLine(to: pb)
+        block.addLine(to: CGPoint(x: pb.x, y: pb.y - h))
+        block.addLine(to: CGPoint(x: pa.x, y: pa.y - h))
+        block.closeSubpath()
+        var notches = Path()
+        for i in 0..<4 {
+            let f0 = CGFloat(i) / 4, f1 = (CGFloat(i) + 0.55) / 4
+            let x0 = pa.x + (pb.x - pa.x) * f0, x1 = pa.x + (pb.x - pa.x) * f1
+            let y0 = pa.y + (pb.y - pa.y) * f0 - h, y1 = pa.y + (pb.y - pa.y) * f1 - h
+            notches.addRect(CGRect(x: min(x0, x1), y: min(y0, y1) - 7,
+                                   width: abs(x1 - x0), height: 7))
+        }
+        return ZStack {
+            block.fill(Color(hex: "C9A86A"))
+            block.stroke(Color(hex: "8A6F45"), lineWidth: 2)
+            notches.fill(Color(hex: "B89762"))
+        }
+    }
+
+    /// A wall tower (PLACEHOLDER art — see districtBase): a square
+    /// sandstone pier with a crenellated cap and a darker base,
+    /// standing on the ground point.
+    private func wallTower(at cell: CGPoint) -> some View {
         let p = WorldMapGeometry.project(cell)
-        return RoundedRectangle(cornerRadius: 2)
-            .fill(Color(hex: "5A3A22"))
-            .frame(width: 6, height: 18)
-            .offset(x: p.x - 3, y: p.y - 18)
+        return ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 3).fill(Color(hex: "B89762"))
+                .frame(width: 46, height: 64)
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { _ in
+                    Rectangle().fill(Color(hex: "B89762")).frame(width: 10, height: 8)
+                }
+            }
+            .offset(x: 4, y: -8)
+            Rectangle().fill(Color(hex: "8A6F45")).frame(width: 46, height: 6)
+                .offset(y: 58)
+        }
+        .offset(x: p.x - 23, y: p.y - 64)
+    }
+
+    /// The south gatehouse (PLACEHOLDER art — see districtBase):
+    /// two flanking towers, a lintel beam across the top and a dark
+    /// doorway the south road passes through.
+    private var gatehouse: some View {
+        let left = WorldMapGeometry.project(CGPoint(x: 62, y: 72))
+        let right = WorldMapGeometry.project(CGPoint(x: 66, y: 72))
+        return ZStack(alignment: .topLeading) {
+            wallTower(at: CGPoint(x: 62, y: 72))
+            wallTower(at: CGPoint(x: 66, y: 72))
+            Rectangle().fill(Color(hex: "C9A86A"))
+                .frame(width: (right.x - 23) - (left.x + 23), height: 12)
+                .offset(x: left.x + 23, y: left.y - 64)
+            Rectangle().fill(Color(hex: "2E1B0E"))
+                .frame(width: 40, height: 52)
+                .offset(x: (left.x + right.x) / 2 - 20, y: left.y - 52)
+        }
     }
 
     /// Depth sorting: district objects (buildings + border props) draw
@@ -1811,8 +1876,8 @@ struct WorldMapCanvas: View {
     /// props, district objects, resource nodes, dens nodes, the
     /// brazier and the farm crop rows all draw in ONE ground-Y-sorted
     /// layer, so a tree south of the Citadel overlaps it and a den
-    /// north of a farm sits behind it. Only the district fences keep
-    /// their far/near split (districtBase / districtFront) and the
+    /// north of a farm sits behind it. Only the district wall keeps
+    /// its far/near split (districtBase / districtFront) and the
     /// build grid stays on top in build mode.
     private struct WorldObject: Identifiable {
         let id: String
@@ -1834,7 +1899,7 @@ struct WorldMapCanvas: View {
         let scatterSpecs: [(rect: CGRect, count: Int, kinds: [ScatterKind], ring: Bool)] = [
             (WorldMapGeometry.frostDens, 12, [.pine, .snowRock], true),
             (WorldMapGeometry.frostfront, 10, [.pine, .snowRock], false),
-            (WorldMapGeometry.alliance, 10, [.oak, .blossom, .bush, .fence], false),
+            (WorldMapGeometry.alliance, 10, [.oak, .blossom, .bush], false),
             (WorldMapGeometry.thawWar, 10, [.burnt, .basalt], false),
             (CGRect(x: 72, y: 48, width: 8, height: 32), 6, [.pine, .bush, .grass], false),
             (CGRect(x: 8, y: 8, width: 40, height: 24), 8, [.pine, .oak, .bush], false),
@@ -1943,7 +2008,7 @@ struct WorldMapCanvas: View {
         // content, so the identifier/label go on the Button and the
         // inner block stays a plain view. (The .combine is kept only
         // on the World route, where there is no Button.)
-        let block = BuildingBlock(key: b.type, level: b.level, size: size, showLevel: showDetail)
+        let block = BuildingBlock(key: b.type, level: b.level, size: size)
             .offset(x: ground.x - size / 2, y: ground.y - size)
         if let select = onSelectBuilding {
             // A real Button, not just the button trait: the canvas
@@ -2038,27 +2103,22 @@ struct WorldMapCanvas: View {
     /// wired in the JSON) renders; the interim code-drawn icy mound
     /// below is the fallback if the asset is missing — a place with a
     /// cave mouth, not a blue circle with a snowflake glyph (round-1
-    /// capture (c)). The Lv tag stays outside the sprite so the level
-    /// always reads.
+    /// capture (c)). Round 4: the sprite renders at ~76pt (the
+    /// concept's outposts are ~1.0x a building) and the Lv pill is
+    /// GONE — the level already shows in the march composer, and the
+    /// pill was a labelled element on every den.
     private func densNodeButton(_ node: NodeView) -> some View {
         let point = WorldMapGeometry.project(densPoint(gridX: node.x, gridY: node.y))
         return Button(action: { selectedNode = node }) {
-            ZStack {
-                worldImage(ThemePack.active.worldProp("den-outpost"),
-                           fallback: denMound(node: node),
-                           width: 56, height: 56)
-                Text("Lv \(node.level)")
-                    .font(.caption2).bold().foregroundColor(.white)
-                    .padding(.horizontal, 5).padding(.vertical, 2)
-                    .background(Color(hex: "0C4A6E")).cornerRadius(6)
-                    .offset(x: 14, y: -18)
-            }
-            .frame(width: 56, height: 56)
+            worldImage(ThemePack.active.worldProp("den-outpost"),
+                       fallback: denMound(node: node),
+                       width: 76, height: 76)
+            .frame(width: 76, height: 76)
         }
         .buttonStyle(.plain)
         .disabled(node.defeated)
         .opacity(node.defeated ? 0.5 : 1)
-        .offset(x: point.x - 28, y: point.y - 28)
+        .offset(x: point.x - 38, y: point.y - 38)
         .accessibilityIdentifier("worldmap-node-\(node.id)")
         .accessibilityLabel("\(node.name), level \(node.level)\(node.defeated ? ", cleared" : "")")
     }
@@ -2180,15 +2240,13 @@ struct WorldMapCanvas: View {
     }
 
     /// The patrol marches the capital road to the dens and back
-    /// (cell waypoints, projected).
+    /// (cell waypoints, projected) — out the south gate since round 4.
     private var patrolRoad: [CGPoint] {
-        [WorldMapGeometry.capitalGateCell, CGPoint(x: 96, y: 64),
-         CGPoint(x: 96, y: 40)]
-            .map { WorldMapGeometry.project($0) }
+        WorldMapView.densApproachCells.map { WorldMapGeometry.project($0) }
     }
 
-    /// Walls patrol: guards walking the north fence line (cells).
-    private var fencePatrol: (from: CGPoint, to: CGPoint) {
+    /// Walls patrol: guards walking the north wall line (cells).
+    private var wallPatrol: (from: CGPoint, to: CGPoint) {
         (WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.minX + 2,
                                           y: WorldMapGeometry.capital.minY + 1)),
          WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.maxX - 2,
@@ -2209,10 +2267,8 @@ struct WorldMapCanvas: View {
             let progress = min(1, max(0, now.timeIntervalSince(m.departsAt) / total))
             let target = WorldMapGeometry.project(densPoint(gridX: m.tx, gridY: m.ty))
             let composition = m.troops.sorted { $0.value > $1.value }.prefix(3).map { ($0.key, $0.value) }
-            return ([WorldMapGeometry.project(WorldMapGeometry.capitalGateCell),
-                     WorldMapGeometry.project(CGPoint(x: 96, y: 64)),
-                     WorldMapGeometry.project(CGPoint(x: 96, y: 40)),
-                     target], progress, composition, m.troops.values.reduce(0, +))
+            return (WorldMapView.densApproachCells.map { WorldMapGeometry.project($0) } + [target],
+                    progress, composition, m.troops.values.reduce(0, +))
         }
     }
 }
@@ -2262,7 +2318,7 @@ struct WorldMapLife: View {
     let academy: CGPoint?
     let citadel: CGPoint?
     let patrolRoad: [CGPoint]
-    let fencePatrol: (from: CGPoint, to: CGPoint)
+    let wallPatrol: (from: CGPoint, to: CGPoint)
     let marches: [(path: [CGPoint], progress: Double, composition: [(TroopType, Int)], troops: Int)]
     /// The river band on the tilted plane (for the moving shimmer).
     let river: CGRect
@@ -2523,7 +2579,7 @@ struct WorldMapLife: View {
         // (v2 Priority 4: the old code held y fixed).
         let p = (t.truncatingRemainder(dividingBy: 20)) / 20
         let pp = p < 0.5 ? p * 2 : 2 - p * 2
-        let pos = pointAlongPolyline([fencePatrol.from, fencePatrol.to], pp * polylineLength([fencePatrol.from, fencePatrol.to]))
+        let pos = pointAlongPolyline([wallPatrol.from, wallPatrol.to], pp * polylineLength([wallPatrol.from, wallPatrol.to]))
         return HStack(spacing: 4) {
             ForEach(0..<2, id: \.self) { i in
                 TroopFigure(index: 20 + i)
@@ -2807,8 +2863,6 @@ struct BuildingBlock: View {
     let key: BuildingKey
     let level: Int
     let size: CGFloat
-    /// The level pip only reads up close (level of detail).
-    var showLevel: Bool = true
 
     var body: some View {
         let theme = ThemePack.active
@@ -2825,24 +2879,22 @@ struct BuildingBlock: View {
             let alpha = theme.buildingAlpha(key, level: level)
             let pivotShift = (1 - alpha.maxY) * size
             ZStack(alignment: .topLeading) {
-                // Contact shadow (Claude A2.5): the sprite path had
-                // none — only the fallback did — so sprites floated.
-                // 0.20, lighter than the fallback's 0.35, because
-                // some sprites (farm) carry a baked shadow disc.
+                // Contact shadow (Claude A2.5), offset down-right
+                // along the shared sun vector (round 4) so it reads
+                // as a cast shadow, not a centred halo. 0.20, lighter
+                // than the fallback's 0.35, because some sprites
+                // (farm) carry a baked shadow disc.
                 Ellipse().fill(Color.black.opacity(0.20))
                     .frame(width: size * 1.05, height: size * 0.24)
-                    .offset(x: -size * 0.025, y: size * 0.76)
+                    .offset(x: size * 0.055, y: size * 0.78)
                 ZStack(alignment: .topLeading) {
                     Image(sprite).resizable().scaledToFit()
                         .frame(width: size, height: size)
-                    // Tiny level pip (up close only — no large names in play).
-                    if showLevel && level > 1 {
-                        Text("Lv \(level)")
-                            .font(.caption2).bold().foregroundColor(.white)
-                            .padding(.horizontal, 4).padding(.vertical, 1)
-                            .background(Color(hex: "2E1B0E").opacity(0.8)).cornerRadius(5)
-                            .offset(x: size * 0.62, y: 0)
-                    }
+                    // Round 4: NO Lv pip at rest — the concept shows
+                    // no level tags and they were a labelled element
+                    // on every building. Level still shows in the
+                    // BuildingSheet on selection.
+
                 }
                 .frame(width: size, height: size)
                 .offset(y: pivotShift)
@@ -2859,10 +2911,11 @@ struct BuildingBlock: View {
         let roof: Color = level >= 5 ? Color(hex: "E9AD51")
             : level >= 3 ? Color(hex: "BD6332") : Color(hex: "70442E")
         return ZStack(alignment: .topLeading) {
-            // Ground contact shadow.
+            // Ground contact shadow, offset down-right along the
+            // shared sun vector (round 4).
             Ellipse().fill(Color.black.opacity(0.35))
                 .frame(width: size * 1.05, height: size * 0.24)
-                .offset(x: -size * 0.025, y: size * 0.86)
+                .offset(x: size * 0.055, y: size * 0.88)
             // Body: warm stone/wood front face.
             RoundedRectangle(cornerRadius: 8)
                 .fill(Color(hex: "70442E"))
@@ -2888,14 +2941,7 @@ struct BuildingBlock: View {
                 .foregroundColor(key == .citadel ? Color(hex: "E9AD51") : .white)
                 .frame(width: size * 0.30, height: size * 0.30)
                 .offset(x: size * 0.35, y: size * 0.45)
-            // Tiny level pip (up close only — no large names in play).
-            if showLevel && level > 1 {
-                Text("Lv \(level)")
-                    .font(.caption2).bold().foregroundColor(.white)
-                    .padding(.horizontal, 4).padding(.vertical, 1)
-                    .background(Color(hex: "2E1B0E").opacity(0.8)).cornerRadius(5)
-                    .offset(x: size * 0.62, y: -size * 0.04)
-            }
+            // Round 4: no Lv pip (see the sprite branch above).
         }
         .frame(width: size, height: size)
     }
@@ -3152,19 +3198,20 @@ struct StageLabView: View {
     /// the same diamond, only the treatment differs. Before is the
     /// raw tile at full opacity (the old look — the diamond pavement
     /// grid baked into the PNG). After is the NEW seamless field
-    /// sample: warm earth #76543C with tonal variation blobs, no
-    /// tile, no grid — what the live ground now draws.
+    /// sample: green grass #71864A with tonal variation blobs, no
+    /// tile, no grid — what the live ground now draws (round 4: the
+    /// warm-earth floor is retired).
     private func terrainAB(_ theme: ThemePack) -> some View {
         let city = theme.terrain("city").flatMap { UIImage(named: $0) }
         return HStack(spacing: 28) {
             terrainDiamond(image: city, base: nil, opacity: 1.0,
                            label: "District ground — before (raw tile)", theme: theme)
-            terrainFieldSample(label: "District ground — after (seamless warm earth)", theme: theme)
+            terrainFieldSample(label: "District ground — after (seamless green grass)", theme: theme)
         }
         .frame(maxWidth: .infinity)
     }
 
-    /// The new seamless field as a sample diamond: warm earth with
+    /// The new seamless field as a sample diamond: green grass with
     /// tonal variation blobs — the same material the live terrain
     /// Canvas draws, with no tile image and no grid lines.
     private func terrainFieldSample(label: String, theme: ThemePack) -> some View {
@@ -3177,16 +3224,16 @@ struct StageLabView: View {
                                                       c: -size.width / 2, d: size.height / 2,
                                                       tx: size.width / 2, ty: 0))
                 context.fill(Path(CGRect(x: 0, y: 0, width: 1, height: 1)),
-                             with: .color(Color(hex: "76543C")))
+                             with: .color(Color(hex: "71864A")))
                 // Tonal variation blobs (the requested mid/highlight
                 // roles, low opacity — the field must not read as
                 // stamped patches).
                 context.fill(Path(ellipseIn: CGRect(x: 0.12, y: 0.15, width: 0.34, height: 0.42)),
-                             with: .color(Color(hex: "A97E52").opacity(0.35)))
+                             with: .color(Color(hex: "5E6E46").opacity(0.35)))
                 context.fill(Path(ellipseIn: CGRect(x: 0.58, y: 0.45, width: 0.28, height: 0.36)),
-                             with: .color(Color(hex: "C79A67").opacity(0.25)))
+                             with: .color(Color(hex: "8A9455").opacity(0.25)))
                 context.fill(Path(ellipseIn: CGRect(x: 0.35, y: 0.55, width: 0.22, height: 0.28)),
-                             with: .color(Color(hex: "A97E52").opacity(0.30)))
+                             with: .color(Color(hex: "5E6E46").opacity(0.30)))
                 context.transform = saved
             }
             .frame(width: 160, height: 80)

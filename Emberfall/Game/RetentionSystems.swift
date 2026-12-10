@@ -283,13 +283,21 @@ enum WorldCamera {
     /// Zoom range (review §3.3).
     static let minZoom: Double = 0.18
     static let maxZoom: Double = 2.20
-    /// City preset: close, interactive view (review §3.3).
-    static let cityPreset: Double = 0.65
+    /// City preset, DERIVED from the district (round 4, congestion
+    /// build): the zoom that fits the 1024x512pt capital district
+    /// into the viewport at 64% of its width and 55% of its height,
+    /// so the district sits in open green terrain instead of
+    /// filling the whole frame. The old hard-coded 0.65 made the
+    /// district 666x333pt in a 294pt band — by arithmetic it could
+    /// not show open ground. Callers pass the viewport they have;
+    /// a zero viewport falls back to the 844x390 full-bleed frame
+    /// (844x390 -> 0.419).
+    static func cityZoom(viewportWidth vw: Double, viewportHeight vh: Double) -> Double {
+        let w = vw > 0 ? vw : 844, h = vh > 0 ? vh : 390
+        return clampZoom(min(w * 0.64 / 1024, h * 0.55 / 512))
+    }
     /// World preset: district and surroundings (review §3.3).
     static let worldPreset: Double = 0.30
-    /// Default city zoom (the middle ground between the close city
-    /// view and the district view the review calls for).
-    static let defaultCityZoom: Double = 0.65
     /// On-screen +/− step (review §3.3: multiply/divide by 1.20).
     static let zoomStepFactor: Double = 1.20
 
@@ -506,7 +514,11 @@ enum TerrainField {
         func inside(_ r: (x: Double, y: Double, w: Double, h: Double)) -> Bool {
             x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
         }
-        if inside(capital) { return .earth }
+        // Round 4: the capital is grass — the district floor is
+        // green now, so the detail tints (blobs + dots) are grass
+        // tones, not brown. The .earth case stays for the enum; no
+        // region returns it.
+        if inside(capital) { return .grass }
         if inside(nearWilds) || inside(alliance) { return .grass }
         if inside(frostfront) { return .ice }
         return .snow
@@ -715,14 +727,22 @@ enum DistrictGrid {
 /// not reset every frame) and call goTo/commit when the move settles.
 final class WorldCameraModel: ObservableObject {
     @Published var center: (x: Double, y: Double) = (4096, 2048)
-    @Published var zoom: Double = WorldCamera.cityPreset
+    @Published var zoom: Double = WorldCamera.cityZoom(viewportWidth: 844, viewportHeight: 390)
     @Published var mode: String = "City"
     @Published var generation = 0
     /// Viewport of the tab that last committed (used for clamping).
-    var viewport: (width: Double, height: Double) = (844, 294)
+    /// Full-bleed frame since round 4 (was the 844x294 band).
+    var viewport: (width: Double, height: Double) = (844, 390)
     /// Optional clamp region (the City tab clamps to the capital + 8
     /// cells, A1.8); nil = the whole world.
     var clampRegion: (x: Double, y: Double, width: Double, height: Double)? = nil
+
+    /// The city zoom for this tab's viewport, derived from the
+    /// district (round 4): the district fits the frame with open
+    /// green around it instead of a hard-coded 0.65.
+    func cityZoom() -> Double {
+        WorldCamera.cityZoom(viewportWidth: viewport.width, viewportHeight: viewport.height)
+    }
 
     func clampedCenter(_ c: (x: Double, y: Double), zoom z: Double) -> (x: Double, y: Double) {
         MapCamera.clampCenter(c, zoom: z, viewport: viewport, region: clampRegion)

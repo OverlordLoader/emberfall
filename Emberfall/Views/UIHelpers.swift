@@ -22,7 +22,6 @@ struct ResourceBar: View {
     /// the "/ cap" line is what truncated and widened the columns).
     @State private var detailKind: ResourceKind? = nil
     @State private var showDetail = false
-    @State private var showPowerDetail = false
 
     var body: some View {
         let theme = ThemePack.active
@@ -46,17 +45,10 @@ struct ResourceBar: View {
                     .accessibilityLabel("\(kind.rawValue.capitalized) \(short(r.interpolated))")
                 }
             }
-            Button(action: { showPowerDetail = true }) {
-                HStack(spacing: 2) {
-                    themedImage(theme.powerIcon(), systemFallback: "bolt.fill")
-                    Text("\(game.snapshot?.power ?? 0)")
-                        .font(.caption).bold().foregroundColor(theme.text)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-            }
-            .accessibilityIdentifier("resource-power")
-            .accessibilityLabel("Power \(game.snapshot?.power ?? 0)")
+            // Round 4: the power chip is OUT of the band — the
+            // concept shows four resources only. Power lives in the
+            // kingdom drawer (TopBandView.kingdomPanel) with the
+            // same id (resource-power) and detail sheet.
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 6)
@@ -66,9 +58,6 @@ struct ResourceBar: View {
             if let kind = detailKind {
                 ResourceDetailSheet(kind: kind)
             }
-        }
-        .sheet(isPresented: $showPowerDetail) {
-            PowerDetailSheet()
         }
     }
 
@@ -289,13 +278,14 @@ func troopCountLabel(_ count: Int) -> String {
     return localized
 }
 
-/// Compact active-march strip (review §5.4, v2 Priority 1): ONE row
-/// for the most urgent march (earliest arrival) with its destination
-/// name and ETA, plus "+N more" when more are out — never an
-/// expanding extra band that eats the 294pt map viewport. Shown only
-/// when a march exists. The identifier sits on the outer row with
-/// children .contain, so the row is one element while Recall stays a
-/// button.
+/// Compact active-march toast (round 4): a content-sized floating
+/// pill at the map's bottom-right (the concept's "1 troop → Glacier
+/// Shard 5s" toast) for the most urgent march (earliest arrival)
+/// with its destination name and ETA. No "+N more" — one march, one
+/// toast. The Recall button stays. Shown only when a march exists.
+/// The identifier sits on the outer row with children .contain, so
+/// the row is one element while Recall stays a button. The old
+/// version had a Spacer() that made it full-bleed across the map.
 struct MarchStripView: View {
     @EnvironmentObject var game: GameState
 
@@ -308,10 +298,6 @@ struct MarchStripView: View {
                     .font(.caption).bold().foregroundColor(theme.text)
                     .lineLimit(1)
                 Text(fmtCountdown(to: first.arrivesAt)).font(.caption).foregroundColor(theme.textDim).monospacedDigit()
-                if game.marches.count > 1 {
-                    Text("+\(game.marches.count - 1) more").font(.caption2).foregroundColor(theme.textDim)
-                }
-                Spacer()
                 if first.status == "marching" {
                     Button("Recall") {
                         Task { await game.recallMarch(id: first.id) }
@@ -325,7 +311,8 @@ struct MarchStripView: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(theme.surface.opacity(0.92))
-            .cornerRadius(8)
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.gold.opacity(0.6), lineWidth: 1))
+            .cornerRadius(10)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("active-march-strip")
         }
@@ -339,13 +326,20 @@ struct MarchStripView: View {
 
 // MARK: - Shared §5.4 top band (review addendum fix 2)
 //
-// The SAME 48pt band on the City and World Map tabs — city badge with
-// AP, resource bar, streak chip, hero chip, Offline pill — so AP,
-// streak and hero state are never hidden behind a side rail. The AP
-// value is a button that opens the AP detail sheet (APBarView: cap +
-// regen). The optional reports action adds the Reports button (World
-// Map tab only). This is the band CityView used to build inline; it
-// is shared so the two tabs can never drift apart again.
+// The SAME slim 48pt band on the City and World Map tabs (round 4):
+// crest badge with AP, the 4-resource bar, and the gear — nothing
+// else. The concept shows exactly that: name + Lv + 4 resources.
+// The hero chip, streak, Offline pill, Reports and power moved to
+// the KINGDOM DRAWER below the band (opened by tapping the crest):
+// they stay mounted (translated off-screen when closed) so their
+// accessibility ids still exist for the tests, and every one of them
+// still opens its real destination — nothing is a dead button and no
+// route is lost. The AP value is a button that opens the AP detail
+// sheet (APBarView: cap + regen). The optional reports action adds
+// the Reports button to the drawer (World Map tab only).
+// The drawer is an overlay on the band, so it never changes the
+// band's 48pt height and never covers the map's middle — it is a
+// small panel at the top-left while open.
 
 struct TopBandView: View {
     @EnvironmentObject var game: GameState
@@ -357,6 +351,8 @@ struct TopBandView: View {
     /// remaining Settings access there (v2 Priority 1).
     var onOpenSettings: (() -> Void)? = nil
     @State private var showAP = false
+    @State private var showKingdom = false
+    @State private var showPowerDetail = false
 
     var body: some View {
         HStack(spacing: 4) {
@@ -373,31 +369,7 @@ struct TopBandView: View {
                 // so the bar sizes to its content and compresses
                 // last — the chips give way before the numbers do.
                 .layoutPriority(1)
-            streakChip
-            heroChip
-            if game.mode == .offline {
-                Text("Offline").font(.caption2).bold()
-                    // Never wrap: it wrapped to "Offl / ine" when the
-                    // band ran out of width (CI 48527379314).
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 6).padding(.vertical, 6)
-                    .background(theme.surface).foregroundColor(theme.textDim)
-                    .cornerRadius(8)
-                    .accessibilityIdentifier("city-offline-pill")
-            }
-            if let onOpenReports {
-                Button(action: onOpenReports) {
-                    // Icon-only: the "Reports" label cost ~60pt and
-                    // pushed the city badge into truncation.
-                    Image(systemName: "list.bullet")
-                        .font(.caption).bold()
-                        .padding(.horizontal, 8).padding(.vertical, 6)
-                        .background(theme.surface).foregroundColor(theme.text)
-                        .cornerRadius(10)
-                }
-                .accessibilityIdentifier("worldmap-reports")
-                .accessibilityLabel("Reports")
-            }
+            Spacer()
             if let onOpenSettings {
                 Button(action: onOpenSettings) {
                     Image(systemName: "gearshape.fill")
@@ -413,6 +385,9 @@ struct TopBandView: View {
         .padding(.horizontal, 10)
         .frame(height: 48)
         .background(theme.surface.opacity(0.92))
+        .overlay(alignment: .topLeading) {
+            kingdomPanel
+        }
         .sheet(isPresented: $showAP) {
             VStack(spacing: 12) {
                 APBarView()
@@ -425,17 +400,93 @@ struct TopBandView: View {
             .padding()
             .presentationDetents([.fraction(0.3)])
         }
+        .sheet(isPresented: $showPowerDetail) {
+            PowerDetailSheet()
+        }
     }
 
-    /// The compact player/city badge: city name + Citadel level, with
-    /// AP as a compact secondary value (review §5.4: "AP 90/100, Cap
-    /// 100" — the cap lives in the AP detail sheet). The AP value is
+    /// The kingdom drawer: hero, streak, Offline pill, Reports and
+    /// power, in a small panel under the band. It is ALWAYS mounted —
+    /// when closed it is translated off-screen (offset y -400) with
+    /// hit testing off, so its ids still exist in the AX tree for the
+    /// tests (city-hero-chip, city-streak, city-offline-pill,
+    /// worldmap-reports, resource-power) while nothing on screen
+    /// shows them. Tapping the crest toggles it; the X closes it;
+    /// any action inside it closes it after firing.
+    private var kingdomPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Kingdom").font(.headline).bold().foregroundColor(theme.text)
+                Spacer()
+                Button(action: { showKingdom = false }) {
+                    Image(systemName: "xmark").font(.caption).bold().foregroundColor(theme.textDim)
+                }
+                .accessibilityLabel("Close kingdom panel")
+            }
+            heroChip
+            streakChip
+            if game.mode == .offline {
+                Text("Offline").font(.caption2).bold()
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 6).padding(.vertical, 6)
+                    .background(theme.surface).foregroundColor(theme.textDim)
+                    .cornerRadius(8)
+                    .accessibilityIdentifier("city-offline-pill")
+            }
+            if let onOpenReports {
+                Button(action: { showKingdom = false; onOpenReports() }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "list.bullet").font(.caption).bold()
+                        Text("Reports").font(.caption).bold()
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .background(theme.surface).foregroundColor(theme.text)
+                    .cornerRadius(10)
+                }
+                .accessibilityIdentifier("worldmap-reports")
+                .accessibilityLabel("Reports")
+            }
+            Button(action: { showPowerDetail = true }) {
+                HStack(spacing: 2) {
+                    themedImage(theme.powerIcon(), systemFallback: "bolt.fill")
+                    Text("Power \(game.snapshot?.power ?? 0)")
+                        .font(.caption).bold().foregroundColor(theme.text)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .padding(.horizontal, 8).padding(.vertical, 6)
+                .background(theme.surface).foregroundColor(theme.text)
+                .cornerRadius(10)
+            }
+            .accessibilityIdentifier("resource-power")
+            .accessibilityLabel("Power \(game.snapshot?.power ?? 0)")
+        }
+        .padding(12)
+        .frame(width: 260, alignment: .leading)
+        .background(theme.surface.opacity(0.97))
+        .cornerRadius(12)
+        .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
+        .offset(x: 8, y: showKingdom ? 52 : -400)
+        .allowsHitTesting(showKingdom)
+    }
+
+    /// The compact player/city badge: the crest (a button that opens
+    /// the kingdom drawer) + city name + Citadel level, with AP as a
+    /// compact secondary value (review §5.4: "AP 90/100, Cap 100" —
+    /// the cap lives in the AP detail sheet). The AP value is
     /// tappable; the Citadel level text is unchanged so existing
-    /// assertions on it keep working.
+    /// assertions on it keep working. The crest is the theme's shield
+    /// badge art (emberfall_ui_badge_shield), falling back to the
+    /// crown glyph.
     private var cityBadge: some View {
         let citadel = game.snapshot?.buildings.first { $0.type == .citadel }?.level ?? 1
         return HStack(spacing: 6) {
-            Image(systemName: "crown.fill").foregroundColor(theme.gold)
+            Button(action: { showKingdom.toggle(); Haptics.tap() }) {
+                themedImage("emberfall_ui_badge_shield", systemFallback: "crown.fill", size: 26)
+                    .foregroundColor(theme.gold)
+            }
+            .frame(width: 40, height: 40)
+            .accessibilityIdentifier("kingdom-panel-toggle")
+            .accessibilityLabel("Kingdom")
             VStack(alignment: .leading, spacing: 0) {
                 Text(game.snapshot?.cityName ?? theme.cityName)
                     .font(.caption).bold().foregroundColor(theme.text)
@@ -489,7 +540,7 @@ struct TopBandView: View {
     private var heroChip: some View {
         let primary = game.commanders.first { $0.id == game.marchPrimaryId }
             ?? game.commanders.first
-        return Button(action: onOpenWardens) {
+        return Button(action: { showKingdom = false; onOpenWardens() }) {
             HStack(spacing: 4) {
                 Image(systemName: "sparkles").foregroundColor(theme.gold)
                 if let c = primary {

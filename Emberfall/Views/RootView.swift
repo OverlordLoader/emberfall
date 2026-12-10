@@ -50,12 +50,12 @@ struct RootView: View {
 
     /// Route switches that move the camera: switching tabs is a
     /// camera move on the shared camera, not a reload. The City
-    /// preset is the capital at 0.65; the World preset is the whole
-    /// world at 0.30.
+    /// preset is the capital at the district-derived zoom (round 4);
+    /// the World preset is the whole world at 0.30.
     private func goToCity() {
         route = .city
         camera.goTo(center: (Double(capitalCenter.x), Double(capitalCenter.y)),
-                    zoom: WorldCamera.cityPreset, mode: "City")
+                    zoom: camera.cityZoom(), mode: "City")
     }
 
     private func goToWorld() {
@@ -96,7 +96,7 @@ struct RootView: View {
             switch route {
             case .city:
                 camera.goTo(center: (Double(capitalCenter.x), Double(capitalCenter.y)),
-                            zoom: WorldCamera.cityPreset, mode: "City")
+                            zoom: camera.cityZoom(), mode: "City")
             case .world:
                 camera.goTo(center: (Double(capitalCenter.x), Double(capitalCenter.y)),
                             zoom: WorldCamera.worldPreset, mode: "Whole world")

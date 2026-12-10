@@ -477,7 +477,7 @@ struct OfflineSimulationTests {
 
         // Camera math (review §3.3): 2:1 isometric P(u,v) =
         // (32*(u-v)+4096, 16*(u+v)); tile 64x32; world 128x128 cells,
-        // canvas 8192x4096; zoom 0.18-2.20, City 0.65, World 0.30.
+        // canvas 8192x4096; zoom 0.18-2.20, City derived (round 4), World 0.30.
         expect(abs(WorldCamera.project(x: 64, y: 64).x - 4096) < 0.001 &&
                abs(WorldCamera.project(x: 64, y: 64).y - 2048) < 0.001,
                "isometric projection centres the world at (4096, 2048)")
@@ -500,8 +500,9 @@ struct OfflineSimulationTests {
                "fit scale fits the world in a 1920x1080 viewport")
         expect(abs(WorldCamera.fitScale(viewportWidth: 768, viewportHeight: 360) - 0.18) < 0.001,
                "fit scale clamps to the minimum zoom on a phone viewport")
-        expect(WorldCamera.cityPreset == 0.65 && WorldCamera.worldPreset == 0.30,
-               "City preset 0.65, World preset 0.30 (review §3.3)")
+        expect(abs(WorldCamera.cityZoom(viewportWidth: 844, viewportHeight: 390) - 0.418945) < 0.001
+               && WorldCamera.worldPreset == 0.30,
+               "City zoom is derived from the district (round 4: 844x390 -> 0.419), World preset 0.30")
         expect(WorldCamera.clampZoom(3.0) == 2.2 && WorldCamera.clampZoom(0.1) == 0.18,
                "pinch zoom clamps to 0.18-2.20")
         expect(abs(WorldCamera.zoomed(0.65, closer: true) - 0.78) < 0.001,
@@ -576,7 +577,7 @@ struct OfflineSimulationTests {
         // Continuous material field (Codex v2 Priority 3): region table
         // and chunk math. The visual masks are irregular; this table is
         // the logical biome used for detail tints.
-        expect(TerrainField.biomeAt(u: 64, v: 64) == .earth, "the capital cell is earth")
+        expect(TerrainField.biomeAt(u: 64, v: 64) == .grass, "the capital cell is grass (round 4: green floor)")
         expect(TerrainField.biomeAt(u: 60, v: 40) == .grass, "the near wilds are grass")
         expect(TerrainField.biomeAt(u: 96, v: 88) == .grass, "alliance territory is grass")
         expect(TerrainField.biomeAt(u: 120, v: 16) == .ice, "the frostfront is ice")
@@ -623,11 +624,11 @@ struct OfflineSimulationTests {
         expect(DistrictGrid.footprintsOverlap(a: (62, 62, 3, 3), b: (64, 64, 2, 2))
                && !DistrictGrid.footprintsOverlap(a: (62, 62, 3, 3), b: (65, 62, 2, 2)),
                "footprint overlap catches a shared cell, not a shared edge")
-        // The acceptance seed composition: all 8 footprints inside
-        // the district, none overlapping.
+        // The acceptance seed composition (round 4 ring): all 8
+        // footprints inside the district, none overlapping.
         let seedRects: [(x: Double, y: Double, w: Double, h: Double)] = [
-            (62, 62, 3, 3), (58, 58, 2, 2), (68, 58, 2, 2), (58, 66, 2, 2),
-            (68, 66, 2, 2), (60, 68, 2, 2), (66, 68, 2, 2), (70, 60, 2, 2),
+            (62, 62, 3, 3), (57, 61, 2, 2), (61, 57, 2, 2), (68, 56, 2, 2),
+            (56, 68, 2, 2), (62, 68, 2, 2), (68, 68, 2, 2), (68, 62, 2, 2),
         ]
         var seedOK = true
         for i in seedRects.indices {
@@ -655,10 +656,10 @@ struct OfflineSimulationTests {
         // -> building / den / district / ground / none, pure in cell
         // space. The seed composition, as (id, cell, footprint).
         let seedBuildings: [(id: String, cell: (x: Double, y: Double), footprint: (w: Double, h: Double))] = [
-            ("citadel-0", (62, 62), (3, 3)), ("acc-farm", (58, 58), (2, 2)),
-            ("acc-lumber", (68, 58), (2, 2)), ("acc-quarry", (58, 66), (2, 2)),
-            ("acc-goldmint", (68, 66), (2, 2)), ("acc-barracks", (60, 68), (2, 2)),
-            ("acc-academy", (66, 68), (2, 2)), ("acc-walls", (70, 60), (2, 2)),
+            ("citadel-0", (62, 62), (3, 3)), ("acc-farm", (57, 61), (2, 2)),
+            ("acc-lumber", (61, 57), (2, 2)), ("acc-quarry", (68, 56), (2, 2)),
+            ("acc-goldmint", (56, 68), (2, 2)), ("acc-barracks", (62, 68), (2, 2)),
+            ("acc-academy", (68, 68), (2, 2)), ("acc-walls", (68, 62), (2, 2)),
         ]
         let seedNodes: [(id: String, point: (x: Double, y: Double))] = [
             ("node-0", (96, 40)), ("node-1", (100, 44)),
@@ -666,8 +667,8 @@ struct OfflineSimulationTests {
         let unproj = DistrictGrid.unproject(canvasPoint: (4096, 2048))
         expect(abs(unproj.x - 64) < 0.001 && abs(unproj.y - 64) < 0.001,
                "unproject maps the canvas centre to the district centre cell (64,64)")
-        // Farm ground (59.5,59.5) projects to (4096,1904).
-        expect(DistrictGrid.pick(canvasPoint: (4096, 1904), buildings: seedBuildings, nodes: seedNodes) == .building("acc-farm"),
+        // Farm ground (58.5,62.5) projects to (3968,1936).
+        expect(DistrictGrid.pick(canvasPoint: (3968, 1936), buildings: seedBuildings, nodes: seedNodes) == .building("acc-farm"),
                "a tap on the farm's ground point picks the farm")
         // The Citadel sprite centre is ~65pt above its ground
         // (4096,2048) — it unprojects ~2 cells north of the 3x3

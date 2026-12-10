@@ -1016,22 +1016,24 @@ final class LocalSim: ObservableObject {
             state.resources[kind.rawValue]?.ratePerSec = 0
             state.resources[kind.rawValue]?.updatedAt = now
         }
-        // Spread composition (Claude A2.7/D1): the old seed put all
-        // seven producers in slots 0–6 — one diagonal row along the
-        // district's edge, which is why the city read as a grid. The
-        // Citadel holds the centre on its 3x3 footprint; producers
-        // ring it with yards between them (all footprints verified
-        // non-overlapping by DistrictGrid.canPlace in the offline
-        // suite). Cells are footprint origins, not slot indices.
+        // Ring composition (round 4, Claude Pass 2): the old seed
+        // put the producers in a 2x2 grid that overlapped
+        // (quarry<->barracks 24pt) and touched the Citadel. The
+        // Citadel holds the centre on its 3x3 footprint; the seven
+        // producers ring it with >=13pt clear ground between every
+        // pair (all footprints verified non-overlapping by
+        // DistrictGrid.canPlace in the offline suite). Cells are
+        // footprint origins, not slot indices. (60,62) stays free:
+        // the retention test taps it for the Build sheet.
         state.buildings = [
             BuildingRec(id: "citadel-0", type: "citadel", level: 3, cell: CGPoint(x: 62, y: 62), state: "active"),
-            BuildingRec(id: "acc-farm", type: "farm", level: 3, cell: CGPoint(x: 58, y: 58), state: "active"),
-            BuildingRec(id: "acc-lumber", type: "lumber", level: 3, cell: CGPoint(x: 68, y: 58), state: "active"),
-            BuildingRec(id: "acc-quarry", type: "quarry", level: 2, cell: CGPoint(x: 58, y: 66), state: "active"),
-            BuildingRec(id: "acc-goldmint", type: "goldmint", level: 2, cell: CGPoint(x: 68, y: 66), state: "active"),
-            BuildingRec(id: "acc-barracks", type: "barracks", level: 3, cell: CGPoint(x: 60, y: 68), state: "active"),
-            BuildingRec(id: "acc-academy", type: "academy", level: 4, cell: CGPoint(x: 66, y: 68), state: "active"),
-            BuildingRec(id: "acc-walls", type: "walls", level: 2, cell: CGPoint(x: 70, y: 60), state: "building"),
+            BuildingRec(id: "acc-farm", type: "farm", level: 3, cell: CGPoint(x: 57, y: 61), state: "active"),
+            BuildingRec(id: "acc-lumber", type: "lumber", level: 3, cell: CGPoint(x: 61, y: 57), state: "active"),
+            BuildingRec(id: "acc-quarry", type: "quarry", level: 2, cell: CGPoint(x: 68, y: 56), state: "active"),
+            BuildingRec(id: "acc-goldmint", type: "goldmint", level: 2, cell: CGPoint(x: 56, y: 68), state: "active"),
+            BuildingRec(id: "acc-barracks", type: "barracks", level: 3, cell: CGPoint(x: 62, y: 68), state: "active"),
+            BuildingRec(id: "acc-academy", type: "academy", level: 4, cell: CGPoint(x: 68, y: 68), state: "active"),
+            BuildingRec(id: "acc-walls", type: "walls", level: 2, cell: CGPoint(x: 68, y: 62), state: "building"),
         ]
         state.research = ["iron_tools", "harvest", "tier2_arms"]
         state.buildQueues = [QueueRec(id: "acc-build", kind: "build", refId: "acc-walls",

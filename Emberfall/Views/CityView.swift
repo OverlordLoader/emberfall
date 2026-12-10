@@ -95,6 +95,15 @@ struct CityView: View {
                         .accessibilityIdentifier("citymap-scene-receipt")
                         .accessibilityLabel(receipt.diagnostics)
                         .accessibilityValue(receipt.ready ? "ready" : "not-ready")
+                    // Subtle corner vignette (round 4, same as the Map
+                    // tab): over the map, under the HUD, never taps.
+                    Rectangle()
+                        .fill(RadialGradient(
+                            gradient: Gradient(colors: [.clear, Color.black.opacity(0.12)]),
+                            center: .center, startRadius: 0,
+                            endRadius: max(geo.size.width, geo.size.height) * 0.7))
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .allowsHitTesting(false)
                     // HUD on the EDGES as overlays — top band + quest
                     // strip + builder status on top, action bar at the
                     // bottom. Never a full-size VStack over the canvas:
@@ -124,7 +133,6 @@ struct CityView: View {
                         topBand(theme)
                         HStack(alignment: .top, spacing: 8) {
                             questStrip(theme)
-                            nextUnlockChip(theme)
                             Spacer()
                             builderStatus(theme)
                         }
@@ -149,8 +157,11 @@ struct CityView: View {
                             // city-hud).
                             .padding(.trailing, 56)
                         if !game.marches.isEmpty {
-                            MarchStripView()
-                                .padding(.trailing, 56)
+                            HStack {
+                                Spacer()
+                                MarchStripView()
+                            }
+                            .padding(.trailing, 56)
                         }
                         BottomActionBar(buildMode: buildMode,
                                         marchAvailable: firstUndefeatedDen != nil,
@@ -424,9 +435,10 @@ struct CityView: View {
         applyCamera(center: CGPoint(x: camera.center.x, y: camera.center.y), zoom: z, mode: "Custom")
     }
 
-    /// HOME: back to the default city view, animated.
+    /// HOME: back to the default city view, animated — the zoom
+    /// derived from the district (round 4), not a hard-coded preset.
     private func zoomHome() {
-        applyCamera(center: capitalCenter, zoom: CGFloat(WorldCamera.defaultCityZoom), mode: "City")
+        applyCamera(center: capitalCenter, zoom: CGFloat(camera.cityZoom()), mode: "City")
     }
 
     /// Alliance: the camera flies to the locked alliance territory —
@@ -445,7 +457,7 @@ struct CityView: View {
         buildMode.toggle()
         Haptics.tap()
         guard buildMode else { return }
-        applyCamera(center: capitalCenter, zoom: CGFloat(WorldCamera.cityPreset), mode: "City")
+        applyCamera(center: capitalCenter, zoom: CGFloat(camera.cityZoom()), mode: "City")
     }
 
 
@@ -472,71 +484,59 @@ struct CityView: View {
 
     // MARK: - Quest strip (collapsible, upper-left)
 
-    /// The quest strip: the main quest, always visible on the map.
-    /// Collapsed it is the title only; expanded it also shows the
-    /// next unlock, the streak and the economy — the old side panel's
-    /// content, compact, in a floating card instead of a third of the
-    /// screen.
+    /// The quest strip (round 4): the main quest, always visible on
+    /// the map, styled like the concept's single chip — scroll icon,
+    /// title, progress, collapse chevron, gold hairline border. No
+    /// "What to do next" header and no "N/M done" counter — the
+    /// concept has neither. Collapsed it is the title row; expanded
+    /// it also shows the next unlock, the streak and the economy —
+    /// the old side panel's content, compact, in a floating card
+    /// instead of a third of the screen.
     private func questStrip(_ theme: ThemePack) -> some View {
         let next = game.quests.first { !$0.claimed && $0.progress < $0.target }
-        let done = game.quests.filter { $0.claimed }.count
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "scroll.fill").foregroundColor(theme.primary)
-                Text("What to do next").font(.caption).bold().foregroundColor(theme.text)
+                if let q = next {
+                    Button(action: onOpenQuests) {
+                        Text(q.title).font(.subheadline).bold().foregroundColor(theme.text)
+                            .lineLimit(1)
+                    }
+                    .accessibilityIdentifier("city-quest-card")
+                    Text("\(q.progress)/\(q.target)").font(.caption2).foregroundColor(theme.textDim)
+                } else {
+                    Text("All daily quests done — nice.")
+                        .font(.subheadline).foregroundColor(theme.success)
+                }
                 Spacer()
-                Text("\(done)/\(game.quests.count) done").font(.caption2).foregroundColor(theme.textDim)
                 Button(action: { questExpanded.toggle(); Haptics.tap() }) {
                     Image(systemName: questExpanded ? "chevron.up" : "chevron.down")
                         .font(.caption).foregroundColor(theme.textDim)
                 }
                 .accessibilityIdentifier("city-quest-collapse")
             }
-            if let q = next {
-                Button(action: onOpenQuests) {
-                    Text(q.title).font(.subheadline).bold().foregroundColor(theme.text)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .accessibilityIdentifier("city-quest-card")
-                if questExpanded {
-                    ProgressView(value: Double(q.progress), total: Double(max(1, q.target)))
-                        .tint(theme.primary)
-                    Text("\(q.progress)/\(q.target) • Reward: 150 gold, 100 wood, 1 speedup")
-                        .font(.caption2).foregroundColor(theme.textDim)
-                    Divider()
-                    unlockRow(theme)
-                    streakRow(theme)
-                    economyRow(theme)
-                }
-            } else {
-                Text("All daily quests done — nice.")
-                    .font(.subheadline).foregroundColor(theme.success)
+            if let q = next, questExpanded {
+                ProgressView(value: Double(q.progress), total: Double(max(1, q.target)))
+                    .tint(theme.primary)
+                Text("\(q.progress)/\(q.target) • Reward: 150 gold, 100 wood, 1 speedup")
+                    .font(.caption2).foregroundColor(theme.textDim)
+                Divider()
+                unlockRow(theme)
+                streakRow(theme)
+                economyRow(theme)
             }
         }
         .padding(10)
         .background(theme.surface.opacity(0.94))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.gold.opacity(0.6), lineWidth: 1))
         .cornerRadius(12)
         .frame(width: 340)
     }
 
-    /// Compact always-visible next-unlock chip (review §5.4): the
-    /// player must see what to unlock next WITHOUT expanding the
-    /// quest strip. Tapping it expands the strip, which shows the
-    /// full unlock detail.
-    private func nextUnlockChip(_ theme: ThemePack) -> some View {
-        let unlock = game.local.nextUnlock()
-        return Button(action: { questExpanded = true; Haptics.tap() }) {
-            HStack(spacing: 6) {
-                Image(systemName: "lock.open.fill").foregroundColor(theme.gold)
-                Text("Next: \(unlock.title)").font(.caption).bold().foregroundColor(theme.text)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(theme.surface.opacity(0.94))
-            .cornerRadius(12)
-        }
-        .accessibilityIdentifier("city-next-unlock")
-    }
+    // Round 4: the next-unlock chip is DELETED — it duplicated the
+    // quest strip (both opened the same unlock detail) and the
+    // concept has one chip. The next unlock still shows in the
+    // strip's expanded state (unlockRow) and in the Quests tab.
 
     /// The nearest unlock: troop tier gate, next research, or Citadel level.
     private func unlockRow(_ theme: ThemePack) -> some View {

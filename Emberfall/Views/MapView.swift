@@ -13,12 +13,13 @@ import SwiftUI
 /// positioned by MapCamera.offset inside a GeometryReader; pan and
 /// pinch write this state; presets set it directly. No
 /// ScrollViewReader, no delayed scrollTo, no scroll animation until
-/// geometry is ready. The §5.4 layout frames the map: top band 48,
-/// map rect (0,48,844,294), 8-action bottom bar 48. The old 300pt
-/// AP/Marches rail is gone; the expansion strip + zoom row + hint
-/// stack are replaced by compact quest/next-unlock chips (top-left),
-/// preset pills (top-right), right camera controls, and the single
-/// compact march overlay.
+/// geometry is ready. Round 4: the map is FULL-BLEED (the whole
+/// frame) with a slim floating top band and a slim floating bottom
+/// bar — the old 48/294/48 letterbox is gone. HUD sits on the EDGES
+/// as overlays sized to their content: one quest chip (top-left),
+/// preset pills (top-right), +/- controls (right edge), region
+/// labels tracking their regions, and the march toast (bottom-right).
+/// The middle of the world stays tappable: district, buildings, dens.
 struct MapView: View {
     @EnvironmentObject var game: GameState
     /// The shared world camera (Claude A1.4), owned by RootView.
@@ -85,23 +86,32 @@ struct MapView: View {
 
     var body: some View {
         let theme = ThemePack.active
-        // §5.4 layout: the top band (48pt) and the 8-action bottom bar
-        // (48pt) frame a FULL-WIDTH map viewport (294pt). No
-        // NavigationStack: its nav bar broke the 48pt top band.
-        VStack(spacing: 0) {
+        // Round 4, full-bleed: the map fills the whole frame and the
+        // HUD floats over it — one slim top band, one slim bottom
+        // bar, nothing over the map's middle. The old VStack (48pt
+        // band + 294pt letterboxed map + 48pt bar) is gone: the
+        // district could not show open ground in a 294pt strip.
+        // No NavigationStack: its nav bar broke the 48pt top band.
+        ZStack(alignment: .topLeading) {
+            mapViewport(theme)
             TopBandView(theme: theme, onOpenWardens: onOpenWardens,
                         onOpenReports: { showReports = true },
                         onOpenSettings: onOpenSettings)
-            mapViewport(theme)
-            BottomActionBar(marchAvailable: firstUndefeatedDen != nil,
-                            onCity: onOpenCity,
-                            onWorld: { zoomToWorld() },
-                            onBuild: { onCityAction(.build) },
-                            onTrain: { onCityAction(.train) },
-                            onMarch: { selectedNode = firstUndefeatedDen },
-                            onWardens: onOpenWardens,
-                            onAlliance: { zoomToRegion() },
-                            onQuests: onOpenQuests)
+                .frame(maxWidth: .infinity)
+            VStack {
+                Spacer()
+                BottomActionBar(marchAvailable: firstUndefeatedDen != nil,
+                                onCity: onOpenCity,
+                                onWorld: { zoomToWorld() },
+                                onBuild: { onCityAction(.build) },
+                                onTrain: { onCityAction(.train) },
+                                onMarch: { selectedNode = firstUndefeatedDen },
+                                onWardens: onOpenWardens,
+                                onAlliance: { zoomToRegion() },
+                                onQuests: onOpenQuests)
+                    .frame(maxWidth: .infinity, alignment: .center)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.background)
@@ -155,6 +165,17 @@ struct MapView: View {
                     .frame(width: WorldMapGeometry.width, height: WorldMapGeometry.projectedHeight)
                     .scaleEffect(CGFloat(camera.zoom), anchor: .topLeading)
                     .offset(x: offset.x, y: offset.y)
+                // Subtle corner vignette (round 4): the concept has
+                // one, and it is the chosen world-edge treatment
+                // (haze ring, not a cut). It sits over the map but
+                // UNDER the HUD, and never eats taps.
+                Rectangle()
+                    .fill(RadialGradient(
+                        gradient: Gradient(colors: [.clear, Color.black.opacity(0.12)]),
+                        center: .center, startRadius: 0,
+                        endRadius: max(geo.size.width, geo.size.height) * 0.7))
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .allowsHitTesting(false)
                 // No accessibilityIdentifier on the canvas itself: an
                 // ancestor identifier hides the descendants' own ids
                 // in the AX tree (buildings, nodes, region labels all
@@ -166,17 +187,21 @@ struct MapView: View {
                     .accessibilityIdentifier("worldmap-scene-receipt")
                     .accessibilityLabel(receipt.diagnostics)
                     .accessibilityValue(receipt.ready ? "ready" : "not-ready")
-                // §5.4 overlays (screen coords in the review; the map
-                // starts 48pt down, so map y = screen y − 48).
+                // Round 4 overlays (screen coords; the map is
+                // full-bleed now, so y is measured from the frame's
+                // top, not from a 48pt band). One quest chip top-left
+                // below the band, preset pills top-right below the
+                // band, +/- controls at the right edge below them,
+                // region labels tracking their regions, the march
+                // toast bottom-right above the bar. Nothing over the
+                // map's middle.
                 questChip(theme)
-                    .offset(x: 8, y: 6)
-                nextUnlockChip(theme)
-                    .offset(x: 274, y: 6)
+                    .offset(x: 8, y: 56)
                 presetPills(theme)
                     .frame(width: 200, alignment: .trailing)
-                    .offset(x: geo.size.width - 208, y: 6)
+                    .offset(x: geo.size.width - 208, y: 56)
                 cameraControls(theme)
-                    .offset(x: geo.size.width - 52, y: 56)
+                    .offset(x: geo.size.width - 52, y: 140)
                 capitalPill(theme, viewport: geo.size)
                 // Frost Dens region label — the map-native way to
                 // focus the dens (v2 Priority 1: the expansion strip
@@ -188,9 +213,14 @@ struct MapView: View {
                 // sibling it is a normal control and its tap fires
                 // focusDens directly.
                 frostDensLabel(theme, viewport: geo.size)
+                regionLabel(for: .alliance, theme, viewport: geo.size)
+                regionLabel(for: .frostfront, theme, viewport: geo.size)
+                regionLabel(for: .thawWar, theme, viewport: geo.size)
                 if !game.marches.isEmpty {
                     MarchStripView()
-                        .offset(x: 8, y: geo.size.height - 50)
+                        .padding(.trailing, 8)
+                        .padding(.bottom, 64)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 }
             }
             // The ZStack must be exactly the viewport: without this
@@ -373,12 +403,11 @@ struct MapView: View {
 
     private func zoomToCity() {
         focusNodeIDs = []
-        applyCamera(center: capitalCenter, zoom: CGFloat(WorldCamera.cityPreset), mode: "City")
+        applyCamera(center: capitalCenter, zoom: CGFloat(camera.cityZoom()), mode: "City")
     }
 
-    /// HOME goes to the kingdom/City target (review:195), not to the
-    /// whole-world view — the old HOME called zoomToWorld (v2 P1).
-    private func zoomHome() { zoomToCity() }
+    /// HOME is gone in round 4 (the bottom bar's City action is the
+    /// home control) — zoomHome is retired with it.
 
     /// Frost Dens focus (review §6(i), v2 Priority 1): the camera
     /// target comes from the LIVE DEN NODES — the densest cluster
@@ -421,6 +450,21 @@ struct MapView: View {
         applyCamera(center: c, zoom: 0.45, mode: "Alliance Territory")
     }
 
+    /// Focus a locked region (round 4): its centre at 0.45, so the
+    /// player can see the region its label describes.
+    private func focusRegion(_ stage: WorldMapExpansion.Stage) {
+        focusNodeIDs = []
+        let rect: CGRect
+        switch stage {
+        case .alliance: rect = WorldMapGeometry.alliance
+        case .frostfront: rect = WorldMapGeometry.frostfront
+        case .thawWar: rect = WorldMapGeometry.thawWar
+        default: rect = WorldMapGeometry.alliance
+        }
+        let c = WorldMapGeometry.project(CGPoint(x: rect.midX, y: rect.midY))
+        applyCamera(center: c, zoom: 0.45, mode: stage.title)
+    }
+
     /// One on-screen +/− step, about the viewport centre.
     private func zoomStep(closer: Bool) {
         let z = CGFloat(WorldCamera.zoomed(Double(camera.zoom), closer: closer))
@@ -429,11 +473,13 @@ struct MapView: View {
 
     // MARK: - §5.4 overlays
 
-    /// Compact quest chip (§5.4 (8,54,260,44)): the active quest +
-    /// progress, always visible on the map. Tapping it opens Quests.
+    /// Compact quest chip (round 4): the active quest + progress,
+    /// always visible on the map, styled like the concept's single
+    /// chip (scroll icon, title, progress, gold hairline border).
+    /// No "done/count" third counter — the concept has none.
+    /// Tapping it opens Quests.
     private func questChip(_ theme: ThemePack) -> some View {
         let next = game.quests.first { !$0.claimed && $0.progress < $0.target }
-        let done = game.quests.filter { $0.claimed }.count
         return Button(action: onOpenQuests) {
             HStack(spacing: 6) {
                 Image(systemName: "scroll.fill").foregroundColor(theme.primary)
@@ -443,32 +489,20 @@ struct MapView: View {
                 } else {
                     Text("All quests done").font(.caption).bold().foregroundColor(theme.success)
                 }
-                Text("\(done)/\(game.quests.count)").font(.caption2).foregroundColor(theme.textDim)
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
             .background(theme.surface.opacity(0.94))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.gold.opacity(0.6), lineWidth: 1))
             .cornerRadius(12)
         }
         .frame(maxWidth: 260, alignment: .leading)
         .accessibilityIdentifier("worldmap-quest-chip")
     }
 
-    /// Compact next-unlock chip (§5.4 (274,54,174,44)): what to
-    /// unlock next, without opening any panel. Tapping it opens Quests.
-    private func nextUnlockChip(_ theme: ThemePack) -> some View {
-        let unlock = game.local.nextUnlock()
-        return Button(action: onOpenQuests) {
-            HStack(spacing: 6) {
-                Image(systemName: "lock.open.fill").foregroundColor(theme.gold)
-                Text("Next: \(unlock.title)").font(.caption).bold().foregroundColor(theme.text).lineLimit(1)
-            }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(theme.surface.opacity(0.94))
-            .cornerRadius(12)
-        }
-        .frame(maxWidth: 174, alignment: .leading)
-        .accessibilityIdentifier("worldmap-next-unlock")
-    }
+    // Round 4: the next-unlock chip is DELETED — it duplicated the
+    // quest chip (both opened Quests) and the concept has one chip.
+    // The next unlock still shows in the quest strip's expanded
+    // state on the City tab and in the Quests tab itself.
 
     /// Preset pills (review §6(e)): the active pill IS the mode
     /// indicator (highlighted + accessibility value "active"). The
@@ -504,13 +538,14 @@ struct MapView: View {
             .fixedSize(horizontal: true, vertical: false)
     }
 
-    /// Right camera controls (§5.4: +/−/HOME at x=792, y=104/152/200
-    /// — map y = 56/104/152, 44x44 each, 4pt gaps).
+    /// Right camera controls (round 4): +/− only, at the right edge
+    /// below the preset pills. HOME is gone — the bottom bar's City
+    /// action is the home control (the test never asserted
+    /// worldmap-zoom-home).
     private func cameraControls(_ theme: ThemePack) -> some View {
         VStack(spacing: 4) {
             controlButton("+", id: "worldmap-zoom-in", theme: theme) { zoomStep(closer: true) }
             controlButton("−", id: "worldmap-zoom-out", theme: theme) { zoomStep(closer: false) }
-            controlButton("HOME", id: "worldmap-zoom-home", theme: theme) { zoomHome() }
         }
     }
 
@@ -589,12 +624,13 @@ struct MapView: View {
         if camera.mode == "Frost Dens" {
             let w: CGFloat = 150, h: CGFloat = 58, m: CGFloat = 8
             // Dock clear of the top HUD strip: the quest chip sits at
-            // (8, 6) and is ~32pt tall, so a label clamped to y >= 8
-            // lands on top of it in the wilds camera position (round
-            // 2 capture (c): "Raise a bu...ding" showing through
-            // behind the label). The label docks below the strip
-            // instead; the strip's bottom is ~38pt, +8pt gap.
-            let topClear: CGFloat = 46
+            // (8, 56) below the 48pt band and is ~32pt tall, so a
+            // label clamped to y >= 8 lands on top of it in the wilds
+            // camera position (round 2 capture (c): "Raise a bu...
+            // ding" showing through behind the label). The label docks
+            // below the strip instead; the strip's bottom is ~88pt,
+            // +8pt gap.
+            let topClear: CGFloat = 96
             anchor = CGPoint(x: min(max(CGFloat(rawAnchor.x), m), viewport.width - w - m),
                              y: min(max(CGFloat(rawAnchor.y), topClear), viewport.height - h - m))
         } else {
@@ -616,6 +652,42 @@ struct MapView: View {
         .buttonStyle(.plain)
         .offset(x: anchor.x, y: anchor.y)
         .accessibilityIdentifier("worldmap-region-frostDens")
+    }
+
+    /// A locked region's screen-space label (round 4): the region's
+    /// name + its one-line requirement, in a small dark pill centred
+    /// on the region's projected centre. It tracks the region as the
+    /// camera moves and slides off-screen like any map label — but it
+    /// is always rendered, so the title and requirement texts exist
+    /// in the AX tree (the canvas used to paint them on a black
+    /// diamond plate over the sprites; the plate is retired). Tapping
+    /// it focuses the region.
+    private func regionLabel(for stage: WorldMapExpansion.Stage, _ theme: ThemePack, viewport: CGSize) -> some View {
+        let rect: CGRect
+        switch stage {
+        case .alliance: rect = WorldMapGeometry.alliance
+        case .frostfront: rect = WorldMapGeometry.frostfront
+        case .thawWar: rect = WorldMapGeometry.thawWar
+        default: rect = WorldMapGeometry.alliance
+        }
+        let c = WorldMapGeometry.project(CGPoint(x: rect.midX, y: rect.midY))
+        let s = MapCamera.screenPoint(world: (Double(c.x), Double(c.y)),
+                                      center: (Double(camera.center.x), Double(camera.center.y)),
+                                      zoom: Double(camera.zoom),
+                                      viewport: (Double(viewport.width), Double(viewport.height)))
+        return Button(action: { focusRegion(stage) }) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(stage.title).font(.headline).bold().foregroundColor(.white)
+                Text(stage.requirement).font(.caption2).foregroundColor(.white.opacity(0.85)).lineLimit(1)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(Color(hex: "1F1812").opacity(0.88))
+            .cornerRadius(10)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .contain)
+        .offset(x: CGFloat(s.x) - 75, y: CGFloat(s.y) - 25)
+        .accessibilityIdentifier("worldmap-region-\(stage.rawValue)")
     }
 
     /// Acceptance auto-open, retried whenever the node/march lists settle:

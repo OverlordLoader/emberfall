@@ -30,13 +30,15 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Emberhold"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["city-hero-chip"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["city-builder-status"].waitForExistence(timeout: 5))
-        // §5.4: AP lives in the top band badge, and the next unlock
-        // and the active march are always visible (continuous play).
-        // The "AP 100/100" text is the LABEL of the AP button (the
-        // identifier lives on its container), never a StaticText —
-        // querying staticTexts can never match (CI run 48420922600).
+        // §5.4: AP lives in the top band badge, and the active march
+        // is always visible (continuous play). The "AP 100/100" text
+        // is the LABEL of the AP button (the identifier lives on its
+        // container), never a StaticText — querying staticTexts can
+        // never match (CI run 48420922600). Round 4: the next-unlock
+        // chip is deleted (it duplicated the quest chip); the next
+        // unlock still shows in the quest strip's expanded state and
+        // in the Quests tab.
         XCTAssertTrue(app.buttons["AP 100/100"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["city-next-unlock"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.otherElements["active-march-strip"].waitForExistence(timeout: 5))
         // The quest strip starts collapsed: the quest title only.
         // (The title is the quest card BUTTON's label, not a separate
@@ -209,7 +211,9 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Unlocks with Alliance (Package B)"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["worldmap-city-district"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["worldmap-quest-chip"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["worldmap-next-unlock"].waitForExistence(timeout: 5))
+        // Round 4: the next-unlock chip is deleted (it duplicated the
+        // quest chip); the next unlock still shows in the quest
+        // strip's expanded state and in the Quests tab.
         XCTAssertTrue(app.buttons["worldmap-zoom-world"].waitForExistence(timeout: 5))
         // Zoomed out: the whole world — city district, wilds, locked regions.
         // The active pill IS the mode indicator (§6(e)): no duplicate
@@ -280,7 +284,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Sunfield Farm — Lv 2 · Stage 1"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Sunfield Farm — Lv 3 · Stage 2"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Sunfield Farm — Lv 5 · Stage 3"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["District ground — after (seamless warm earth)"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["District ground — after (seamless green grass)"].waitForExistence(timeout: 5))
         capture("stage-side-by-side", app)
         capture("terrain-ab", app)
     }
