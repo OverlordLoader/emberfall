@@ -57,8 +57,10 @@ final class EmberfallUITests: XCTestCase {
         app.buttons["city-settings"].tap()
         // The shop section sits below the account section; the List
         // virtualizes off-screen rows, so scroll it into view before
-        // asserting on its rows.
-        app.swipeUp()
+        // asserting on its rows. Swipe the List itself — a bare
+        // app.swipeUp() does not move it (CI 48470962173: scroll bar
+        // stayed at 0% after the app-level swipe).
+        app.collectionViews.firstMatch.swipeUp()
         XCTAssertTrue(app.staticTexts["Purchases aren't available yet. You can keep playing for free."].waitForExistence(timeout: 5))
         capture("settings", app)
         app.buttons["city-bar-city"].tap()
