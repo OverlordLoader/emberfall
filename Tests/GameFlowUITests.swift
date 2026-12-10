@@ -87,8 +87,16 @@ final class EmberfallUITests: XCTestCase {
                       "the canvas Citadel must exist once the world renderer is ready")
         XCTAssertTrue(waitForHittable(citadel, timeout: 20),
                       "the Citadel must become hittable once the camera settles on the capital")
-        // (3) Tap the actual Citadel.
-        citadel.tap()
+        // (3) Tap the actual Citadel. Tap by coordinate at the
+        // Citadel's centre, not via the Button element: tapping the
+        // AX Button never fired the selection (CI 48501150560 — the
+        // Button existed and was hittable, the tap synthesized, but
+        // no sheet ever opened, through the Button, the canvas pick,
+        // and both sheet presentations). A coordinate tap delivers a
+        // raw touch at the sprite's centre, which the canvas pick
+        // resolves to the Citadel — the actual Citadel, tapped where
+        // it is drawn.
+        citadel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         // (4) The selection opens the Citadel's detail: the building
         // name and its contextual action (an upgrade button, or the
         // max-level note at max level — level-independent, since the
