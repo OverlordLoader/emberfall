@@ -1085,6 +1085,8 @@ struct WorldMapCanvas: View {
         return CGPoint(x: rect.minX + fx * rect.width, y: rect.minY + fy * rect.height)
     }
 
+    private enum ScatterKind { case pine, oak, burnt, blossom, basalt, snowRock, bush, grass, fence, fenceV }
+
     /// Scatter points as data (Claude A2.9): the wilds scatter is
     /// assembled into the global depth sort, so these return
     /// (kind, point) pairs instead of views. Same deterministic
@@ -1651,14 +1653,6 @@ struct WorldMapCanvas: View {
         p.addLine(to: CGPoint(x: 64, y: 16))
         p.addLine(to: CGPoint(x: 32, y: 32))
         p.addLine(to: CGPoint(x: 0, y: 16))
-        p.closeSubpath()
-        return p
-    }
-        var p = Path()
-        p.move(to: CGPoint(x: 64, y: 0))
-        p.addLine(to: CGPoint(x: 128, y: 32))
-        p.addLine(to: CGPoint(x: 64, y: 64))
-        p.addLine(to: CGPoint(x: 0, y: 32))
         p.closeSubpath()
         return p
     }
