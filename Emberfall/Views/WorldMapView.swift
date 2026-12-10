@@ -939,15 +939,19 @@ struct WorldMapCanvas: View {
     }
 
     /// The base land: the whole 8192x4096 world rect as one continuous
-    /// terrain, sliced into 1024x512 tiles (one normal-sized layer
+    /// terrain, sliced into 2048x1024 tiles (one normal-sized layer
     /// each, the established op pattern — a single giant layer did not
-    /// rasterize at World zoom). A vertical gradient — pale frost in
-    /// the far north, grass through the middle, warm earth in the
-    /// south — so the world reads as continuous land edge-to-edge at
-    /// every zoom, never a bounded island on pale snow void (round-1
-    /// capture (a)). The tiles share one global gradient, so no seam
-    /// shows between them. The ice wash, grass blobs and earth mask
-    /// layer on top for regional identity.
+    /// rasterize at World zoom). 16 tiles, not 64: the 8x8 slicing
+    /// cost ~1.4s of dismiss latency in the march flow (CI
+    /// 48548307076, testMarchScreenAP — the sheet's dismiss stalled
+    /// behind the first full rasterization of the terrain). A vertical
+    /// gradient — pale frost in the far north, grass through the
+    /// middle, warm earth in the south — so the world reads as
+    /// continuous land edge-to-edge at every zoom, never a bounded
+    /// island on pale snow void (round-1 capture (a)). The tiles share
+    /// one global gradient, so no seam shows between them. The ice
+    /// wash, grass blobs and earth mask layer on top for regional
+    /// identity.
     private static func baseLandTiles() -> [TerrainDrawOp] {
         let gradient = Gradient(stops: [
             .init(color: Color(hex: "A8C4D6"), location: 0),    // frost north
@@ -958,11 +962,11 @@ struct WorldMapCanvas: View {
             .init(color: Color(hex: "96703F"), location: 1),    // warm meadow south
         ])
         var ops: [TerrainDrawOp] = []
-        for row in 0..<8 {
-            for col in 0..<8 {
+        for row in 0..<4 {
+            for col in 0..<4 {
                 var p = Path()
-                p.addRect(CGRect(x: CGFloat(col) * 1024, y: CGFloat(row) * 512,
-                                 width: 1024, height: 512))
+                p.addRect(CGRect(x: CGFloat(col) * 2048, y: CGFloat(row) * 1024,
+                                 width: 2048, height: 1024))
                 ops.append(TerrainDrawOp(path: p,
                                          paint: .fillGradient(gradient, CGPoint(x: 0, y: 0),
                                                               CGPoint(x: 0, y: WorldMapGeometry.projectedHeight))))
