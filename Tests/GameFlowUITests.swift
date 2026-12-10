@@ -57,10 +57,16 @@ final class EmberfallUITests: XCTestCase {
         app.buttons["city-settings"].tap()
         // The shop section sits below the account section; the List
         // virtualizes off-screen rows, so scroll it into view before
-        // asserting on its rows. Swipe the List itself — a bare
-        // app.swipeUp() does not move it (CI 48470962173: scroll bar
-        // stayed at 0% after the app-level swipe).
-        app.collectionViews.firstMatch.swipeUp()
+        // asserting on its rows. A swipeUp flick overshoots — it
+        // throws the List straight to the bottom (scroll bar 100%,
+        // shop section scrolled off the top, CI 48473771247). Drag
+        // the List up by only ~57pt instead: the shop's first row
+        // sits just below the fold, so a short drag reveals it
+        // without losing it off the top.
+        let settingsList = app.collectionViews.firstMatch
+        let dragStart = settingsList.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        let dragEnd = settingsList.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        dragStart.press(forDuration: 0.1, thenDragTo: dragEnd)
         XCTAssertTrue(app.staticTexts["Purchases aren't available yet. You can keep playing for free."].waitForExistence(timeout: 5))
         capture("settings", app)
         app.buttons["city-bar-city"].tap()
