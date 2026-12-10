@@ -209,7 +209,7 @@ struct OfflineSimulationTests {
 
         let (chronology, _) = try fixture {
             $0.resources["food"] = .init(amount: 0, ratePerSec: 1, cap: 100_000, updatedAt: now)
-            $0.buildings.append(.init(id: "timed-farm", type: "farm", level: 0, slot: 0, state: "building"))
+            $0.buildings.append(.init(id: "timed-farm", type: "farm", level: 0, cell: CGPoint(x: 56, y: 56), state: "building"))
             $0.buildQueues = [.init(id: "farm-due", kind: "build", refId: "timed-farm", label: "Farm", extra: "farm:1",
                                     startsAt: now, endsAt: now.addingTimeInterval(600))]
         }
@@ -359,13 +359,13 @@ struct OfflineSimulationTests {
         expect(!gating.train(troops: [.infantry: 5], tier: 2), "tier 2 training rejected below Academy 3")
         let (gating3, _) = try fixture {
             $0.research = ["tier2_arms", "inferno_arms"]
-            $0.buildings.append(LocalSim.BuildingRec(id: "acc", type: "academy", level: 3, slot: 5, state: "active"))
+            $0.buildings.append(LocalSim.BuildingRec(id: "acc", type: "academy", level: 3, cell: CGPoint(x: 66, y: 56), state: "active"))
         }
         expect(gating3.maxTier() == 2, "Academy 3 plus research unlocks tier 2")
         expect(gating3.tierLockReason(tier: 3)?.contains("Academy Lv 5") == true, "tier 3 lock names Academy 5")
         let (gating5, _) = try fixture {
             $0.research = ["tier2_arms", "inferno_arms"]
-            $0.buildings.append(LocalSim.BuildingRec(id: "acc", type: "academy", level: 5, slot: 5, state: "active"))
+            $0.buildings.append(LocalSim.BuildingRec(id: "acc", type: "academy", level: 5, cell: CGPoint(x: 66, y: 56), state: "active"))
         }
         expect(gating5.maxTier() == 3, "Academy 5 plus research unlocks tier 3")
 
@@ -437,13 +437,13 @@ struct OfflineSimulationTests {
         let (unlockFresh, _) = try fixture()
         expect(unlockFresh.nextUnlock().title == "Blazing troops", "fresh realm's next unlock is Blazing troops")
         let (unlockT2, _) = try fixture {
-            $0.buildings.append(LocalSim.BuildingRec(id: "academy-0", type: "academy", level: 3, slot: 5, state: "active"))
+            $0.buildings.append(LocalSim.BuildingRec(id: "academy-0", type: "academy", level: 3, cell: CGPoint(x: 66, y: 56), state: "active"))
             $0.research = ["tier2_arms"]
         }
         expect(unlockT2.nextUnlock().title == "Inferno troops", "Academy 3 + Tier-2 Arms leaves Inferno troops next")
         expect(unlockT2.nextUnlock().detail.contains("now Lv 3"), "next unlock names the current Academy level")
         let (unlockAll, _) = try fixture {
-            $0.buildings.append(LocalSim.BuildingRec(id: "academy-0", type: "academy", level: 5, slot: 5, state: "active"))
+            $0.buildings.append(LocalSim.BuildingRec(id: "academy-0", type: "academy", level: 5, cell: CGPoint(x: 66, y: 56), state: "active"))
             $0.research = ["harvest", "inferno_arms", "iron_tools", "masonry", "medicine", "scouting", "tier2_arms", "war_drills"]
         }
         expect(unlockAll.nextUnlock().title == "Citadel Lv 2", "all research done leaves the next Citadel level")
