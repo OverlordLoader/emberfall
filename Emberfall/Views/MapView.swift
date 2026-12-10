@@ -573,12 +573,26 @@ struct MapView: View {
     /// checks the button exists before any camera move, and an
     /// off-screen sibling still exists in the AX tree — it just is
     /// not hittable until the camera brings it on screen.
+    /// CLAMPED when focused: with the camera centred on the den
+    /// cluster, the west anchor lands off the left edge and the label
+    /// reads as half a pill ("…ens / …ap", round-1 capture (c)). In
+    /// Frost Dens mode the anchor is clamped to the viewport (8pt
+    /// margins, 150x58 label) so the label is always fully on-screen;
+    /// in other modes it tracks the region naturally.
     private func frostDensLabel(_ theme: ThemePack, viewport: CGSize) -> some View {
         let bounds = WorldMapGeometry.projectedRect(for: WorldMapGeometry.frostDens)
-        let anchor = MapCamera.screenPoint(world: (Double(bounds.minX - 186), Double(bounds.minY + 10)),
-                                           center: (Double(camera.center.x), Double(camera.center.y)),
-                                           zoom: Double(camera.zoom),
-                                           viewport: (Double(viewport.width), Double(viewport.height)))
+        let rawAnchor = MapCamera.screenPoint(world: (Double(bounds.minX - 186), Double(bounds.minY + 10)),
+                                              center: (Double(camera.center.x), Double(camera.center.y)),
+                                              zoom: Double(camera.zoom),
+                                              viewport: (Double(viewport.width), Double(viewport.height)))
+        let anchor: CGPoint
+        if camera.mode == "Frost Dens" {
+            let w: CGFloat = 150, h: CGFloat = 58, m: CGFloat = 8
+            anchor = CGPoint(x: min(max(CGFloat(rawAnchor.x), m), viewport.width - w - m),
+                             y: min(max(CGFloat(rawAnchor.y), m), viewport.height - h - m))
+        } else {
+            anchor = CGPoint(x: CGFloat(rawAnchor.x), y: CGFloat(rawAnchor.y))
+        }
         let count = game.nodes.filter { !$0.defeated }.count
         return Button(action: { focusDens() }) {
             VStack(alignment: .leading, spacing: 2) {

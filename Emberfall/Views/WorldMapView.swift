@@ -92,6 +92,12 @@ private struct TerrainDrawOp {
         case fill(Color)
         case stroke(Color, CGFloat, [CGFloat]) // color, lineWidth, dash (empty = solid)
         case fillGradient(Gradient, CGPoint, CGPoint) // gradient, start, end (canvas coords)
+        /// Radial fade: a soft tonal blob — full colour at the centre,
+        /// fading to transparent at `radius` (canvas points), so tonal
+        /// variation never ends in a hard edge. The old flat tonal
+        /// blobs read as large angular low-poly facets up close
+        /// (round-1 capture (b)).
+        case fillRadial(Gradient, CGPoint, CGFloat) // gradient, center (canvas coords), end radius
     }
     var path: Path
     var paint: Paint
@@ -632,7 +638,10 @@ struct WorldMapCanvas: View {
             dayTint
         }
         .frame(width: WorldMapGeometry.width, height: WorldMapGeometry.projectedHeight)
-        .background(Color(hex: "E2EDF4"))
+        // Land, not snow: the base-land tiles cover the whole world
+        // rect, and any sliver past the canvas edge (overscroll) reads
+        // as the same grass, never pale void.
+        .background(Color(hex: "7A8F57"))
         // ONE tap for the whole canvas (Claude #3): projection
         // picking, not per-building hit-testing. The location is in
         // the canvas's local 8192x4096 coords, so the pick unprojects
@@ -784,8 +793,9 @@ struct WorldMapCanvas: View {
     /// Path views (one normal-sized layer per op): a single
     /// 8192x4096 Canvas did not rasterize its material field at World
     /// zoom (CI 48505294011), while the sprites (normal layers)
-    /// rendered at every zoom. The snow base is the ZStack's
-    /// background (E2EDF4 ≈ snow DCE9F5) — no path needed.
+    /// rendered at every zoom. The base land tiles cover the whole
+    /// world rect, so there is no snow background to show anywhere
+    /// inside the canvas.
     private var terrainLayer: some View {
         Canvas { context, _ in
             // Terrain detail, culled to the settled visible rect + a
@@ -824,6 +834,15 @@ struct WorldMapCanvas: View {
                                               y: (start.y - r.minY) / r.height),
                         endPoint: UnitPoint(x: (end.x - r.minX) / r.width,
                                             y: (end.y - r.minY) / r.height)))
+                case .fillRadial(let gradient, let center, let radius):
+                    // The view's local space is the same scale as
+                    // canvas points (the frame is the padded bounding
+                    // box), so a canvas-space radius is a local radius.
+                    shifted.fill(RadialGradient(
+                        gradient: gradient,
+                        center: UnitPoint(x: (center.x - r.minX) / r.width,
+                                          y: (center.y - r.minY) / r.height),
+                        startRadius: 0, endRadius: radius))
                 }
             }
             .frame(width: r.width, height: r.height)
@@ -904,38 +923,103 @@ struct WorldMapCanvas: View {
          (CGPoint(x: 40, y: 108), 8, 5, 137),
          // East groves.
          (CGPoint(x: 104, y: 60), 10, 6, 138), (CGPoint(x: 112, y: 82), 9, 5, 139),
-         (CGPoint(x: 100, y: 48), 7, 4, 140)]
+         (CGPoint(x: 100, y: 48), 7, 4, 140),
+         // Far edges and corners, so the base is never bare.
+         (CGPoint(x: 14, y: 60), 9, 5, 141), (CGPoint(x: 116, y: 100), 9, 5, 142),
+         (CGPoint(x: 48, y: 120), 9, 5, 143), (CGPoint(x: 88, y: 16), 8, 5, 144)]
+    }
+
+    /// A radial fade for a tonal blob: full colour through the core,
+    /// transparent at the edge — so variation never ends in a hard
+    /// facet line.
+    private static func radialFade(_ color: Color) -> Gradient {
+        Gradient(stops: [.init(color: color, location: 0),
+                         .init(color: color, location: 0.7),
+                         .init(color: color.opacity(0), location: 1)])
+    }
+
+    /// The base land: the whole 8192x4096 world rect as one continuous
+    /// terrain, sliced into 1024x512 tiles (one normal-sized layer
+    /// each, the established op pattern — a single giant layer did not
+    /// rasterize at World zoom). A vertical gradient — pale frost in
+    /// the far north, grass through the middle, warm earth in the
+    /// south — so the world reads as continuous land edge-to-edge at
+    /// every zoom, never a bounded island on pale snow void (round-1
+    /// capture (a)). The tiles share one global gradient, so no seam
+    /// shows between them. The ice wash, grass blobs and earth mask
+    /// layer on top for regional identity.
+    private static func baseLandTiles() -> [TerrainDrawOp] {
+        let gradient = Gradient(stops: [
+            .init(color: Color(hex: "A8C4D6"), location: 0),    // frost north
+            .init(color: Color(hex: "93AC7E"), location: 0.16), // cool sage
+            .init(color: Color(hex: "71864A"), location: 0.38), // grass
+            .init(color: Color(hex: "7C7046"), location: 0.62), // grass-earth
+            .init(color: Color(hex: "8A6B48"), location: 0.85), // warm earth
+            .init(color: Color(hex: "96703F"), location: 1),    // warm meadow south
+        ])
+        var ops: [TerrainDrawOp] = []
+        for row in 0..<8 {
+            for col in 0..<8 {
+                var p = Path()
+                p.addRect(CGRect(x: CGFloat(col) * 1024, y: CGFloat(row) * 512,
+                                 width: 1024, height: 512))
+                ops.append(TerrainDrawOp(path: p,
+                                         paint: .fillGradient(gradient, CGPoint(x: 0, y: 0),
+                                                              CGPoint(x: 0, y: WorldMapGeometry.projectedHeight))))
+            }
+        }
+        return ops
     }
 
     /// Warm-earth tonal variation inside the mask (requested mid /
     /// highlight roles, low opacity — the field must not read as
     /// stamped patches), plus earth variation in the west and south
     /// wilds so the whole world has tonal land, not just the capital.
+    /// Edge blobs: tonal variation at the far corners and edges, so
+    /// the base gradient is never flat where the camera can see it.
     private static var earthBlobs: [(center: CGPoint, rx: CGFloat, ry: CGFloat, color: String, opacity: Double, seed: Int)] {
         [(CGPoint(x: 60, y: 60), 5, 3, "A97E52", 0.35, 41), (CGPoint(x: 68, y: 66), 4, 3, "C79A67", 0.25, 42),
          (CGPoint(x: 62, y: 70), 4, 2, "A97E52", 0.30, 43), (CGPoint(x: 70, y: 60), 3, 2, "C79A67", 0.20, 44),
          (CGPoint(x: 26, y: 72), 6, 4, "A97E52", 0.28, 141), (CGPoint(x: 34, y: 84), 5, 3, "C79A67", 0.22, 142),
          (CGPoint(x: 66, y: 102), 6, 4, "A97E52", 0.28, 143), (CGPoint(x: 84, y: 100), 5, 3, "C79A67", 0.22, 144),
-         (CGPoint(x: 108, y: 70), 5, 3, "A97E52", 0.25, 145)]
+         (CGPoint(x: 108, y: 70), 5, 3, "A97E52", 0.25, 145),
+         // Far edges and corners.
+         (CGPoint(x: 14, y: 20), 6, 4, "A97E52", 0.22, 146), (CGPoint(x: 116, y: 20), 6, 4, "C79A67", 0.20, 147),
+         (CGPoint(x: 20, y: 116), 6, 4, "C79A67", 0.22, 148), (CGPoint(x: 112, y: 116), 6, 4, "A97E52", 0.22, 149),
+         (CGPoint(x: 64, y: 16), 7, 4, "A97E52", 0.18, 150), (CGPoint(x: 64, y: 120), 7, 4, "C79A67", 0.20, 151)]
     }
 
-    /// The material field as draw ops (see TerrainDrawOp): grass,
-    /// the warm-earth mask, tonal variation, the ice wash in the far
-    /// north, transition bands and the stone plaza. Grass first
-    /// (under the earth where they overlap).
+    /// The material field as draw ops (see TerrainDrawOp): the base
+    /// land first (the whole world rect, so no snow void anywhere),
+    /// then grass, the warm-earth mask, tonal variation, the ice wash
+    /// in the far north, transition bands and the stone plaza. Grass
+    /// first (under the earth where they overlap). Tonal blobs are
+    /// radial fades, not flat fills — flat fills ended in hard edges
+    /// that read as low-poly facets up close (round-1 capture (b)).
     private static func materialFieldOps() -> [TerrainDrawOp] {
-        var ops: [TerrainDrawOp] = []
+        var ops: [TerrainDrawOp] = baseLandTiles()
         for blob in grassBlobs {
+            // Path radii enlarged 1.2x: the radial fade completes at
+            // the nominal (rx+ry)*16 radius, inside the enlarged
+            // path, so the visible edge is always transparent.
+            let path = wobbledCellEllipse(at: blob.center, radiusX: blob.rx * 1.2,
+                                          radiusY: blob.ry * 1.2, seed: blob.seed)
+            let center = WorldMapGeometry.project(blob.center)
             ops.append(TerrainDrawOp(
-                path: wobbledCellEllipse(at: blob.center, radiusX: blob.rx, radiusY: blob.ry, seed: blob.seed),
-                paint: .fill(Color(hex: "71864A"))))
+                path: path,
+                paint: .fillRadial(radialFade(Color(hex: "71864A")), center,
+                                   (blob.rx + blob.ry) * 16)))
         }
         // Warm earth mask.
         ops.append(TerrainDrawOp(path: earthMaskPath, paint: .fill(Color(hex: "76543C"))))
         for blob in earthBlobs {
+            let path = wobbledCellEllipse(at: blob.center, radiusX: blob.rx * 1.2,
+                                          radiusY: blob.ry * 1.2, seed: blob.seed)
+            let center = WorldMapGeometry.project(blob.center)
             ops.append(TerrainDrawOp(
-                path: wobbledCellEllipse(at: blob.center, radiusX: blob.rx, radiusY: blob.ry, seed: blob.seed),
-                paint: .fill(Color(hex: blob.color).opacity(blob.opacity))))
+                path: path,
+                paint: .fillRadial(radialFade(Color(hex: blob.color).opacity(blob.opacity)), center,
+                                   (blob.rx + blob.ry) * 16)))
         }
         // Ice wash over the frostfront (wobbled, partial opacity —
         // an icy region, not a hard blue diamond).
@@ -949,13 +1033,9 @@ struct WorldMapCanvas: View {
             ops.append(TerrainDrawOp(path: earthMaskPath,
                                      paint: .stroke(Color(hex: "8A6B48").opacity(opacity), width, [])))
         }
-        for blob in grassBlobs {
-            let path = wobbledCellEllipse(at: blob.center, radiusX: blob.rx, radiusY: blob.ry, seed: blob.seed)
-            ops.append(TerrainDrawOp(path: path,
-                                     paint: .stroke(Color(hex: "71864A").opacity(0.18), 36, [])))
-            ops.append(TerrainDrawOp(path: path,
-                                     paint: .stroke(Color(hex: "71864A").opacity(0.10), 20, [])))
-        }
+        // The grass blobs are radial fades now — the old feather
+        // stroke rings around flat fills are retired with them (they
+        // banded visibly around the faded blobs).
         ops.append(TerrainDrawOp(path: ice,
                                  paint: .stroke(Color(hex: "92CFEB").opacity(0.25), 40, [])))
         // Stone plaza: one wobbled blob under the Citadel (paving
@@ -1229,21 +1309,41 @@ struct WorldMapCanvas: View {
         }
     }
 
-    /// Crop rows: alternating green/gold strips, the farm's fields,
-    /// south-west of the Farm's ground point (projected space). The
-    /// Farm sits north-west of the Citadel, so rows centred on the
-    /// farm's ground x landed ON the Citadel and read as UI bars
-    /// behind it (CI 48505294011) — the rows are narrower now and
-    /// shifted west, clear of the Citadel's west edge.
+    /// Crop rows: planted rows, not UI bars — each row is a dark
+    /// soil bed with furrows and a line of small crop tufts rooted
+    /// in it, so the farm's fields read as ground, not progress
+    /// bars (round-1 capture (b): the flat green/gold strips read
+    /// as health bars floating over the land).
     private var cropRows: some View {
         guard let farm = districtBuildings.first(where: { $0.type == .farm }) else { return AnyView(EmptyView()) }
         let g = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: farm))
         return AnyView(ZStack(alignment: .topLeading) {
             ForEach(0..<4, id: \.self) { r in
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(r % 2 == 0 ? Color(hex: "7A9159") : Color(hex: "E9AD51").opacity(0.8))
-                    .frame(width: 140, height: 10)
-                    .offset(x: g.x - 220, y: g.y + 46 + CGFloat(r) * 16)
+                let y = g.y + 46 + CGFloat(r) * 16
+                let tuftColor = r % 2 == 0 ? Color(hex: "7A9159") : Color(hex: "E9AD51")
+                // Soil bed.
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(Color(hex: "5B4A3C"))
+                    .frame(width: 150, height: 13)
+                    .offset(x: g.x - 220, y: y)
+                // Furrows.
+                ForEach(0..<2, id: \.self) { f in
+                    Rectangle().fill(Color(hex: "493629").opacity(0.7))
+                        .frame(width: 146, height: 1.5)
+                        .offset(x: g.x - 218, y: y + 4 + CGFloat(f) * 5)
+                }
+                // Crop tufts rooted in the bed: three leaves each,
+                // base in the soil, tips just above the bed's top.
+                ForEach(0..<9, id: \.self) { c in
+                    HStack(alignment: .bottom, spacing: 1) {
+                        Triangle().fill(tuftColor).frame(width: 3, height: 6)
+                            .rotationEffect(.degrees(-18))
+                        Triangle().fill(tuftColor).frame(width: 3, height: 8)
+                        Triangle().fill(tuftColor).frame(width: 3, height: 6)
+                            .rotationEffect(.degrees(18))
+                    }
+                    .offset(x: g.x - 214 + CGFloat(c) * 16, y: y - 1)
+                }
             }
         })
     }
@@ -1869,16 +1969,19 @@ struct WorldMapCanvas: View {
     /// One dens node button (Claude A2.9): drawn inside the global
     /// depth sort, so it sorts against trees, buildings and resource
     /// nodes by ground Y like everything else.
+    /// A frost-den node: a rendered outpost, not a UI pin. The
+    /// commissioned den-outpost sprite (theme props key "den-outpost")
+    /// renders when it lands; until then the interim code-drawn icy
+    /// mound below — a place with a cave mouth, not a blue circle
+    /// with a snowflake glyph (round-1 capture (c)). The Lv tag stays
+    /// outside the sprite so the level always reads.
     private func densNodeButton(_ node: NodeView) -> some View {
         let point = WorldMapGeometry.project(densPoint(gridX: node.x, gridY: node.y))
         return Button(action: { selectedNode = node }) {
             ZStack {
-                Circle()
-                    .fill(node.defeated ? Color.gray : Color(hex: "7DD3FC"))
-                    .frame(width: 44, height: 44)
-                    .overlay(Circle().stroke(Color(hex: "2E1B0E"), lineWidth: 3))
-                Image(systemName: node.defeated ? "checkmark" : "snowflake")
-                    .font(.system(size: 20)).foregroundColor(.white)
+                worldImage(ThemePack.active.worldProp("den-outpost"),
+                           fallback: denMound(node: node),
+                           width: 56, height: 56)
                 Text("Lv \(node.level)")
                     .font(.caption2).bold().foregroundColor(.white)
                     .padding(.horizontal, 5).padding(.vertical, 2)
@@ -1893,6 +1996,43 @@ struct WorldMapCanvas: View {
         .offset(x: point.x - 28, y: point.y - 28)
         .accessibilityIdentifier("worldmap-node-\(node.id)")
         .accessibilityLabel("\(node.name), level \(node.level)\(node.defeated ? ", cleared" : "")")
+    }
+
+    /// Interim frost-den outpost (code-drawn, pending the
+    /// commissioned sprite): an icy mound with a dark cave mouth, a
+    /// snow cap and icicles, grounded on a flat base. Replaced by the
+    /// den-outpost sprite when the art lands — do not call this final.
+    private func denMound(node: NodeView) -> some View {
+        ZStack(alignment: .topLeading) {
+            // Icy mound, flat base at the bottom of the frame.
+            Ellipse()
+                .fill(LinearGradient(
+                    gradient: Gradient(colors: [Color(hex: "EAF6FD"), Color(hex: "7DD3FC")]),
+                    startPoint: .top, endPoint: .bottom))
+                .frame(width: 52, height: 36)
+                .offset(x: 2, y: 18)
+            // Snow cap over the mound's top.
+            Ellipse().fill(Color.white.opacity(0.9))
+                .frame(width: 40, height: 12)
+                .offset(x: 8, y: 16)
+            // Icicles hanging from the mound's upper edge.
+            Triangle().fill(Color.white).frame(width: 5, height: 8)
+                .rotationEffect(.degrees(180)).offset(x: 12, y: 24)
+            Triangle().fill(Color.white).frame(width: 4, height: 6)
+                .rotationEffect(.degrees(180)).offset(x: 26, y: 22)
+            Triangle().fill(Color.white).frame(width: 5, height: 7)
+                .rotationEffect(.degrees(180)).offset(x: 40, y: 24)
+            // Dark cave mouth, centre-bottom of the mound.
+            Ellipse().fill(Color(hex: "1F2937"))
+                .frame(width: 18, height: 12)
+                .offset(x: 19, y: 34)
+            if node.defeated {
+                Image(systemName: "checkmark").font(.system(size: 14)).bold()
+                    .foregroundColor(.white)
+                    .offset(x: 24, y: 34)
+            }
+        }
+        .frame(width: 56, height: 56)
     }
 
     // MARK: - Animated life (positions, fed to the TimelineView layer)
@@ -2094,32 +2234,35 @@ struct WorldMapLife: View {
                 .offset(x: flag.x, y: flag.y - 39)
             }
             // Windmill turning over the Lumber Mill: one rev per 6s.
-            // Each blade is offset up from the hub and rotated around
-            // its own bottom edge — the hub — so it sweeps a circle.
-            // Wood, not white: the old near-white blades read as
-            // stray white UI bars floating over the buildings (CI
-            // 48505294011). A support beam grounds the hub on the
-            // mill's roof.
+            // Tapered lattice sails, not solid bars: each sail is
+            // narrow at the hub and wide at the tip, with cross-slats,
+            // and the sweep is 52pt — the old 76pt solid bars read as
+            // a giant tan X crossing the whole mill (round-1 capture
+            // (b)). A support beam grounds the hub on the mill's roof.
             ZStack {
                 Rectangle().fill(Color(hex: "8A6A45")).frame(width: 5, height: 24)
                     .offset(y: 12)
                 ForEach(0..<4, id: \.self) { i in
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(Color(hex: "C89B5E"))
-                        .frame(width: 7, height: 38)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 3)
-                                .stroke(Color(hex: "8A6A45"), lineWidth: 1.5)
-                        )
-                        .overlay(
-                            Rectangle().fill(Color(hex: "8A6A45").opacity(0.7))
-                                .frame(width: 1.5, height: 32)
-                        )
-                        .offset(y: -19)
-                        .rotationEffect(.degrees(t * 60 + Double(i) * 90), anchor: .bottom)
+                    ZStack(alignment: .top) {
+                        WindmillSail()
+                            .fill(Color(hex: "C89B5E"))
+                            .frame(width: 10, height: 26)
+                        WindmillSail()
+                            .stroke(Color(hex: "8A6A45"), lineWidth: 1)
+                            .frame(width: 10, height: 26)
+                        // Cross-slats across the sail (widths follow
+                        // the taper: narrower lower down).
+                        Rectangle().fill(Color(hex: "8A6A45").opacity(0.7))
+                            .frame(width: 8, height: 1.5).offset(y: 6)
+                        Rectangle().fill(Color(hex: "8A6A45").opacity(0.7))
+                            .frame(width: 6, height: 1.5).offset(y: 14)
+                    }
+                    .frame(width: 10, height: 26)
+                    .offset(y: -13)
+                    .rotationEffect(.degrees(t * 60 + Double(i) * 90), anchor: .bottom)
                 }
-                Circle().fill(Color(hex: "8A6A45")).frame(width: 14, height: 14)
-                Circle().fill(Color(hex: "FBBF24")).frame(width: 6, height: 6)
+                Circle().fill(Color(hex: "8A6A45")).frame(width: 12, height: 12)
+                Circle().fill(Color(hex: "FBBF24")).frame(width: 5, height: 5)
             }
             .offset(x: windmill.x - 7, y: windmill.y - 7)
             // Saw blade spinning at the Mill (lumber), with logs.
@@ -2370,6 +2513,10 @@ struct TroopFigure: View {
     let index: Int
     var role: TroopType = .infantry
     var scale: CGFloat = 1
+    /// Sprite tier (1 = the tier-1 look). The commissioned troop
+    /// sprites (theme troops key "<role>/<tier>") render when they
+    /// land; until then the pictogram below — do not call it final.
+    var tier: Int = 1
 
     /// Natural size in points (cavalry is taller: horse + rider).
     private var naturalSize: CGSize {
@@ -2398,12 +2545,19 @@ struct TroopFigure: View {
 
     var body: some View {
         let h = UInt64(index &* 2654435761) ^ 0x9E3779B97F4A7C15
+        let vary = 0.9 + 0.1 * CGFloat(h % 3)
+        if let sprite = ThemePack.active.troopSprite(type: role, tier: tier) {
+            Image(sprite).resizable().scaledToFit()
+                .frame(width: naturalSize.width, height: naturalSize.height)
+                .scaleEffect(vary)
+                .scaleEffect(scale)
+                .frame(width: naturalSize.width * scale, height: naturalSize.height * scale)
+        } else {
         let plume = [Color(hex: "FF7A29"), Color(hex: "FBBF24"),
                      Color(hex: "E9AD51"), Color(hex: "BD6332")][Int(h >> 4) % 4]
         let skin = [Color(hex: "E8B98A"), Color(hex: "C98A5A"),
                     Color(hex: "8A5A3B")][Int(h >> 8) % 3]
         let roundShield = (h >> 12) % 2 == 0
-        let vary = 0.9 + 0.1 * CGFloat(h % 3)
         let tunic = Color(hex: "FF7A29")
         let tunicDark = Color(hex: "D95F16")
         let leather = Color(hex: "5A3A22")
@@ -2411,7 +2565,7 @@ struct TroopFigure: View {
         let steel = Color(hex: "9AA3AD")
         let steelDark = Color(hex: "6B7280")
         let gold = Color(hex: "FBBF24")
-        return ZStack(alignment: .topLeading) {
+        ZStack(alignment: .topLeading) {
             if role == .cavalry { horse(leather: leather, leatherDark: leatherDark, tunic: tunic, gold: gold) }
             if role == .siege { trebuchet(leather: leather, leatherDark: leatherDark, steel: steel) }
             // Legs + boots (foot soldiers and the siege crew; the
@@ -2468,9 +2622,11 @@ struct TroopFigure: View {
                 Triangle().fill(steelDark).frame(width: 2, height: 2).offset(x: 11.75, y: 17)
             }
             if role == .archers {
-                // Hood over the helm: the orange ring around the face.
-                Circle().fill(tunic).frame(width: 7.5, height: 7.5).offset(x: headX - 0.75, y: headY - 1)
-                Circle().fill(skin).frame(width: 4.5, height: 4.5).offset(x: headX + 0.75, y: headY + 1)
+                // Hood over the helm: a ring around the face, not a
+                // disc swallowing it — the old 7.5pt hood over a 4.5pt
+                // face left almost no face visible (round-1 notes).
+                Circle().fill(tunic).frame(width: 6.5, height: 6.5).offset(x: headX - 0.25, y: headY - 0.75)
+                Circle().fill(skin).frame(width: 5, height: 5).offset(x: headX + 0.5, y: headY + 0.75)
                 // Quiver on the back with arrow fletchings.
                 RoundedRectangle(cornerRadius: 1).fill(leather)
                     .frame(width: 3, height: 7).offset(x: 10.5, y: 5)
@@ -2514,6 +2670,7 @@ struct TroopFigure: View {
         .scaleEffect(vary)
         .scaleEffect(scale)
         .frame(width: naturalSize.width * scale, height: naturalSize.height * scale)
+        }
     }
 
     /// The mount: body, neck, head with ears, four legs, tail, mane
@@ -2687,6 +2844,20 @@ struct Triangle: Shape {
             p.move(to: CGPoint(x: rect.midX, y: rect.minY))
             p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
             p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+            p.closeSubpath()
+        }
+    }
+}
+
+/// A windmill sail: narrow at the hub end, wide at the tip — the
+/// taper is what reads as a sail instead of a bar.
+struct WindmillSail: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { p in
+            p.move(to: CGPoint(x: rect.midX - 2, y: rect.maxY))
+            p.addLine(to: CGPoint(x: rect.midX + 2, y: rect.maxY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
             p.closeSubpath()
         }
     }
