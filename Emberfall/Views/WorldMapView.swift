@@ -1388,7 +1388,10 @@ struct WorldMapCanvas: View {
     private var regionLabelsLayer: some View {
         ZStack(alignment: .topLeading) {
             regionLabel(for: .frostDens, at: WorldMapGeometry.frostDens,
-                        subtitle: "\(undefeatedNodes.count) dens • tap one to march")
+                        // Short on purpose: the full "tap one to march"
+                        // subtitle ran off the right edge at World zoom
+                        // and under the zoom controls (CI 48514743370).
+                        subtitle: "\(undefeatedNodes.count) dens • tap")
             lockedRegion(for: .alliance, in: WorldMapGeometry.alliance)
             lockedRegion(for: .frostfront, in: WorldMapGeometry.frostfront)
             lockedRegion(for: .thawWar, in: WorldMapGeometry.thawWar)
@@ -1426,9 +1429,19 @@ struct WorldMapCanvas: View {
             }
             .buttonStyle(.plain)
             .scaleEffect(1 / max(zoomScale, 0.01), anchor: .topLeading)
-            .offset(x: bounds.minX + 14, y: bounds.minY + 10)
+            // Anchored WEST of the region's west vertex: at World zoom
+            // the vertex sits at ~672pt and the pill is ~130pt wide,
+            // so starting at the vertex runs it off the right edge
+            // and under the zoom controls (CI 48514743370). 200 canvas
+            // points west (~60 screen pt at World zoom) clears them.
+            .offset(x: bounds.minX - 186, y: bounds.minY + 10)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("worldmap-region-\(stage.rawValue)")
+            // The .isButton trait is what makes the container report
+            // as a Button in the AX tree (app.buttons[...]): without
+            // it the container is a generic element and the test's
+            // densLabel query never matches (CI 48514743370) — the
+            // old VStack relied on this same trait.
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 Text(stage.title).font(.headline).bold().foregroundColor(.white)

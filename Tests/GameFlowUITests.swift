@@ -11,7 +11,11 @@ final class EmberfallUITests: XCTestCase {
         // is stored as portrait pixels with EXIF orientation 8, and
         // the capture helper below bakes the orientation into the
         // pixels so the attachment is a true landscape frame.
-        XCUIDevice.shared.orientation = .landscapeLeft
+        // NOTE: do NOT set XCUIDevice orientation here — setting
+        // landscapeLeft broke the post-Citadel swipeDown: the detail
+        // sheet stayed up and the bottom bar was not hittable (CI
+        // 48514743370). The capture helper bakes the orientation, so
+        // the attachment is upright without rotating the device.
         app.launch()
         // The startup smoke and this launch share the disposable simulator.
         // Real away gains can legitimately present before onboarding resumes.

@@ -36,9 +36,12 @@ struct ResourceBar: View {
                                 .font(.caption).bold()
                                 .foregroundColor(theme.text)
                                 .lineLimit(1)
+                                // The amount must never truncate to
+                                // "58…": it is the value the player
+                                // reads (CI 48514743370).
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                     }
-                    .frame(maxWidth: .infinity)
                     .accessibilityIdentifier("resource-\(kind.rawValue)")
                     .accessibilityLabel("\(kind.rawValue.capitalized) \(short(r.interpolated))")
                 }
@@ -49,6 +52,7 @@ struct ResourceBar: View {
                     Text("\(game.snapshot?.power ?? 0)")
                         .font(.caption).bold().foregroundColor(theme.text)
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
             .accessibilityIdentifier("resource-power")
@@ -360,10 +364,15 @@ struct TopBandView: View {
                 // The badge must never be the item that compresses:
                 // its "Citadel Lv" + "AP" texts truncated to "Citadel
                 // L…" / "AP 90/1…" at World zoom (CI 48505294011).
-                // The resource bar compresses first (its numbers are
-                // short); the badge keeps its full text.
+                // The badge and the resource bar keep their full text;
+                // the chips give way first.
                 .layoutPriority(1)
             ResourceBar(game: game)
+                // Same rule as the badge: the resource amounts must
+                // read in full ("58.4K", not "58…", CI 48514743370),
+                // so the bar sizes to its content and compresses
+                // last — the chips give way before the numbers do.
+                .layoutPriority(1)
             streakChip
             heroChip
             if game.mode == .offline {
