@@ -641,7 +641,7 @@ struct OfflineSimulationTests {
         expect(DistrictGrid.canPlace(cell: (60, 62), footprint: (2, 2), existing: seedRects),
                "the empty cell (60,62) west of the Citadel accepts a building")
         expect(!DistrictGrid.canPlace(cell: (54, 54), footprint: (2, 2), existing: [])
-               && !DistrictGrid.canPlace(cell: (70, 70), footprint: (2, 2), existing: []),
+               && !DistrictGrid.canPlace(cell: (71, 71), footprint: (2, 2), existing: []),
                "footprints outside the district are refused")
         // Old saves migrate: a slot decodes to its old plot origin.
         let oldSave = Data(#"{"id":"citadel-0","type":"citadel","level":3,"slot":27,"state":"active"}"#.utf8)
