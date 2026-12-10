@@ -1974,11 +1974,12 @@ struct WorldMapCanvas: View {
     /// depth sort, so it sorts against trees, buildings and resource
     /// nodes by ground Y like everything else.
     /// A frost-den node: a rendered outpost, not a UI pin. The
-    /// commissioned den-outpost sprite (theme props key "den-outpost")
-    /// renders when it lands; until then the interim code-drawn icy
-    /// mound below — a place with a cave mouth, not a blue circle
-    /// with a snowflake glyph (round-1 capture (c)). The Lv tag stays
-    /// outside the sprite so the level always reads.
+    /// commissioned den-outpost sprite (theme props key "den-outpost",
+    /// wired in the JSON) renders; the interim code-drawn icy mound
+    /// below is the fallback if the asset is missing — a place with a
+    /// cave mouth, not a blue circle with a snowflake glyph (round-1
+    /// capture (c)). The Lv tag stays outside the sprite so the level
+    /// always reads.
     private func densNodeButton(_ node: NodeView) -> some View {
         let point = WorldMapGeometry.project(densPoint(gridX: node.x, gridY: node.y))
         return Button(action: { selectedNode = node }) {
@@ -2518,8 +2519,9 @@ struct TroopFigure: View {
     var role: TroopType = .infantry
     var scale: CGFloat = 1
     /// Sprite tier (1 = the tier-1 look). The commissioned troop
-    /// sprites (theme troops key "<role>/<tier>") render when they
-    /// land; until then the pictogram below — do not call it final.
+    /// sprites (theme troops key "<role>/<tier>", wired in the JSON)
+    /// render; the pictogram below is the fallback when a role/tier
+    /// has no sprite (siege has none — do not call the pictogram final).
     var tier: Int = 1
 
     /// Natural size in points (cavalry is taller: horse + rider).

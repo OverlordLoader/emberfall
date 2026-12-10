@@ -81,8 +81,10 @@ struct ThemePack: Decodable {
     }
     /// Art indirection (brief §8): every sprite the game draws is named here,
     /// never hardcoded in logic. New theme = new JSON + asset-catalog folder +
-    /// bundle ID. `troops`/`enemies`/`commanders` are empty until the v2
-    /// character art lands — code falls back to the current glyph path.
+    /// bundle ID. `troops` is wired (round 2: Ashguard / Sparkshot Archer /
+    /// Ember Rider, tiers 1–2 share one sprite each); `enemies`/`commanders`
+    /// are empty until the v2 character art lands — code falls back to the
+    /// current glyph path.
     struct ArtDef: Decodable {
         struct BuildingArt: Decodable {
             let sprite: String   // asset-catalog base name; stage suffix _s1.._sN appended

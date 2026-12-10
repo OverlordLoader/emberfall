@@ -305,7 +305,8 @@
       "bush": "emberfall_prop_bush",
       "grass": "emberfall_prop_grass_tuft",
       "brazier": "emberfall_prop_brazier",
-      "fence": "emberfall_prop_fence"
+      "fence": "emberfall_prop_fence",
+      "den-outpost": "emberfall_prop_frost_den"
     },
     "water": {
       "river": "emberfall_water_river",
@@ -330,7 +331,20 @@
       "summon": "emberfall_onboarding_summon",
       "welcome": "emberfall_onboarding_welcome"
     },
-    "troops": {},
+    "troops": {
+      "infantry": {
+        "1": "emberfall_troop_ashguard",
+        "2": "emberfall_troop_ashguard"
+      },
+      "archers": {
+        "1": "emberfall_troop_sparkshot_archer",
+        "2": "emberfall_troop_sparkshot_archer"
+      },
+      "cavalry": {
+        "1": "emberfall_troop_ember_rider",
+        "2": "emberfall_troop_ember_rider"
+      }
+    },
     "enemies": {},
     "commanders": {}
   }
