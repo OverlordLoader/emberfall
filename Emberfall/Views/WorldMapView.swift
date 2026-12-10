@@ -872,7 +872,7 @@ struct WorldMapCanvas: View {
         }
         // The dens route follows the shared approach (round 4):
         // out the south gate, east, then north to the dens.
-        let road = WorldMapView.densApproachCells
+        let road = Self.densApproachCells
             .map { WorldMapGeometry.project($0) }
         let xs = road.map(\.x), ys = road.map(\.y)
         out["dens-route"] = CGRect(x: xs.min()! - 20, y: ys.min()! - 20,
@@ -2240,7 +2240,7 @@ struct WorldMapCanvas: View {
     /// The patrol marches the capital road to the dens and back
     /// (cell waypoints, projected) — out the south gate since round 4.
     private var patrolRoad: [CGPoint] {
-        WorldMapView.densApproachCells.map { WorldMapGeometry.project($0) }
+        Self.densApproachCells.map { WorldMapGeometry.project($0) }
     }
 
     /// Walls patrol: guards walking the north wall line (cells).
@@ -2265,7 +2265,7 @@ struct WorldMapCanvas: View {
             let progress = min(1, max(0, now.timeIntervalSince(m.departsAt) / total))
             let target = WorldMapGeometry.project(densPoint(gridX: m.tx, gridY: m.ty))
             let composition = m.troops.sorted { $0.value > $1.value }.prefix(3).map { ($0.key, $0.value) }
-            return (WorldMapView.densApproachCells.map { WorldMapGeometry.project($0) } + [target],
+            return (Self.densApproachCells.map { WorldMapGeometry.project($0) } + [target],
                     progress, composition, m.troops.values.reduce(0, +))
         }
     }
