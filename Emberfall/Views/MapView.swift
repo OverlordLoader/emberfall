@@ -763,13 +763,22 @@ struct MarchSheet: View {
             // below the fold in the tall composer (CI run 48362163726:
             // its hit point was y 620, off-screen, so the tap never
             // launched the march). The composer scrolls above it.
+            // Dismiss FIRST, then launch the march in the background:
+            // launchMarch -> refreshLocal re-renders the whole world
+            // map, which stalls the main thread for 1-3s on the
+            // simulator, so awaiting it before dismiss() left the sheet
+            // fully up ~2.5s after the tap (CI 48548307076, 48555637507,
+            // 48564727439 — testMarchScreenAP failed 3 of 4 runs on the
+            // 3s march-go window). The dismiss does not depend on the
+            // march result: launchMarch reports failures via lastError
+            // on the map, which is still visible after the sheet closes.
             ThemedButton(title: "March! (\(troopCountLabel(total)))", enabled: total > 0 && game.actionPoints >= ActionPoints.marchCost) {
+                dismiss()
                 Task {
                     await game.launchMarch(troops: counts.filter { $0.value > 0 }, tier: tier, node: node,
                                            primaryCommanderId: primaryId, secondaryCommanderId: secondaryId)
                     SoundManager.shared.play(.march)
                     Haptics.heavy()
-                    dismiss()
                 }
             }
             .accessibilityIdentifier("march-go")
