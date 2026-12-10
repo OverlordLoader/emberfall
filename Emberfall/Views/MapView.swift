@@ -588,8 +588,15 @@ struct MapView: View {
         let anchor: CGPoint
         if camera.mode == "Frost Dens" {
             let w: CGFloat = 150, h: CGFloat = 58, m: CGFloat = 8
+            // Dock clear of the top HUD strip: the quest chip sits at
+            // (8, 6) and is ~32pt tall, so a label clamped to y >= 8
+            // lands on top of it in the wilds camera position (round
+            // 2 capture (c): "Raise a bu...ding" showing through
+            // behind the label). The label docks below the strip
+            // instead; the strip's bottom is ~38pt, +8pt gap.
+            let topClear: CGFloat = 46
             anchor = CGPoint(x: min(max(CGFloat(rawAnchor.x), m), viewport.width - w - m),
-                             y: min(max(CGFloat(rawAnchor.y), m), viewport.height - h - m))
+                             y: min(max(CGFloat(rawAnchor.y), topClear), viewport.height - h - m))
         } else {
             anchor = CGPoint(x: CGFloat(rawAnchor.x), y: CGFloat(rawAnchor.y))
         }
