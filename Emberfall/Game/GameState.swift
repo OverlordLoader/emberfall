@@ -258,8 +258,15 @@ final class GameState: ObservableObject {
         }
         let buildings = c.buildings.compactMap { b -> BuildingView? in
             guard let type = BuildingKey.fromServer(b.type) else { return nil }
+            // The server still speaks slots; the client places by
+            // cell + footprint (Claude A2.7) — the slot maps to its
+            // old 2x2 plot origin.
+            let origin = DistrictGrid.plotCell(slot: b.slot)
+            let fp = ThemePack.active.footprint(type)
             return BuildingView(id: b.id, type: type,
-                         level: b.level, slot: b.slot, state: b.state,
+                         level: b.level, cell: CGPoint(x: origin.x, y: origin.y),
+                         footprint: CGSize(width: fp.w, height: fp.h),
+                         state: b.state,
                          endsAt: c.buildQueue.first { $0.buildingId == b.id }?.endsAt)
         }
         var troops: [Int: [TroopType: Int]] = [:]
@@ -319,9 +326,12 @@ final class GameState: ObservableObject {
 
     // MARK: - Intents (online: server decides; offline: local sim)
 
-    func build(type: BuildingKey, slot: Int) async {
+    /// Build or upgrade at a CELL (Claude A2.7). Offline the sim
+    /// places the footprint; online the server still takes a slot,
+    /// so the cell maps back to its plot for the API call.
+    func build(type: BuildingKey, cell: CGPoint) async {
         if mode == .offline {
-            if !local.build(type: type, slot: slot) { lastError = "Can't build there right now." }
+            if !local.build(type: type, cell: cell) { lastError = "Can't build there right now." }
             refreshLocal()
             return
         }
@@ -332,11 +342,25 @@ final class GameState: ObservableObject {
         }
         isBusy = true; defer { isBusy = false }
         do {
-            _ = try await api.build(cityId: cityId, type: type, slot: slot,
+            _ = try await api.build(cityId: cityId, type: type,
+                                    slot: DistrictGrid.slotForCell((Double(cell.x), Double(cell.y))),
                                     transactionId: store.lastTransactionId)
             store.lastTransactionId = nil
             await refreshOnline()
         } catch { lastError = (error as? APIError)?.errorDescription ?? error.localizedDescription }
+    }
+
+    /// Can this type's footprint be placed at this cell (offline:
+    /// DistrictGrid; online: the server decides, so always offered)?
+    func canPlace(type: BuildingKey, cell: CGPoint) -> Bool {
+        guard mode == .offline else { return true }
+        let fp = ThemePack.active.footprint(type)
+        let placed = local.state.buildings.map { b -> (x: Double, y: Double, w: Double, h: Double) in
+            let bf = ThemePack.active.footprint(BuildingKey(rawValue: b.type) ?? .citadel)
+            return (Double(b.cell.x), Double(b.cell.y), Double(bf.w), Double(bf.h))
+        }
+        return DistrictGrid.canPlace(cell: (Double(cell.x), Double(cell.y)),
+                                     footprint: (Double(fp.w), Double(fp.h)), existing: placed)
     }
 
     func cancelBuild(queueId: String) async {

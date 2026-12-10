@@ -12,7 +12,7 @@ import SwiftUI
 /// middle ground between the close city view and the district view).
 struct CityView: View {
     @EnvironmentObject var game: GameState
-    @State private var selectedSlot: Int?
+    @State private var selectedCell: CGPoint?
     @State private var selectedBuilding: BuildingView?
     /// A frost den tapped on the city map opens the march composer
     /// (the same MarchSheet as the World Map tab — one game).
@@ -71,7 +71,7 @@ struct CityView: View {
                     // The world, edge-to-edge behind the HUD.
                     WorldMapCanvas(selectedNode: $selectedNode,
                                    onSelectBuilding: { selectedBuilding = $0 },
-                                   onSelectSlot: { selectedSlot = $0 },
+                                   onSelectCell: { selectedCell = $0 },
                                    zoomScale: cameraZoom, cameraCenter: cameraCenter,
                                    visibleWorldRect: visibleWorldRect,
                                    receipt: receipt,
@@ -119,7 +119,7 @@ struct CityView: View {
                 .overlay(alignment: .bottom) {
                     VStack(spacing: 8) {
                         if buildMode {
-                            Text("Build mode — tap a plot to build, or a building to select it.")
+                            Text("Build mode — tap a cell to build, or a building to select it.")
                                 .font(.caption).bold().foregroundColor(.white)
                                 .padding(.horizontal, 10).padding(.vertical, 6)
                                 .background(Color(hex: "2E1B0E").opacity(0.85))
@@ -182,11 +182,11 @@ struct CityView: View {
                     MarchSheet(node: node)
                 }
                 .sheet(isPresented: Binding(
-                    get: { selectedSlot != nil },
-                    set: { if !$0 { selectedSlot = nil } }
+                    get: { selectedCell != nil },
+                    set: { if !$0 { selectedCell = nil } }
                 )) {
-                    if let slot = selectedSlot {
-                        BuildSheet(slot: slot) { selectedSlot = nil }
+                    if let cell = selectedCell {
+                        BuildSheet(cell: cell) { selectedCell = nil }
                     }
                 }
                 .sheet(isPresented: $showTrain) { TrainSheet() }
@@ -567,7 +567,7 @@ struct CityView: View {
 
 struct BuildSheet: View {
     @EnvironmentObject var game: GameState
-    let slot: Int
+    let cell: CGPoint
     var onDone: () -> Void
     var body: some View {
         let theme = ThemePack.active
@@ -576,16 +576,19 @@ struct BuildSheet: View {
                 ForEach(BuildingKey.allCases, id: \.self) { key in
                     let def = theme.building(key)
                     // MAP-SPEC §2: producers are duplicable — a second
-                    // farm in a free slot is a new building. Unique
+                    // farm on a free footprint is a new building. Unique
                     // structures show as built, not buildable.
                     let owned = game.snapshot?.buildings.filter { $0.type == key }.count ?? 0
                     let nextLevel = 1
+                    // Only offer types whose footprint actually fits
+                    // here (offline: DistrictGrid; online: always).
+                    let placeable = game.canPlace(type: key, cell: cell)
                     if let cost = game.buildCost(type: key, level: nextLevel) {
-                        if key.isDuplicable || owned == 0 {
+                        if (key.isDuplicable || owned == 0) && placeable {
                             Button(action: {
                                 Haptics.tap()
                                 Task {
-                                    await game.build(type: key, slot: slot)
+                                    await game.build(type: key, cell: cell)
                                     SoundManager.shared.play(.build)
                                     onDone()
                                 }
@@ -620,7 +623,7 @@ struct BuildSheet: View {
                                 Image(systemName: def.icon).foregroundColor(theme.textDim)
                                 Text(def.name).font(.headline).foregroundColor(theme.text)
                                 Spacer()
-                                Text("Built").font(.caption).foregroundColor(theme.success)
+                                Text(placeable ? "Built" : "No room here").font(.caption).foregroundColor(theme.success)
                             }
                             .padding(.vertical, 4)
                         }
@@ -663,7 +666,7 @@ struct BuildingSheet: View {
                 CostLine(cost: cost)
                 ThemedButton(title: "Upgrade to Lv \(building.level + 1)") {
                     Task {
-                        await game.build(type: building.type, slot: building.slot)
+                        await game.build(type: building.type, cell: building.cell)
                         SoundManager.shared.play(.build)
                         dismiss()
                     }

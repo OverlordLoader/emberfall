@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 // MARK: - Retention systems (Package A: MATCH 1-4)
 //
@@ -402,16 +403,20 @@ enum MapCamera {
 
     /// Clamp the centre so the viewport never shows outside-world
     /// canvas: when the viewport is wider than the world at this zoom,
-    /// the centre is the world centre on that axis.
+    /// the centre is the world centre on that axis. With a region
+    /// (Claude A1.8: the City camera clamps to the capital + 8 cells),
+    /// the same rule applies inside that rect instead of the world.
     static func clampCenter(_ center: (x: Double, y: Double), zoom: Double,
-                            viewport: (width: Double, height: Double)) -> (x: Double, y: Double) {
-        func clamp1(_ c: Double, view: Double, world: Double) -> Double {
+                            viewport: (width: Double, height: Double),
+                            region: (x: Double, y: Double, width: Double, height: Double)? = nil) -> (x: Double, y: Double) {
+        let (ox, oy, ow, oh) = region ?? (0, 0, WorldCamera.worldWidth, WorldCamera.worldHeight)
+        func clamp1(_ c: Double, view: Double, origin: Double, size: Double) -> Double {
             let half = view / (2 * zoom)
-            if half * 2 >= world { return world / 2 }
-            return min(max(c, half), world - half)
+            if half * 2 >= size { return origin + size / 2 }
+            return min(max(c, origin + half), origin + size - half)
         }
-        return (clamp1(center.x, view: viewport.width, world: WorldCamera.worldWidth),
-                clamp1(center.y, view: viewport.height, world: WorldCamera.worldHeight))
+        return (clamp1(center.x, view: viewport.width, origin: ox, size: ow),
+                clamp1(center.y, view: viewport.height, origin: oy, size: oh))
     }
 
     /// Fit a world-space bounds rect in the viewport (no legibility
@@ -483,7 +488,7 @@ enum TerrainField {
     static let nearWilds = (x: 48.0, y: 32.0, w: 32.0, h: 24.0)
     static let frostDens = (x: 80.0, y: 24.0, w: 32.0, h: 32.0)
     static let alliance = (x: 80.0, y: 72.0, w: 32.0, h: 32.0)
-    static let frostfront = (x: 104.0, y: 8.0, w: 24.0, h: 32.0)
+    static let frostfront = (x: 112.0, y: 8.0, w: 16.0, h: 16.0)
     static let thawWar = (x: 104.0, y: 88.0, w: 24.0, h: 32.0)
 
     /// Chunk size in cells (v2 proposal: 16x16-cell chunks, 8x8 across
@@ -544,5 +549,121 @@ enum TerrainField {
         var h = UInt64(bitPattern: Int64(a &* 2654435761 ^ b &* 40503 ^ c &* 97 ^ 0x9E3779B9))
         h ^= h >> 29; h &*= 0xBF58476D1CE4E5B9; h ^= h >> 32
         return Double(h % 1000) / 1000
+    }
+}
+
+/// The district placement model (Claude Code review, Dec 9 — the 8x8
+/// slot lattice is gone, not rotated). A building stands on a CELL +
+/// FOOTPRINT in the 128x128 world grid, not on one of 64 lattice
+/// points: cell = the footprint's top-left cell (world cells),
+/// footprint = (w, h) in cells (Citadel 3x3, everything else 2x2).
+/// The old slot model survives only as a server-compat shim:
+/// plotCell(slot:) maps a server slot to its old 2x2 plot origin, and
+/// slotForCell maps a free cell back to its plot for the online build
+/// API (which still takes a slot). Nothing in the client places by
+/// slot any more. Pure math, offline-tested.
+enum DistrictGrid {
+    /// The capital district in world cells (MAP-SPEC §1).
+    static let capitalOrigin = (x: 56.0, y: 56.0)
+    static let capitalSize = 16.0
+
+    /// Old 8x8 plot origin for a server slot (0..<64): each plot is
+    /// 2x2 cells. Kept ONLY for decoding old saves and the online
+    /// snapshot mapper — never a placement input.
+    static func plotCell(slot: Int) -> (x: Double, y: Double) {
+        (capitalOrigin.x + Double(slot % 8) * 2,
+         capitalOrigin.y + Double(slot / 8) * 2)
+    }
+
+    /// Plot index (0..<64) for a cell — the online build API shim.
+    /// Cells outside the district clamp to the nearest plot.
+    static func slotForCell(_ cell: (x: Double, y: Double)) -> Int {
+        let px = min(7, max(0, Int(floor((cell.x - capitalOrigin.x) / 2))))
+        let py = min(7, max(0, Int(floor((cell.y - capitalOrigin.y) / 2))))
+        return py * 8 + px
+    }
+
+    /// Where a building stands, in CELL coordinates: the footprint's
+    /// centre, shifted half a cell toward the front (south) corner,
+    /// so the block rises out of its plot with ground contact. For a
+    /// 2x2 plot this reproduces the old cellGround exactly
+    /// (origin + (1.5, 1.5)); the Citadel's 3x3 footprint grounds at
+    /// (64, 64) instead of the old 2x2 plot's (63.5, 63.5).
+    static func groundCell(cell: (x: Double, y: Double),
+                           footprint: (w: Double, h: Double)) -> (x: Double, y: Double) {
+        (cell.x + footprint.w / 2 + 0.5, cell.y + footprint.h / 2 + 0.5)
+    }
+
+    /// Footprint-rect containment: is the cell inside
+    /// [origin, origin + footprint)?
+    static func footprintContains(cell: (x: Double, y: Double),
+                                  origin: (x: Double, y: Double),
+                                  footprint: (w: Double, h: Double)) -> Bool {
+        cell.x >= origin.x && cell.x < origin.x + footprint.w
+            && cell.y >= origin.y && cell.y < origin.y + footprint.h
+    }
+
+    /// Rectangle overlap test for two footprints.
+    static func footprintsOverlap(a: (x: Double, y: Double, w: Double, h: Double),
+                                  b: (x: Double, y: Double, w: Double, h: Double)) -> Bool {
+        a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+    }
+
+    /// Can a footprint be placed at this cell — inside the district
+    /// and overlapping no existing footprint?
+    static func canPlace(cell: (x: Double, y: Double),
+                         footprint: (w: Double, h: Double),
+                         existing: [(x: Double, y: Double, w: Double, h: Double)]) -> Bool {
+        guard cell.x >= capitalOrigin.x, cell.y >= capitalOrigin.y,
+              cell.x + footprint.w <= capitalOrigin.x + capitalSize,
+              cell.y + footprint.h <= capitalOrigin.y + capitalSize else { return false }
+        let rect = (x: cell.x, y: cell.y, w: footprint.w, h: footprint.h)
+        return !existing.contains { footprintsOverlap(a: rect, b: $0) }
+    }
+}
+
+/// One shared world camera (Claude A1.4/A1.9): centre (canvas coords)
+/// + zoom + mode + generation, owned by RootView and passed to both
+/// tabs. City and World are presets on ONE persistent camera, not two
+/// independent cameras with a hard cut between them — switching tabs
+/// is a camera move, not a reload. The views write centre/zoom
+/// directly during gestures (no generation bump — the receipt must
+/// not reset every frame) and call goTo/commit when the move settles.
+final class WorldCameraModel: ObservableObject {
+    @Published var center: (x: Double, y: Double) = (4096, 2048)
+    @Published var zoom: Double = WorldCamera.cityPreset
+    @Published var mode: String = "City"
+    @Published var generation = 0
+    /// Viewport of the tab that last committed (used for clamping).
+    var viewport: (width: Double, height: Double) = (844, 294)
+    /// Optional clamp region (the City tab clamps to the capital + 8
+    /// cells, A1.8); nil = the whole world.
+    var clampRegion: (x: Double, y: Double, width: Double, height: Double)? = nil
+
+    func clampedCenter(_ c: (x: Double, y: Double), zoom z: Double) -> (x: Double, y: Double) {
+        MapCamera.clampCenter(c, zoom: z, viewport: viewport, region: clampRegion)
+    }
+
+    /// Preset / committed move: clamp, set, bump the generation.
+    func goTo(center c: (x: Double, y: Double), zoom z: Double, mode m: String) {
+        let cz = WorldCamera.clampZoom(z)
+        center = clampedCenter(c, zoom: cz)
+        zoom = cz
+        mode = m
+        generation += 1
+    }
+
+    /// End of a gesture: clamp the current centre/zoom and bump.
+    func commit(mode m: String) {
+        let cz = WorldCamera.clampZoom(zoom)
+        center = clampedCenter(center, zoom: cz)
+        zoom = cz
+        mode = m
+        generation += 1
+    }
+
+    /// One on-screen +/− step, about the viewport centre.
+    func zoomStep(closer: Bool) {
+        goTo(center: center, zoom: WorldCamera.zoomed(zoom, closer: closer), mode: "Custom")
     }
 }

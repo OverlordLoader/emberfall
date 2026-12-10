@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 // Executes production LocalSim, Models and ThemePack; no copied game logic.
 @main
@@ -70,11 +71,11 @@ struct OfflineSimulationTests {
         expect(!training.train(troops: [.infantry: 501], tier: 1), "oversized training rejected")
 
         let (building, buildingURL) = try fixture()
-        expect(building.build(type: .farm, slot: 0), "first new building is instant")
+        expect(building.build(type: .farm, cell: CGPoint(x: 56, y: 56)), "first new building is instant")
         expect(building.state.buildings.first { $0.type == "farm" }?.level == 1, "first farm completes")
-        // MAP-SPEC §2: producers are duplicable — a second farm in a
-        // free slot is a new building, and its level adds to production.
-        expect(building.build(type: .farm, slot: 1), "second farm in a free slot is allowed")
+        // MAP-SPEC §2: producers are duplicable — a second farm on a
+        // free footprint is a new building, and its level adds to production.
+        expect(building.build(type: .farm, cell: CGPoint(x: 58, y: 56)), "second farm on a free footprint is allowed")
         expect(building.state.buildings.filter { $0.type == "farm" }.count == 2, "two farms exist")
         now = building.state.buildQueues[0].endsAt.addingTimeInterval(1)
         building.tick()
@@ -85,16 +86,16 @@ struct OfflineSimulationTests {
         expect(abs(building.state.resources["food"]!.ratePerSec - foodBase2 * (1 + perLevel * 2)) < 0.0001,
                "two Lv 1 farms produce twice the per-level rate")
         // Unique structures stay one-off (citadel is in the fresh realm).
-        expect(!building.build(type: .citadel, slot: 5), "second citadel rejected: unique structure")
-        expect(!building.build(type: .quarry, slot: 0), "occupied slot cannot change building type")
-        expect(!building.build(type: .lumber, slot: 64), "out-of-grid slot rejected")
-        expect(building.build(type: .farm, slot: 0), "existing farm can upgrade")
-        expect(!building.build(type: .farm, slot: 0), "duplicate concurrent upgrade rejected")
+        expect(!building.build(type: .citadel, cell: CGPoint(x: 66, y: 56)), "second citadel rejected: unique structure")
+        expect(!building.build(type: .quarry, cell: CGPoint(x: 56, y: 56)), "occupied footprint cannot change building type")
+        expect(!building.build(type: .lumber, cell: CGPoint(x: 72, y: 72)), "out-of-district cell rejected")
+        expect(building.build(type: .farm, cell: CGPoint(x: 56, y: 56)), "existing farm can upgrade")
+        expect(!building.build(type: .farm, cell: CGPoint(x: 56, y: 56)), "duplicate concurrent upgrade rejected")
         let reloadBuilding = LocalSim(saveURL: buildingURL, startTimer: false, clock: { now })
         expect(reloadBuilding.state.buildQueues.count == 1, "active queue survives relaunch")
         let (discount, _) = try fixture { $0.research = ["masonry"] }
         let wood = discount.state.resources["wood"]!.amount
-        expect(discount.build(type: .citadel, slot: 27), "citadel upgrade uses a queue")
+        expect(discount.build(type: .citadel, cell: CGPoint(x: 62, y: 62)), "citadel upgrade uses a queue")
         discount.cancelBuild(queueId: discount.state.buildQueues[0].id)
         expect(discount.state.resources["wood"]!.amount == wood, "cancel refunds actual discounted spend")
 
@@ -156,12 +157,20 @@ struct OfflineSimulationTests {
         let progressionURL = root.appendingPathComponent(UUID().uuidString + ".json")
         let progression = LocalSim(saveURL: progressionURL, startTimer: false, clock: { now })
         let order: [BuildingKey] = [.farm, .lumber, .quarry, .goldmint, .barracks, .academy, .walls, .citadel]
+        // Spread cells (same composition as the acceptance seed):
+        // citadel on its 3x3 centre, producers ringing it.
+        let cells: [BuildingKey: CGPoint] = [
+            .farm: CGPoint(x: 58, y: 58), .lumber: CGPoint(x: 68, y: 58),
+            .quarry: CGPoint(x: 58, y: 66), .goldmint: CGPoint(x: 68, y: 66),
+            .barracks: CGPoint(x: 60, y: 68), .academy: CGPoint(x: 66, y: 68),
+            .walls: CGPoint(x: 70, y: 60), .citadel: CGPoint(x: 62, y: 62),
+        ]
         for level in 1...5 {
-            for (slot, type) in order.enumerated() {
+            for type in order {
                 if type == .citadel && level == 1 { continue }
                 now = now.addingTimeInterval(14 * 86400)
                 progression.tick()
-                expect(progression.build(type: type, slot: type == .citadel ? 27 : slot), "shipped economy reaches \(type.rawValue) level \(level)")
+                expect(progression.build(type: type, cell: cells[type]!), "shipped economy reaches \(type.rawValue) level \(level)")
                 now = now.addingTimeInterval(86400)
                 progression.tick()
             }
@@ -259,9 +268,9 @@ struct OfflineSimulationTests {
         // Retention Package A (MATCH 1): exactly one queue of each kind.
         let (queues, _) = try fixture()
         expect(queues.idleQueueNudges().count == 3, "fresh realm nudges all three idle queues")
-        expect(queues.build(type: .lumber, slot: 1), "second building is instant")
-        expect(queues.build(type: .quarry, slot: 2), "third building queues")
-        expect(!queues.build(type: .farm, slot: 3), "second concurrent build rejected: one building queue")
+        expect(queues.build(type: .lumber, cell: CGPoint(x: 58, y: 56)), "second building is instant")
+        expect(queues.build(type: .quarry, cell: CGPoint(x: 60, y: 56)), "third building queues")
+        expect(!queues.build(type: .farm, cell: CGPoint(x: 62, y: 56)), "second concurrent build rejected: one building queue")
         expect(queues.train(troops: [.infantry: 10], tier: 1), "first training queues")
         expect(!queues.train(troops: [.archers: 10], tier: 1), "second concurrent training rejected: one troop queue per Barracks")
         expect(queues.startResearch(key: "harvest"), "research starts")
@@ -593,6 +602,54 @@ struct OfflineSimulationTests {
         let emptyBounds = WorldCamera.bounds(of: [], padding: 0)
         expect(abs(emptyBounds.x - 4096) < 0.001 && abs(emptyBounds.y - 2048) < 0.001,
                "empty POI set falls back to the world centre")
+
+        // District placement model (Claude A2.7): cell + footprint,
+        // not the old 8x8 slot lattice.
+        expect(DistrictGrid.plotCell(slot: 27) == (62, 62),
+               "the old citadel slot 27 maps to the 3x3 plot origin (62,62)")
+        expect(DistrictGrid.slotForCell((62, 62)) == 27,
+               "slotForCell is the inverse of plotCell for the citadel")
+        expect(DistrictGrid.slotForCell((56, 56)) == 0 && DistrictGrid.slotForCell((70, 70)) == 63,
+               "slotForCell spans the 8x8 plots corner to corner")
+        let farmGround = DistrictGrid.groundCell(cell: (58, 58), footprint: (2, 2))
+        expect(abs(farmGround.x - 59.5) < 0.001 && abs(farmGround.y - 59.5) < 0.001,
+               "a 2x2 plot grounds at its centre + half a cell")
+        let citadelGround = DistrictGrid.groundCell(cell: (62, 62), footprint: (3, 3))
+        expect(abs(citadelGround.x - 64) < 0.001 && abs(citadelGround.y - 64) < 0.001,
+               "the Citadel's 3x3 footprint grounds at the district centre (64,64)")
+        expect(DistrictGrid.footprintContains(cell: (63, 63), origin: (62, 62), footprint: (3, 3))
+               && !DistrictGrid.footprintContains(cell: (65, 65), origin: (62, 62), footprint: (3, 3)),
+               "footprint containment is a half-open rect")
+        expect(DistrictGrid.footprintsOverlap(a: (62, 62, 3, 3), b: (64, 64, 2, 2))
+               && !DistrictGrid.footprintsOverlap(a: (62, 62, 3, 3), b: (65, 62, 2, 2)),
+               "footprint overlap catches a shared cell, not a shared edge")
+        // The acceptance seed composition: all 8 footprints inside
+        // the district, none overlapping.
+        let seedRects: [(x: Double, y: Double, w: Double, h: Double)] = [
+            (62, 62, 3, 3), (58, 58, 2, 2), (68, 58, 2, 2), (58, 66, 2, 2),
+            (68, 66, 2, 2), (60, 68, 2, 2), (66, 68, 2, 2), (70, 60, 2, 2),
+        ]
+        var seedOK = true
+        for i in seedRects.indices {
+            let r = seedRects[i]
+            if !DistrictGrid.canPlace(cell: (r.x, r.y), footprint: (r.w, r.h),
+                                      existing: Array(seedRects[..<i])) { seedOK = false }
+        }
+        expect(seedOK, "the spread seed places all 8 footprints without overlap")
+        expect(!DistrictGrid.canPlace(cell: (62, 62), footprint: (2, 2), existing: seedRects),
+               "a second building on the Citadel footprint is refused")
+        expect(DistrictGrid.canPlace(cell: (60, 62), footprint: (2, 2), existing: seedRects),
+               "the empty cell (60,62) west of the Citadel accepts a building")
+        expect(!DistrictGrid.canPlace(cell: (54, 54), footprint: (2, 2), existing: [])
+               && !DistrictGrid.canPlace(cell: (70, 70), footprint: (2, 2), existing: []),
+               "footprints outside the district are refused")
+        // Old saves migrate: a slot decodes to its old plot origin.
+        let oldSave = Data(#"{"id":"citadel-0","type":"citadel","level":3,"slot":27,"state":"active"}"#.utf8)
+        let migrated = try JSONDecoder().decode(LocalSim.BuildingRec.self, from: oldSave)
+        expect(migrated.cell == CGPoint(x: 62, y: 62), "an old slot-27 save migrates to cell (62,62)")
+        let newSave = Data(#"{"id":"farm-1","type":"farm","level":1,"cell":{"x":58,"y":58},"slot":0,"state":"active"}"#.utf8)
+        let decoded = try JSONDecoder().decode(LocalSim.BuildingRec.self, from: newSave)
+        expect(decoded.cell == CGPoint(x: 58, y: 58), "a new cell save decodes its cell directly")
 
         let corruptURL = root.appendingPathComponent(UUID().uuidString + ".json")
         let corrupt = Data("original damaged save".utf8)

@@ -62,15 +62,18 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["7-day streak"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["+2405/hr"].waitForExistence(timeout: 5))
         capture("city-hud-expanded", app)
-        // Collapse again, then build mode: the plot grid appears and
-        // an empty plot offers the Build sheet (duplicates allowed).
+        // Collapse again, then build mode: the cell grid appears and
+        // an empty cell offers the Build sheet (duplicates allowed).
         app.buttons["city-quest-collapse"].tap()
         app.buttons["city-bar-build"].tap()
-        let plot = app.buttons["city-plot-26"]
+        // Cell (60,62) is empty in the spread seed (west of the
+        // Citadel's 3x3 footprint) — the old slot-26 plot is gone
+        // with the 8x8 lattice (Claude A2.7).
+        let plot = app.buttons["city-cell-60-62"]
         XCTAssertTrue(plot.waitForExistence(timeout: 5))
         capture("city-build-mode", app)
         // Entering build mode zooms to the district fit and scrolls to
-        // the capital (~1s to settle); the plot is off-screen until
+        // the capital (~1s to settle); the cell is off-screen until
         // then (CI run 48310048123: plot 26 at x -107 mid-scroll).
         // Let the scroll settle, then tap directly: polling the frame
         // is too slow to be useful (each AX re-resolve takes ~3.4s in

@@ -381,13 +381,24 @@ struct ResourceView {
     var interpolated: Double { min(cap, amount + ratePerSec * max(0, Date().timeIntervalSince(updatedAt))) }
 }
 
+import Foundation
+import CoreGraphics
+
 struct BuildingView: Identifiable {
     let id: String
     let type: BuildingKey
     var level: Int
-    let slot: Int
+    /// Top-left cell of the building's footprint (world cells).
+    /// Replaces the old 8x8 slot lattice (Claude A2.7).
+    let cell: CGPoint
+    /// Footprint in cells (ThemePack.footprint) — Citadel 3x3, else 2x2.
+    let footprint: CGSize
     var state: String
     var endsAt: Date?
+
+    /// The old slot, for the one place that still needs it: the
+    /// online build API takes a slot (GameState converts).
+    var slot: Int { DistrictGrid.slotForCell((Double(cell.x), Double(cell.y))) }
 }
 
 struct CitySnapshot {

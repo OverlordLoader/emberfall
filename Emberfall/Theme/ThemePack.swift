@@ -184,6 +184,13 @@ struct ThemePack: Decodable {
         return min(b.stages, max(1, 1 + (level - 1) * b.stages / Self.maxBuildingLevel))
     }
 
+    /// Footprint in world cells (Claude A2.7): the Citadel is a 3x3
+    /// keep; every other building is 2x2. Placement, overlap tests
+    /// and ground points all read this — never a slot index.
+    func footprint(_ key: BuildingKey) -> (w: Int, h: Int) {
+        key == .citadel ? (3, 3) : (2, 2)
+    }
+
     // MARK: - Measured sprite ground data (Codex v2 Priority 4)
     //
     // The alpha bounding box of every stage sprite, measured from the

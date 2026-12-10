@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import CoreGraphics
 
 // MARK: - LocalSim
 //
@@ -30,8 +31,44 @@ final class LocalSim: ObservableObject {
         var id: String
         var type: String
         var level: Int
-        var slot: Int
+        /// Top-left cell of the footprint (world cells). The old
+        /// 8x8 slot lattice is gone (Claude A2.7).
+        var cell: CGPoint
         var state: String
+
+        enum CodingKeys: String, CodingKey { case id, type, level, cell, slot, state }
+
+        init(id: String, type: String, level: Int, cell: CGPoint, state: String) {
+            self.id = id; self.type = type; self.level = level; self.cell = cell; self.state = state
+        }
+
+        /// Old saves stored a slot (0..<64); new saves store the cell.
+        /// Decode the cell when present, else migrate the slot through
+        /// its old 2x2 plot origin.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            type = try c.decode(String.self, forKey: .type)
+            level = try c.decode(Int.self, forKey: .level)
+            state = try c.decode(String.self, forKey: .state)
+            if let decoded = try c.decodeIfPresent(CGPoint.self, forKey: .cell) {
+                cell = decoded
+            } else {
+                let slot = try c.decode(Int.self, forKey: .slot)
+                let p = DistrictGrid.plotCell(slot: slot)
+                cell = CGPoint(x: p.x, y: p.y)
+            }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(id, forKey: .id)
+            try c.encode(type, forKey: .type)
+            try c.encode(level, forKey: .level)
+            try c.encode(cell, forKey: .cell)
+            try c.encode(DistrictGrid.slotForCell((Double(cell.x), Double(cell.y))), forKey: .slot)
+            try c.encode(state, forKey: .state)
+        }
     }
     struct QueueRec: Codable, Identifiable {
         var id: String
@@ -125,7 +162,6 @@ final class LocalSim: ObservableObject {
     var onTick: (() -> Void)?
     private var tickSuspended = false
 
-    static let gridSize = 8
     static let wildsSize = 24
     static let cityTile = (x: 12, y: 12)
 
@@ -213,7 +249,7 @@ final class LocalSim: ObservableObject {
         }
         return State(
             resources: resources,
-            buildings: [BuildingRec(id: "citadel-0", type: "citadel", level: 1, slot: 27, state: "active")],
+            buildings: [BuildingRec(id: "citadel-0", type: "citadel", level: 1, cell: CGPoint(x: 62, y: 62), state: "active")],
             buildQueues: [], trainQueues: [], researchQueue: nil,
             troops: troops, research: [],
             commanders: [], pity: cfg.summon.pityEpic,
@@ -353,21 +389,39 @@ final class LocalSim: ObservableObject {
         return max(5, Int(Double(base) * (1.0 - 0.05 * Double(citadel - 1))))
     }
 
+    /// Build or upgrade at a CELL (Claude A2.7): the footprint is
+    /// placed by its top-left cell, not by a slot in the old 8x8
+    /// lattice. An upgrade targets the building whose footprint
+    /// contains the cell; a new building needs a free footprint
+    /// (DistrictGrid.canPlace) inside the district.
     @discardableResult
-    func build(type: BuildingKey, slot: Int) -> Bool {
-        guard (0..<(Self.gridSize * Self.gridSize)).contains(slot),
-              // MATCH 1: exactly ONE building queue. A second build waits.
-              state.buildQueues.count < 1 else { return false }
-        let existing = state.buildings.first { $0.slot == slot }
+    func build(type: BuildingKey, cell: CGPoint) -> Bool {
+        let theme = ThemePack.active
+        let fp = theme.footprint(type)
+        let footprint = (w: Double(fp.w), h: Double(fp.h))
+        let cellD = (x: Double(cell.x), y: Double(cell.y))
+        // MATCH 1: exactly ONE building queue. A second build waits.
+        guard state.buildQueues.count < 1 else { return false }
+        let existing = state.buildings.first { b in
+            let bf = theme.footprint(BuildingKey(rawValue: b.type) ?? .citadel)
+            return DistrictGrid.footprintContains(cell: cellD,
+                                                  origin: (Double(b.cell.x), Double(b.cell.y)),
+                                                  footprint: (Double(bf.w), Double(bf.h)))
+        }
         if let existing {
             guard existing.type == type.rawValue,
                   !state.buildQueues.contains(where: { $0.refId == existing.id }) else { return false }
         } else {
-            // MAP-SPEC §2: producers are duplicable — a second farm in a
-            // free slot is a new building, not an error. Unique structures
-            // stay one-off.
+            // MAP-SPEC §2: producers are duplicable — a second farm on
+            // a free footprint is a new building, not an error. Unique
+            // structures stay one-off.
             guard type.isDuplicable
                 || !state.buildings.contains(where: { $0.type == type.rawValue }) else { return false }
+            let placed = state.buildings.map { b -> (x: Double, y: Double, w: Double, h: Double) in
+                let bf = theme.footprint(BuildingKey(rawValue: b.type) ?? .citadel)
+                return (Double(b.cell.x), Double(b.cell.y), Double(bf.w), Double(bf.h))
+            }
+            guard DistrictGrid.canPlace(cell: cellD, footprint: footprint, existing: placed) else { return false }
         }
         let targetLevel = (existing?.level ?? 0) + 1
         guard let cost = buildCost(type: type, level: targetLevel), canAfford(cost) else { return false }
@@ -380,7 +434,7 @@ final class LocalSim: ObservableObject {
         if let e = existing {
             rec = e
         } else {
-            rec = BuildingRec(id: UUID().uuidString, type: type.rawValue, level: 0, slot: slot, state: "building")
+            rec = BuildingRec(id: UUID().uuidString, type: type.rawValue, level: 0, cell: cell, state: "building")
             state.buildings.append(rec)
         }
         if seconds == 0 {
@@ -963,15 +1017,22 @@ final class LocalSim: ObservableObject {
             state.resources[kind.rawValue]?.ratePerSec = 0
             state.resources[kind.rawValue]?.updatedAt = now
         }
+        // Spread composition (Claude A2.7/D1): the old seed put all
+        // seven producers in slots 0–6 — one diagonal row along the
+        // district's edge, which is why the city read as a grid. The
+        // Citadel holds the centre on its 3x3 footprint; producers
+        // ring it with yards between them (all footprints verified
+        // non-overlapping by DistrictGrid.canPlace in the offline
+        // suite). Cells are footprint origins, not slot indices.
         state.buildings = [
-            BuildingRec(id: "citadel-0", type: "citadel", level: 3, slot: 27, state: "active"),
-            BuildingRec(id: "acc-farm", type: "farm", level: 3, slot: 0, state: "active"),
-            BuildingRec(id: "acc-lumber", type: "lumber", level: 3, slot: 1, state: "active"),
-            BuildingRec(id: "acc-quarry", type: "quarry", level: 2, slot: 2, state: "active"),
-            BuildingRec(id: "acc-goldmint", type: "goldmint", level: 2, slot: 3, state: "active"),
-            BuildingRec(id: "acc-barracks", type: "barracks", level: 3, slot: 4, state: "active"),
-            BuildingRec(id: "acc-academy", type: "academy", level: 4, slot: 5, state: "active"),
-            BuildingRec(id: "acc-walls", type: "walls", level: 2, slot: 6, state: "building"),
+            BuildingRec(id: "citadel-0", type: "citadel", level: 3, cell: CGPoint(x: 62, y: 62), state: "active"),
+            BuildingRec(id: "acc-farm", type: "farm", level: 3, cell: CGPoint(x: 58, y: 58), state: "active"),
+            BuildingRec(id: "acc-lumber", type: "lumber", level: 3, cell: CGPoint(x: 68, y: 58), state: "active"),
+            BuildingRec(id: "acc-quarry", type: "quarry", level: 2, cell: CGPoint(x: 58, y: 66), state: "active"),
+            BuildingRec(id: "acc-goldmint", type: "goldmint", level: 2, cell: CGPoint(x: 68, y: 66), state: "active"),
+            BuildingRec(id: "acc-barracks", type: "barracks", level: 3, cell: CGPoint(x: 60, y: 68), state: "active"),
+            BuildingRec(id: "acc-academy", type: "academy", level: 4, cell: CGPoint(x: 66, y: 68), state: "active"),
+            BuildingRec(id: "acc-walls", type: "walls", level: 2, cell: CGPoint(x: 70, y: 60), state: "building"),
         ]
         state.research = ["iron_tools", "harvest", "tier2_arms"]
         state.buildQueues = [QueueRec(id: "acc-build", kind: "build", refId: "acc-walls",
@@ -1187,8 +1248,12 @@ final class LocalSim: ObservableObject {
         }
         let buildings = state.buildings.map { b -> BuildingView in
             let end = state.buildQueues.first { $0.refId == b.id }?.endsAt
-            return BuildingView(id: b.id, type: BuildingKey(rawValue: b.type) ?? .citadel,
-                                level: b.level, slot: b.slot, state: b.state, endsAt: end)
+            let key = BuildingKey(rawValue: b.type) ?? .citadel
+            let fp = ThemePack.active.footprint(key)
+            return BuildingView(id: b.id, type: key,
+                                level: b.level, cell: b.cell,
+                                footprint: CGSize(width: fp.w, height: fp.h),
+                                state: b.state, endsAt: end)
         }
         var troops: [Int: [TroopType: Int]] = [:]
         for (tierStr, dict) in state.troops {

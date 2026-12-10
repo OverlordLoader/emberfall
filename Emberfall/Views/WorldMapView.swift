@@ -201,9 +201,6 @@ enum WorldMapGeometry {
     /// Projected canvas width (the diamond spans u-v in (-128,128)).
     static let width: CGFloat = 8192
     /// Projected canvas height (u+v in [0,256)).
-    static var projectedHeight: CGFloat { 4096 }
-    /// World height in cells (kept for the fit calculation's shape).
-    static let height: CGFloat = 4096
 
     /// Project a cell coordinate (u,v) onto the isometric canvas.
     static func project(_ p: CGPoint) -> CGPoint {
@@ -271,28 +268,20 @@ enum WorldMapGeometry {
     static var capitalGate: CGPoint { project(capitalGateCell) }
     static var capitalSouthGate: CGPoint { project(capitalSouthGateCell) }
 
-    /// The district is an 8x8 grid of plots (the build grid shows
-    /// these borders, and only in build/move mode). Each plot is 2x2
-    /// cells; the Citadel's footprint spans more (review §4.1: 3x3).
-    /// A plot's cell origin:
-    static func plotCell(slot: Int) -> CGPoint {
-        CGPoint(x: capital.minX + CGFloat(slot % 8) * 2,
-                y: capital.minY + CGFloat(slot / 8) * 2)
-    }
-
-    /// Center of a plot cell, in CELL coordinates (project it to
-    /// draw). The plot is 2x2 cells; its centre is (u+1, v+1).
-    static func cellCenter(slot: Int) -> CGPoint {
-        let o = plotCell(slot: slot)
-        return CGPoint(x: o.x + 1, y: o.y + 1)
-    }
-
     /// Where a building stands, in CELL coordinates (project it to
-    /// draw): halfway between its plot's centre and the front (south)
-    /// corner, so the block rises out of its plot with ground contact.
-    static func cellGround(slot: Int) -> CGPoint {
-        let o = plotCell(slot: slot)
-        return CGPoint(x: o.x + 1.5, y: o.y + 1.5)
+    /// draw): the footprint's centre shifted half a cell toward the
+    /// front (south) corner, so the block rises out of its plot with
+    /// ground contact. DistrictGrid.groundCell is the single source
+    /// of truth — the old slot lattice is gone (Claude A2.7).
+    static func groundPoint(cell: CGPoint, footprint: CGSize) -> CGPoint {
+        let g = DistrictGrid.groundCell(cell: (Double(cell.x), Double(cell.y)),
+                                        footprint: (Double(footprint.width), Double(footprint.height)))
+        return CGPoint(x: g.x, y: g.y)
+    }
+
+    /// Ground point for a building view (cell + footprint).
+    static func groundPoint(for b: BuildingView) -> CGPoint {
+        groundPoint(cell: b.cell, footprint: b.footprint)
     }
 
     /// Display size of a building block: the Citadel is multi-tile,
@@ -346,7 +335,7 @@ final class SceneReceipt: ObservableObject {
     /// actor-isolated property" errors from the nonisolated static).
     @MainActor static func contentHash(for game: GameState) -> Int {
         var h = 0
-        for b in game.snapshot?.buildings ?? [] { h = h &* 31 &+ b.level &+ b.slot }
+        for b in game.snapshot?.buildings ?? [] { h = h &* 31 &+ b.level &+ Int(b.cell.x) &+ Int(b.cell.y) }
         h = h &* 31 &+ game.nodes.count
         h = h &* 31 &+ game.nodes.filter { $0.defeated }.count
         h = h &* 31 &+ game.marches.count
@@ -458,8 +447,8 @@ struct WorldMapCanvas: View {
     /// Tap a building to select it — contextual info, only after
     /// selection (City tab only). When nil the district is one button.
     var onSelectBuilding: ((BuildingView) -> Void)? = nil
-    /// Tap a plot in build mode (City tab only).
-    var onSelectSlot: ((Int) -> Void)? = nil
+    /// Tap an empty cell in build mode (City tab only).
+    var onSelectCell: ((CGPoint) -> Void)? = nil
     /// Camera scale, for level of detail (fine detail hides zoomed out).
     var zoomScale: CGFloat = 1
     /// Camera centre (canvas coords), for marker selection + the receipt.
@@ -499,12 +488,22 @@ struct WorldMapCanvas: View {
 
     /// Buildings in the district, from the live snapshot (8 in the
     /// acceptance realm). Falls back to the 8 types at Lv 1 so the map
-    /// still draws before a snapshot exists.
+    /// still draws before a snapshot exists — same spread cells as
+    /// the acceptance seed (Claude A2.7).
     private var districtBuildings: [BuildingView] {
         if let snap = game.snapshot, !snap.buildings.isEmpty { return snap.buildings }
-        return BuildingKey.allCases.filter { $0 != .watchtower }.enumerated().map { i, key in
-            BuildingView(id: "fallback-\(key.rawValue)", type: key, level: 1,
-                         slot: key == .citadel ? 27 : i, state: "active", endsAt: nil)
+        let fallbackCells: [BuildingKey: CGPoint] = [
+            .citadel: CGPoint(x: 62, y: 62), .farm: CGPoint(x: 58, y: 58),
+            .lumber: CGPoint(x: 68, y: 58), .quarry: CGPoint(x: 58, y: 66),
+            .goldmint: CGPoint(x: 68, y: 66), .barracks: CGPoint(x: 60, y: 68),
+            .academy: CGPoint(x: 66, y: 68), .walls: CGPoint(x: 70, y: 60),
+        ]
+        return BuildingKey.allCases.filter { $0 != .watchtower }.map { key in
+            let fp = ThemePack.active.footprint(key)
+            return BuildingView(id: "fallback-\(key.rawValue)", type: key, level: 1,
+                                cell: fallbackCells[key] ?? CGPoint(x: 56, y: 56),
+                                footprint: CGSize(width: fp.w, height: fp.h),
+                                state: "active", endsAt: nil)
         }
     }
 
@@ -523,12 +522,12 @@ struct WorldMapCanvas: View {
     /// Ground points (projected) for the life layer, keyed by building.
     private func groundPoint(for type: BuildingKey) -> CGPoint? {
         guard let b = districtBuildings.first(where: { $0.type == type }) else { return nil }
-        return WorldMapGeometry.project(WorldMapGeometry.cellGround(slot: b.slot))
+        return WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: b))
     }
 
     private var constructionPoint: CGPoint? {
         guard let b = districtBuildings.first(where: { $0.state == "building" }) else { return nil }
-        return WorldMapGeometry.project(WorldMapGeometry.cellGround(slot: b.slot))
+        return WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: b))
     }
 
     var body: some View {
@@ -583,16 +582,16 @@ struct WorldMapCanvas: View {
         var out: [String: CGRect] = [:]
         out["district"] = WorldMapGeometry.projectedRect(for: WorldMapGeometry.capital)
         if let citadel = districtBuildings.first(where: { $0.type == .citadel }) {
-            let g = WorldMapGeometry.project(WorldMapGeometry.cellGround(slot: citadel.slot))
+            let g = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: citadel))
             let size = WorldMapGeometry.displaySize(type: .citadel, level: citadel.level)
             out["citadel"] = CGRect(x: g.x - size / 2, y: g.y - size, width: size, height: size)
             let others = districtBuildings.filter { $0.type != .citadel }
             if let near = others.min(by: { a, b in
-                let ga = WorldMapGeometry.project(WorldMapGeometry.cellGround(slot: a.slot))
-                let gb = WorldMapGeometry.project(WorldMapGeometry.cellGround(slot: b.slot))
+                let ga = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: a))
+                let gb = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: b))
                 return hypot(ga.x - g.x, ga.y - g.y) < hypot(gb.x - g.x, gb.y - g.y)
             }) {
-                let ng = WorldMapGeometry.project(WorldMapGeometry.cellGround(slot: near.slot))
+                let ng = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: near))
                 let nsize = WorldMapGeometry.displaySize(type: near.type, level: near.level)
                 out["neighbor"] = CGRect(x: ng.x - nsize / 2, y: ng.y - nsize, width: nsize, height: nsize)
             }
@@ -997,7 +996,7 @@ struct WorldMapCanvas: View {
     /// south of the Farm's ground point (projected space).
     private var cropRows: some View {
         guard let farm = districtBuildings.first(where: { $0.type == .farm }) else { return AnyView(EmptyView()) }
-        let g = WorldMapGeometry.project(WorldMapGeometry.cellGround(slot: farm.slot))
+        let g = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: farm))
         return AnyView(ZStack(alignment: .topLeading) {
             ForEach(0..<4, id: \.self) { r in
                 RoundedRectangle(cornerRadius: 4)
@@ -1409,7 +1408,7 @@ struct WorldMapCanvas: View {
     private var districtObjects: [DistrictObject] {
         var objs: [DistrictObject] = []
         for b in districtBuildings {
-            let g = WorldMapGeometry.project(WorldMapGeometry.cellGround(slot: b.slot))
+            let g = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: b))
             let size = WorldMapGeometry.displaySize(type: b.type, level: b.level)
             objs.append(DistrictObject(id: "b-\(b.id)", groundY: g.y,
                                        building: (b, g, size), prop: nil))
@@ -1476,43 +1475,60 @@ struct WorldMapCanvas: View {
         }
     }
 
-    /// The build grid: plot borders show ONLY in build/move mode.
-    /// Tapping a plot selects its building, or offers to build on it.
-    /// Each plot is a 2x2-cell diamond (128x64 projected); the button's
-    /// hit area is the diamond itself (contentShape), so adjacent
-    /// plots' bounding boxes — which overlap — never steal a tap.
+    /// The build grid: cell borders show ONLY in build/move mode.
+    /// The grid is per-CELL (16x16 cells of the capital district),
+    /// not per-plot — placement is free-form on footprints (Claude
+    /// A2.7/D1). Tapping a cell selects the building whose footprint
+    /// contains it, or offers to build on it. Each cell is a
+    /// 64x32-projected diamond; the button's hit area is the diamond
+    /// itself (contentShape), so adjacent cells' bounding boxes —
+    /// which overlap — never steal a tap.
     private var buildGridLayer: some View {
         ZStack(alignment: .topLeading) {
-            ForEach(0..<64, id: \.self) { slot in
-                let o = WorldMapGeometry.plotCell(slot: slot)
-                let top = WorldMapGeometry.project(o)
-                let building = districtBuildings.first { $0.slot == slot }
+            ForEach(0..<256, id: \.self) { i in
+                let u = 56 + i % 16, v = 56 + i / 16
+                let cell = CGPoint(x: u, y: v)
+                let top = WorldMapGeometry.project(cell)
+                let building = districtBuildings.first { b in
+                    let f = b.footprint
+                    return DistrictGrid.footprintContains(cell: (Double(u), Double(v)),
+                                                          origin: (Double(b.cell.x), Double(b.cell.y)),
+                                                          footprint: (Double(f.width), Double(f.height)))
+                }
                 Button(action: {
-                    if let b = building { onSelectBuilding?(b) } else { onSelectSlot?(slot) }
+                    if let b = building { onSelectBuilding?(b) } else { onSelectCell?(cell) }
                 }) {
-                    plotDiamond
+                    cellDiamond
                         .fill((building != nil ? Color(hex: "E9AD51") : Color.white)
                             .opacity(building != nil ? 0.18 : 0.06))
-                        .overlay(plotDiamond.stroke(Color.white.opacity(0.45), lineWidth: 1))
-                        .frame(width: 128, height: 64)
+                        .overlay(cellDiamond.stroke(Color.white.opacity(0.45), lineWidth: 1))
+                        .frame(width: 64, height: 32)
                 }
                 .buttonStyle(.plain)
-                .contentShape(plotDiamond)
-                .offset(x: top.x - 64, y: top.y)
-                .accessibilityIdentifier("city-plot-\(slot)")
+                .contentShape(cellDiamond)
+                .offset(x: top.x - 32, y: top.y)
+                .accessibilityIdentifier("city-cell-\(u)-\(v)")
                 .accessibilityLabel(building.map {
                     "\(ThemePack.active.building($0.type).name), level \($0.level)"
-                } ?? "Empty plot")
+                } ?? "Empty cell")
             }
         }
-        // The ZStack-level identifier hid the per-plot identifiers:
-        // every plot button reported 'city-build-grid' instead of
-        // 'city-plot-<slot>' (CI run 48296964822). The grid needs no
-        // identifier — the plot buttons carry their own.
+        // The ZStack-level identifier hid the per-cell identifiers:
+        // every cell button reported 'city-build-grid' instead of
+        // 'city-cell-<u>-<v>' (CI run 48296964822). The grid needs no
+        // identifier — the cell buttons carry their own.
     }
 
-    /// A 2x2-cell plot as a diamond path (128x64 in its frame).
-    private var plotDiamond: Path {
+    /// One district cell as a diamond path (64x32 in its frame).
+    private var cellDiamond: Path {
+        var p = Path()
+        p.move(to: CGPoint(x: 32, y: 0))
+        p.addLine(to: CGPoint(x: 64, y: 16))
+        p.addLine(to: CGPoint(x: 32, y: 32))
+        p.addLine(to: CGPoint(x: 0, y: 16))
+        p.closeSubpath()
+        return p
+    }
         var p = Path()
         p.move(to: CGPoint(x: 64, y: 0))
         p.addLine(to: CGPoint(x: 128, y: 32))
@@ -1572,7 +1588,7 @@ struct WorldMapCanvas: View {
     /// from its roof apex. The life layer keeps the puffs slight.
     private var chimneyPoints: [CGPoint] {
         districtBuildings.map { b in
-            let g = WorldMapGeometry.project(WorldMapGeometry.cellGround(slot: b.slot))
+            let g = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: b))
             let size = WorldMapGeometry.displaySize(type: b.type, level: b.level)
             return roofApexPoint(for: b.type, level: b.level, ground: g, size: size)
         }
@@ -1581,7 +1597,7 @@ struct WorldMapCanvas: View {
     private var windmillPoint: CGPoint {
         guard let g = groundPoint(for: .lumber),
               let lumber = districtBuildings.first(where: { $0.type == .lumber }) else {
-            // Lumber (slot 1) ground point, isometric: (4160, 1872).
+            // Lumber ground point (cell 68,58), isometric: (4160, 1872).
             return CGPoint(x: 4160, y: 1872)
         }
         let size = WorldMapGeometry.displaySize(type: .lumber, level: lumber.level)
@@ -1596,7 +1612,7 @@ struct WorldMapCanvas: View {
         var points: [CGPoint] = []
         for type in [BuildingKey.citadel, .barracks, .academy] {
             if let b = districtBuildings.first(where: { $0.type == type }) {
-                let g = WorldMapGeometry.project(WorldMapGeometry.cellGround(slot: b.slot))
+                let g = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: b))
                 let size = WorldMapGeometry.displaySize(type: type, level: b.level)
                 points.append(roofApexPoint(for: type, level: b.level, ground: g, size: size))
             }
@@ -1609,7 +1625,7 @@ struct WorldMapCanvas: View {
     }
 
     private var brazierPoint: CGPoint {
-        // Citadel (slot 27) ground point, isometric: (4096, 2032).
+        // Citadel ground point (cell 62,62), isometric: (4096, 2032).
         let c = groundPoint(for: .citadel) ?? CGPoint(x: 4096, y: 2032)
         return CGPoint(x: c.x, y: c.y + 42)
     }
