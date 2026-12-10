@@ -519,6 +519,16 @@ struct WorldMapCanvas: View {
 
     private var undefeatedNodes: [NodeView] { game.nodes.filter { !$0.defeated } }
 
+    /// The life layer's frame rate follows the zoom (Claude A3.1):
+    /// 30fps up close (zoom >= 0.45), 6fps mid-zoom (>= 0.25), off
+    /// when zoomed out — smoke and flags nobody can see must not
+    /// burn frames. Nil = the TimelineView is not drawn at all.
+    private var lifeInterval: Double? {
+        if zoomScale >= 0.45 { return 1 / 30 }
+        if zoomScale >= 0.25 { return 1 / 6 }
+        return nil
+    }
+
     /// Ground points (projected) for the life layer, keyed by building.
     private func groundPoint(for type: BuildingKey) -> CGPoint? {
         guard let b = districtBuildings.first(where: { $0.type == type }) else { return nil }
@@ -533,31 +543,36 @@ struct WorldMapCanvas: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             terrainLayer
-            scatterLayer
+            districtTapDiamond
+            districtBase
+            worldObjectsLayer
+            districtFront
+            if buildMode { buildGridLayer }
             regionLabelsLayer
-            resourceNodesLayer
-            districtLayer
-            brazierProp
-            densNodesLayer
             // Animated life sits above the static world and never eats
             // taps: smoke, flags, windmill, saw blade, brazier flame,
             // dust, workers, patrols, marching dots, drifting clouds,
             // river shimmer and pond glint.
             // A static frame proves nothing — this layer is what moves.
-            TimelineView(.animation(minimumInterval: 1 / 30)) { timeline in
-                WorldMapLife(t: timeline.date.timeIntervalSinceReferenceDate,
-                             chimneys: chimneyPoints, windmill: windmillPoint,
-                             flags: flagPoints, brazier: brazierPoint,
-                             dust: constructionPoint, scaffold: constructionPoint,
-                             farm: groundPoint(for: .farm), lumber: groundPoint(for: .lumber),
-                             quarry: groundPoint(for: .quarry), goldmint: groundPoint(for: .goldmint),
-                             barracks: groundPoint(for: .barracks), academy: groundPoint(for: .academy),
-                             citadel: groundPoint(for: .citadel),
-                             patrolRoad: patrolRoad, fencePatrol: fencePatrol,
-                             marches: marchDots,
-                             river: riverBand, pond: pondPoint)
+            // Zoom gate (Claude A3.1): 30fps up close, 6fps mid-zoom,
+            // off when zoomed out — the life layer must not burn
+            // frames nobody can see.
+            if let interval = lifeInterval {
+                TimelineView(.animation(minimumInterval: interval)) { timeline in
+                    WorldMapLife(t: timeline.date.timeIntervalSinceReferenceDate,
+                                 chimneys: chimneyPoints, windmill: windmillPoint,
+                                 flags: flagPoints, brazier: brazierPoint,
+                                 dust: constructionPoint, scaffold: constructionPoint,
+                                 farm: groundPoint(for: .farm), lumber: groundPoint(for: .lumber),
+                                 quarry: groundPoint(for: .quarry), goldmint: groundPoint(for: .goldmint),
+                                 barracks: groundPoint(for: .barracks), academy: groundPoint(for: .academy),
+                                 citadel: groundPoint(for: .citadel),
+                                 patrolRoad: patrolRoad, fencePatrol: fencePatrol,
+                                 marches: marchDots,
+                                 river: riverBand, pond: pondPoint)
+                }
+                .allowsHitTesting(false)
             }
-            .allowsHitTesting(false)
             dayTint
         }
         .frame(width: WorldMapGeometry.width, height: WorldMapGeometry.projectedHeight)
@@ -786,13 +801,27 @@ struct WorldMapCanvas: View {
             }
             return p
         }
-        context.fill(wobbledBand(halfWidth: 46, seed: 71), with: .color(Color(hex: "5B4A3C").opacity(0.45)))
-        context.fill(wobbledBand(halfWidth: 30, seed: 72), with: .color(Color(hex: "2F6F8F")))
-        // Lighter streaks along the flow.
+        // The river tapers at both ends (Claude A2.12): the bands
+        // fill with a horizontal gradient — transparent at the ends,
+        // full in the middle 70% — so the river fades into the
+        // terrain instead of hard-cutting at the world edge.
+        func taperedFill(_ path: Path, color: Color) {
+            let g = Gradient(stops: [
+                .init(color: color.opacity(0), location: 0),
+                .init(color: color, location: 0.15),
+                .init(color: color, location: 0.85),
+                .init(color: color.opacity(0), location: 1),
+            ])
+            context.fill(path, with: .linearGradient(g, startPoint: a, endPoint: b))
+        }
+        taperedFill(wobbledBand(halfWidth: 46, seed: 71), color: Color(hex: "5B4A3C").opacity(0.45))
+        taperedFill(wobbledBand(halfWidth: 30, seed: 72), color: Color(hex: "2F6F8F"))
+        // Lighter streaks along the flow, shortened to the middle
+        // 80% so they fade with the banks.
         for dy in [-10.0, 10.0] as [CGFloat] {
             var streak = Path()
             for i in 0...n {
-                let f = CGFloat(i) / CGFloat(n)
+                let f = 0.1 + 0.8 * CGFloat(i) / CGFloat(n)
                 let pt = CGPoint(x: a.x + (b.x - a.x) * f, y: a.y + dy + wobbleHash(73, i) * 8)
                 if i == 0 { streak.move(to: pt) } else { streak.addLine(to: pt) }
             }
@@ -1046,47 +1075,28 @@ struct WorldMapCanvas: View {
         return CGPoint(x: rect.minX + fx * rect.width, y: rect.minY + fy * rect.height)
     }
 
-    private var scatterLayer: some View {
-        ZStack(alignment: .topLeading) {
-            // Frost pines + snow rocks along the dens border (kept out
-            // of the middle so they never cover a march node).
-            scatterRing(in: WorldMapGeometry.frostDens, count: 12, kinds: [.pine, .snowRock])
-            // Frostfront: pines and snow rocks everywhere.
-            scatterFull(in: WorldMapGeometry.frostfront, count: 10, kinds: [.pine, .snowRock])
-            // Alliance territory: ember oaks, blossom, fences, bushes.
-            scatterFull(in: WorldMapGeometry.alliance, count: 10, kinds: [.oak, .blossom, .bush, .fence])
-            // Thaw War: burnt trees and basalt rock.
-            scatterFull(in: WorldMapGeometry.thawWar, count: 10, kinds: [.burnt, .basalt])
-            // Wilds band between districts: mixed.
-            scatterFull(in: CGRect(x: 72, y: 48, width: 8, height: 32), count: 6, kinds: [.pine, .bush, .grass])
-            scatterFull(in: CGRect(x: 8, y: 8, width: 40, height: 24), count: 8, kinds: [.pine, .oak, .bush])
-        }
-    }
-
-    private enum ScatterKind { case pine, oak, burnt, blossom, basalt, snowRock, bush, grass, fence, fenceV }
-
+    /// Scatter points as data (Claude A2.9): the wilds scatter is
+    /// assembled into the global depth sort, so these return
+    /// (kind, point) pairs instead of views. Same deterministic
+    /// hashes as before — the world does not reshuffle.
     /// Props only in the border band of the rect (middle stays clear
     /// for tappable content).
-    private func scatterRing(in rect: CGRect, count: Int, kinds: [ScatterKind]) -> some View {
-        ZStack(alignment: .topLeading) {
-            ForEach(0..<count, id: \.self) { i in
-                let p = scatterHash(i * 17 + 3, in: rect)
-                // Keep the middle clear: push border-band points outward.
-                let cx = rect.midX, cy = rect.midY
-                let dx = (p.x - cx) / max(1, rect.width / 2), dy = (p.y - cy) / max(1, rect.height / 2)
-                let m = max(abs(dx), abs(dy))
-                let q: CGPoint = m > 0.55 ? p : CGPoint(
-                    x: cx + dx * rect.width * 0.48, y: cy + dy * rect.height * 0.48)
-                scatterProp(kinds[i % kinds.count], at: q)
-            }
+    private func scatterRingPoints(in rect: CGRect, count: Int, kinds: [ScatterKind]) -> [(kind: ScatterKind, point: CGPoint)] {
+        (0..<count).map { i in
+            let p = scatterHash(i * 17 + 3, in: rect)
+            // Keep the middle clear: push border-band points outward.
+            let cx = rect.midX, cy = rect.midY
+            let dx = (p.x - cx) / max(1, rect.width / 2), dy = (p.y - cy) / max(1, rect.height / 2)
+            let m = max(abs(dx), abs(dy))
+            let q: CGPoint = m > 0.55 ? p : CGPoint(
+                x: cx + dx * rect.width * 0.48, y: cy + dy * rect.height * 0.48)
+            return (kinds[i % kinds.count], q)
         }
     }
 
-    private func scatterFull(in rect: CGRect, count: Int, kinds: [ScatterKind]) -> some View {
-        ZStack(alignment: .topLeading) {
-            ForEach(0..<count, id: \.self) { i in
-                scatterProp(kinds[i % kinds.count], at: scatterHash(i * 29 + 11, in: rect))
-            }
+    private func scatterFullPoints(in rect: CGRect, count: Int, kinds: [ScatterKind]) -> [(kind: ScatterKind, point: CGPoint)] {
+        (0..<count).map { i in
+            (kinds[i % kinds.count], scatterHash(i * 29 + 11, in: rect))
         }
     }
 
@@ -1200,11 +1210,14 @@ struct WorldMapCanvas: View {
     }
 
     /// A locked region: greyed out, lock icon, requirement — never a
-    /// dead button, just the expansion order stated on the map.
+    /// dead button, just the expansion order stated on the map. The
+    /// shape is the region's projected DIAMOND (Claude A2.10): the
+    /// old axis-aligned RoundedRectangle bbox was 2x the diamond's
+    /// area and greyed out live terrain.
     private func lockedRegion(for stage: WorldMapExpansion.Stage, in rect: CGRect) -> some View {
         let bounds = WorldMapGeometry.projectedRect(for: rect)
         return ZStack {
-            RoundedRectangle(cornerRadius: 16)
+            DiamondShape()
                 .fill(Color.black.opacity(0.45))
                 .frame(width: bounds.width, height: bounds.height)
             VStack(spacing: 6) {
@@ -1223,22 +1236,21 @@ struct WorldMapCanvas: View {
 
     // MARK: - Near-wilds resource nodes (markers, not buttons)
 
-    private var resourceNodesLayer: some View {
-        ZStack(alignment: .topLeading) {
-            ForEach(Array(resourceNodes.enumerated()), id: \.offset) { _, node in
-                let p = WorldMapGeometry.project(node.point)
-                VStack(spacing: 2) {
-                    ZStack {
-                        Circle().fill(node.color).frame(width: 52, height: 52)
-                            .overlay(Circle().stroke(Color(hex: "2E1B0E"), lineWidth: 3))
-                        Image(systemName: node.icon).font(.title3).foregroundColor(.white)
-                    }
-                    Text(node.name).font(.caption2).bold().foregroundColor(.white)
-                        .shadow(color: .black.opacity(0.7), radius: 2)
-                }
-                .offset(x: p.x - 26, y: p.y - 52)
+    /// One resource-node marker (Claude A2.9): drawn inside the
+    /// global depth sort, so it sorts against trees, buildings and
+    /// dens by ground Y like everything else.
+    private func resourceNodeMarker(_ node: (name: String, icon: String, color: Color, point: CGPoint)) -> some View {
+        let p = WorldMapGeometry.project(node.point)
+        return VStack(spacing: 2) {
+            ZStack {
+                Circle().fill(node.color).frame(width: 52, height: 52)
+                    .overlay(Circle().stroke(Color(hex: "2E1B0E"), lineWidth: 3))
+                Image(systemName: node.icon).font(.title3).foregroundColor(.white)
             }
+            Text(node.name).font(.caption2).bold().foregroundColor(.white)
+                .shadow(color: .black.opacity(0.7), radius: 2)
         }
+        .offset(x: p.x - 26, y: p.y - 52)
     }
 
     /// Near-wilds resource nodes, in cell coordinates (projected by
@@ -1278,8 +1290,8 @@ struct WorldMapCanvas: View {
     /// 48310048123: a district tap whose centre is off-screen
     /// misses). The small central marker existed for that reason; the
     /// polygon replaces it because the district itself is the target.
-    private var districtLayer: some View {
-        ZStack(alignment: .topLeading) {
+    @ViewBuilder
+    private var districtTapDiamond: some View {
             // Hit priority (v2 Priority 5): building -> POI ->
             // owned ground. The district diamond sits BELOW the
             // district content, so a tap on a building reaches the
@@ -1304,8 +1316,6 @@ struct WorldMapCanvas: View {
                     .accessibilityLabel("Capital district — open your city")
                     .accessibilityAddTraits(.isButton)
             }
-            districtContent
-        }
     }
 
     /// A diamond (the projected shape of a cell rect) as a Shape —
@@ -1319,15 +1329,6 @@ struct WorldMapCanvas: View {
             p.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
             p.closeSubpath()
             return p
-        }
-    }
-
-    private var districtContent: some View {
-        ZStack(alignment: .topLeading) {
-            districtBase
-            districtObjectsLayer
-            districtFront
-            if buildMode { buildGridLayer }
         }
     }
 
@@ -1405,6 +1406,96 @@ struct WorldMapCanvas: View {
         let prop: (kind: ScatterKind, point: CGPoint)?
     }
 
+    /// One object in the global depth sort (Claude A2.9): scatter
+    /// props, district objects, resource nodes, dens nodes, the
+    /// brazier and the farm crop rows all draw in ONE ground-Y-sorted
+    /// layer, so a tree south of the Citadel overlaps it and a den
+    /// north of a farm sits behind it. Only the district fences keep
+    /// their far/near split (districtBase / districtFront) and the
+    /// build grid stays on top in build mode.
+    private struct WorldObject: Identifiable {
+        let id: String
+        let groundY: CGFloat
+        enum Kind {
+            case scatter(kind: ScatterKind, point: CGPoint)
+            case district(DistrictObject)
+            case resource(index: Int)
+            case dens(NodeView)
+            case brazier
+            case crops
+        }
+        let kind: Kind
+    }
+
+    private var worldObjects: [WorldObject] {
+        var objs: [WorldObject] = []
+        // Wilds scatter (was scatterLayer): same deterministic points.
+        let scatterSpecs: [(rect: CGRect, count: Int, kinds: [ScatterKind], ring: Bool)] = [
+            (WorldMapGeometry.frostDens, 12, [.pine, .snowRock], true),
+            (WorldMapGeometry.frostfront, 10, [.pine, .snowRock], false),
+            (WorldMapGeometry.alliance, 10, [.oak, .blossom, .bush, .fence], false),
+            (WorldMapGeometry.thawWar, 10, [.burnt, .basalt], false),
+            (CGRect(x: 72, y: 48, width: 8, height: 32), 6, [.pine, .bush, .grass], false),
+            (CGRect(x: 8, y: 8, width: 40, height: 24), 8, [.pine, .oak, .bush], false),
+        ]
+        for (si, spec) in scatterSpecs.enumerated() {
+            let pts = spec.ring ? scatterRingPoints(in: spec.rect, count: spec.count, kinds: spec.kinds)
+                                : scatterFullPoints(in: spec.rect, count: spec.count, kinds: spec.kinds)
+            for (pi, pt) in pts.enumerated() {
+                objs.append(WorldObject(id: "s-\(si)-\(pi)",
+                                        groundY: WorldMapGeometry.project(pt.point).y,
+                                        kind: .scatter(kind: pt.kind, point: pt.point)))
+            }
+        }
+        // District objects (buildings + border props).
+        for obj in districtObjects {
+            objs.append(WorldObject(id: obj.id, groundY: obj.groundY, kind: .district(obj)))
+        }
+        // Near-wilds resource nodes.
+        for (i, node) in resourceNodes.enumerated() {
+            objs.append(WorldObject(id: "r-\(i)",
+                                    groundY: WorldMapGeometry.project(node.point).y,
+                                    kind: .resource(index: i)))
+        }
+        // Frost dens nodes.
+        for node in game.nodes {
+            let p = WorldMapGeometry.project(densPoint(gridX: node.x, gridY: node.y))
+            objs.append(WorldObject(id: "n-\(node.id)", groundY: p.y, kind: .dens(node)))
+        }
+        // Brazier in front of the Citadel.
+        objs.append(WorldObject(id: "brazier", groundY: brazierPoint.y, kind: .brazier))
+        // Farm crop rows, south of the farm — wired here (was dead code).
+        if let g = groundPoint(for: .farm) {
+            objs.append(WorldObject(id: "crops", groundY: g.y + 60, kind: .crops))
+        }
+        return objs.sorted { $0.groundY < $1.groundY }
+    }
+
+    private var worldObjectsLayer: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(worldObjects) { obj in
+                switch obj.kind {
+                case .scatter(let kind, let point):
+                    scatterProp(kind, at: point)
+                case .district(let d):
+                    if let b = d.building {
+                        buildingView(b.view, ground: b.ground, size: b.size)
+                    } else if let pr = d.prop {
+                        scatterProp(pr.kind, at: pr.point)
+                    }
+                case .resource(let i):
+                    resourceNodeMarker(resourceNodes[i])
+                case .dens(let node):
+                    densNodeButton(node)
+                case .brazier:
+                    brazierProp
+                case .crops:
+                    cropRows
+                }
+            }
+        }
+    }
+
     private var districtObjects: [DistrictObject] {
         var objs: [DistrictObject] = []
         for b in districtBuildings {
@@ -1429,18 +1520,6 @@ struct WorldMapCanvas: View {
                                        building: nil, prop: (kind, q)))
         }
         return objs.sorted { $0.groundY < $1.groundY }
-    }
-
-    private var districtObjectsLayer: some View {
-        ZStack(alignment: .topLeading) {
-            ForEach(districtObjects) { obj in
-                if let b = obj.building {
-                    buildingView(b.view, ground: b.ground, size: b.size)
-                } else if let pr = obj.prop {
-                    scatterProp(pr.kind, at: pr.point)
-                }
-            }
-        }
     }
 
     @ViewBuilder
@@ -1540,34 +1619,33 @@ struct WorldMapCanvas: View {
 
     // MARK: - Frost dens nodes (live march targets)
 
-    private var densNodesLayer: some View {
-        ZStack(alignment: .topLeading) {
-            ForEach(game.nodes) { node in
-                let point = WorldMapGeometry.project(densPoint(gridX: node.x, gridY: node.y))
-                Button(action: { selectedNode = node }) {
-                    ZStack {
-                        Circle()
-                            .fill(node.defeated ? Color.gray : Color(hex: "7DD3FC"))
-                            .frame(width: 44, height: 44)
-                            .overlay(Circle().stroke(Color(hex: "2E1B0E"), lineWidth: 3))
-                        Image(systemName: node.defeated ? "checkmark" : "snowflake")
-                            .font(.system(size: 20)).foregroundColor(.white)
-                        Text("Lv \(node.level)")
-                            .font(.caption2).bold().foregroundColor(.white)
-                            .padding(.horizontal, 5).padding(.vertical, 2)
-                            .background(Color(hex: "0C4A6E")).cornerRadius(6)
-                            .offset(x: 14, y: -18)
-                    }
-                    .frame(width: 56, height: 56)
-                }
-                .buttonStyle(.plain)
-                .disabled(node.defeated)
-                .opacity(node.defeated ? 0.5 : 1)
-                .offset(x: point.x - 28, y: point.y - 28)
-                .accessibilityIdentifier("worldmap-node-\(node.id)")
-                .accessibilityLabel("\(node.name), level \(node.level)\(node.defeated ? ", cleared" : "")")
+    /// One dens node button (Claude A2.9): drawn inside the global
+    /// depth sort, so it sorts against trees, buildings and resource
+    /// nodes by ground Y like everything else.
+    private func densNodeButton(_ node: NodeView) -> some View {
+        let point = WorldMapGeometry.project(densPoint(gridX: node.x, gridY: node.y))
+        return Button(action: { selectedNode = node }) {
+            ZStack {
+                Circle()
+                    .fill(node.defeated ? Color.gray : Color(hex: "7DD3FC"))
+                    .frame(width: 44, height: 44)
+                    .overlay(Circle().stroke(Color(hex: "2E1B0E"), lineWidth: 3))
+                Image(systemName: node.defeated ? "checkmark" : "snowflake")
+                    .font(.system(size: 20)).foregroundColor(.white)
+                Text("Lv \(node.level)")
+                    .font(.caption2).bold().foregroundColor(.white)
+                    .padding(.horizontal, 5).padding(.vertical, 2)
+                    .background(Color(hex: "0C4A6E")).cornerRadius(6)
+                    .offset(x: 14, y: -18)
             }
+            .frame(width: 56, height: 56)
         }
+        .buttonStyle(.plain)
+        .disabled(node.defeated)
+        .opacity(node.defeated ? 0.5 : 1)
+        .offset(x: point.x - 28, y: point.y - 28)
+        .accessibilityIdentifier("worldmap-node-\(node.id)")
+        .accessibilityLabel("\(node.name), level \(node.level)\(node.defeated ? ", cleared" : "")")
     }
 
     // MARK: - Animated life (positions, fed to the TimelineView layer)
@@ -2130,9 +2208,9 @@ struct TroopFigure: View {
 // §2/§3: the Batch 1 sprite IS the stage-1 building. The sprite
 // changes at Lv 3 and Lv 5 (buildingSprite maps level -> stage 1..3)
 // and the block grows with level, so an upgrade is visible on the
-// map. The sprite carries its own ground shadow (art brief), so no
-// extra shadow is drawn when it loads; the flat geometry below is
-// the fallback when the art is missing. The roof colour in the
+// map. The sprite path draws a light contact shadow (0.20 — the
+// fallback's is 0.35, and some sprites carry a baked shadow disc);
+// the flat geometry below is the fallback when the art is missing. The roof colour in the
 // fallback marks the same milestones: wood (Lv 1-2), ember (Lv 3-4),
 // gold (Lv 5). The Citadel is bigger: a multi-tile footprint.
 // No name is printed under the block in normal play — building info
@@ -2160,19 +2238,29 @@ struct BuildingBlock: View {
             let alpha = theme.buildingAlpha(key, level: level)
             let pivotShift = (1 - alpha.maxY) * size
             ZStack(alignment: .topLeading) {
-                Image(sprite).resizable().scaledToFit()
-                    .frame(width: size, height: size)
-                // Tiny level pip (up close only — no large names in play).
-                if showLevel && level > 1 {
-                    Text("Lv \(level)")
-                        .font(.caption2).bold().foregroundColor(.white)
-                        .padding(.horizontal, 4).padding(.vertical, 1)
-                        .background(Color(hex: "2E1B0E").opacity(0.8)).cornerRadius(5)
-                        .offset(x: size * 0.62, y: 0)
+                // Contact shadow (Claude A2.5): the sprite path had
+                // none — only the fallback did — so sprites floated.
+                // 0.20, lighter than the fallback's 0.35, because
+                // some sprites (farm) carry a baked shadow disc.
+                Ellipse().fill(Color.black.opacity(0.20))
+                    .frame(width: size * 1.05, height: size * 0.24)
+                    .offset(x: -size * 0.025, y: size * 0.76)
+                ZStack(alignment: .topLeading) {
+                    Image(sprite).resizable().scaledToFit()
+                        .frame(width: size, height: size)
+                    // Tiny level pip (up close only — no large names in play).
+                    if showLevel && level > 1 {
+                        Text("Lv \(level)")
+                            .font(.caption2).bold().foregroundColor(.white)
+                            .padding(.horizontal, 4).padding(.vertical, 1)
+                            .background(Color(hex: "2E1B0E").opacity(0.8)).cornerRadius(5)
+                            .offset(x: size * 0.62, y: 0)
+                    }
                 }
+                .frame(width: size, height: size)
+                .offset(y: pivotShift)
             }
             .frame(width: size, height: size)
-            .offset(y: pivotShift)
         } else {
             fallbackBlock(theme: theme)
         }
