@@ -77,8 +77,12 @@ final class EmberfallUITests: XCTestCase {
         // fix 10).
         // (1) Wait for the world renderer/camera: the Citadel exists
         // AND is hittable — the canvas has drawn and the camera has
-        // settled on the capital.
+        // settled on the capital. Gate on the scene receipt and a
+        // stable frame, not just hittable: a hittable-but-moving
+        // Citadel takes the tap to the wrong cell (CI 48482726332).
         let citadel = app.buttons["worldmap-building-citadel"]
+        waitForSceneReady(app, receiptId: "citymap-scene-receipt")
+        waitForMapReady(app, citadel)
         XCTAssertTrue(citadel.waitForExistence(timeout: 15),
                       "the canvas Citadel must exist once the world renderer is ready")
         XCTAssertTrue(waitForHittable(citadel, timeout: 20),
@@ -115,6 +119,49 @@ final class EmberfallUITests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         }
         return element.isHittable
+    }
+
+    /// Render gate: wait until the scene receipt reports ready — the
+    /// canvas has drawn and the camera has settled. Hittable alone is
+    /// not enough: the Citadel can be hittable while the camera is
+    /// still animating, and the tap then lands on ground that has
+    /// moved under it (CI 48482726332 — Citadel hittable, tap
+    /// synthesized, no sheet, receipt gen=0 not-ready).
+    private func waitForSceneReady(_ app: XCUIApplication, receiptId: String, timeout: TimeInterval = 20) {
+        let receipt = app.descendants(matching: .any)[receiptId]
+        XCTAssertTrue(receipt.waitForExistence(timeout: timeout),
+                      "scene receipt \(receiptId) must exist")
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if (receipt.value as? String) == "ready" { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTFail("scene never became ready (\(receiptId)): \(receipt.label)")
+    }
+
+    /// Render gate: wait until the element is hittable AND its frame
+    /// is stable across two polls — the camera has stopped moving.
+    /// A hittable-but-moving element takes the tap to the wrong cell.
+    private func waitForMapReady(_ app: XCUIApplication, _ element: XCUIElement, timeout: TimeInterval = 20) {
+        XCTAssertTrue(element.waitForExistence(timeout: timeout),
+                      "map element must exist (camera/render gate)")
+        let end = Date().addingTimeInterval(timeout)
+        var lastFrame: CGRect?
+        var stablePolls = 0
+        while Date() < end {
+            if element.isHittable {
+                let frame = element.frame
+                if let last = lastFrame, last == frame {
+                    stablePolls += 1
+                    if stablePolls >= 2 { return }
+                } else {
+                    stablePolls = 0
+                }
+                lastFrame = frame
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        XCTFail("map element never became hittable with a stable frame (camera/render gate)")
     }
 
     private func capture(_ name: String, _ app: XCUIApplication) {
