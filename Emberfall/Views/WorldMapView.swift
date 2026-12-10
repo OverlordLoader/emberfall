@@ -491,6 +491,111 @@ final class SceneReceipt: ObservableObject {
 }
 
 /// The world map canvas: terrain, regions, city district, nodes,
+/// The terrain detail Canvas as its own view (see WorldMapCanvas
+/// terrainLayer): its only inputs are the values the detail actually
+/// depends on, so camera-animation frames (zoomScale/cameraCenter
+/// changing every frame) do not re-invoke the draw closure. The dots
+/// branch takes a precomputed Bool, not the zoom — it flips once when
+/// the animation crosses 0.45 instead of redrawing every frame.
+struct TerrainDetailCanvas: View {
+    var visibleWorldRect: CGRect
+    var showDots: Bool
+    var debugGrid: Bool
+    var receipt: SceneReceipt?
+    var contentRevision: Int
+    var assetsLoaded: Bool
+
+    var body: some View {
+        Canvas { context, _ in
+            // Terrain detail, culled to the settled visible rect + a
+            // one-chunk prefetch ring.
+            let drawnChunks = drawTerrainDetail(&context)
+            // Debug grid overlay only (launch arg --debug-grid).
+            if debugGrid { drawDebugGrid(&context) }
+            // Scene receipt: which chunks were drawn, for this content.
+            receipt?.noteTerrainDrawn(chunkIDs: drawnChunks, revision: contentRevision,
+                                      assetsLoaded: assetsLoaded)
+        }
+        .frame(width: WorldMapGeometry.width, height: WorldMapGeometry.projectedHeight)
+    }
+
+    private func drawTerrainDetail(_ context: inout GraphicsContext) -> [String] {
+        let chunks = TerrainField.chunksIntersecting(canvasRect: (
+            x: Double(visibleWorldRect.minX), y: Double(visibleWorldRect.minY),
+            width: Double(visibleWorldRect.width), height: Double(visibleWorldRect.height)))
+        for id in chunks {
+            let parts = id.dropFirst().split(separator: "-")
+            guard parts.count == 2, let cx = Int(parts[0]), let cy = Int(parts[1]) else { continue }
+            for k in 0..<2 {
+                let hx = TerrainField.variationHash(cx, cy, k * 2)
+                let hy = TerrainField.variationHash(cx, cy, k * 2 + 1)
+                let cell = CGPoint(x: CGFloat(cx * 16) + CGFloat(hx * 16),
+                                   y: CGFloat(cy * 16) + CGFloat(hy * 16))
+                let biome = TerrainField.biomeAt(u: Int(cell.x), v: Int(cell.y))
+                let (color, opacity): (String, Double) = {
+                    switch biome {
+                    case .earth: return (k == 0 ? "A97E52" : "C79A67", 0.10 + 0.06 * TerrainField.variationHash(cx, cy, k + 10))
+                    case .grass: return ("71864A", 0.10)
+                    case .ice: return ("FFFFFF", 0.10)
+                    case .snow: return (k == 0 ? "FFFFFF" : "C9D8E8", 0.12)
+                    }
+                }()
+                let rx = 3 + CGFloat(TerrainField.variationHash(cx, cy, k + 20)) * 3
+                let ry = 2 + CGFloat(TerrainField.variationHash(cx, cy, k + 30)) * 2
+                context.fill(wobbledCellEllipse(at: cell, radiusX: rx, radiusY: ry, seed: cx * 100 + cy * 10 + k),
+                             with: .color(Color(hex: color).opacity(opacity)))
+            }
+            if showDots {
+                for k in 0..<6 {
+                    let hx = TerrainField.variationHash(cx, cy, 100 + k)
+                    let hy = TerrainField.variationHash(cx, cy, 120 + k)
+                    let cell = CGPoint(x: CGFloat(cx * 16) + CGFloat(hx * 16),
+                                       y: CGFloat(cy * 16) + CGFloat(hy * 16))
+                    let p = WorldMapGeometry.project(cell)
+                    let dotColor: String = {
+                        switch TerrainField.biomeAt(u: Int(cell.x), v: Int(cell.y)) {
+                        case .earth: return "6B4E36"
+                        case .grass: return "5E6E46"
+                        case .ice: return "FFFFFF"
+                        case .snow: return "B9C9DB"
+                        }
+                    }()
+                    context.fill(Path(ellipseIn: CGRect(x: p.x - 2, y: p.y - 1, width: 4, height: 2)),
+                                 with: .color(Color(hex: dotColor).opacity(0.5)))
+                }
+            }
+        }
+        return chunks
+    }
+
+    /// Debug grid overlay (launch arg --debug-grid): diamond outlines
+    /// for the visible cells only. Never in normal play.
+    private func drawDebugGrid(_ context: inout GraphicsContext) {
+        let corners = [
+            WorldMapGeometry.unproject(CGPoint(x: visibleWorldRect.minX, y: visibleWorldRect.minY)),
+            WorldMapGeometry.unproject(CGPoint(x: visibleWorldRect.maxX, y: visibleWorldRect.minY)),
+            WorldMapGeometry.unproject(CGPoint(x: visibleWorldRect.maxX, y: visibleWorldRect.maxY)),
+            WorldMapGeometry.unproject(CGPoint(x: visibleWorldRect.minX, y: visibleWorldRect.maxY)),
+        ]
+        let us = corners.map(\.x), vs = corners.map(\.y)
+        let u0 = max(0, Int(us.min()!.rounded(.down))), u1 = min(127, Int(us.max()!.rounded(.up)))
+        let v0 = max(0, Int(vs.min()!.rounded(.down))), v1 = min(127, Int(vs.max()!.rounded(.up)))
+        guard u0 <= u1, v0 <= v1 else { return }
+        for v in v0...v1 {
+            for u in u0...u1 {
+                let top = WorldMapGeometry.project(CGPoint(x: CGFloat(u), y: CGFloat(v)))
+                var diamond = Path()
+                diamond.move(to: top)
+                diamond.addLine(to: CGPoint(x: top.x + 32, y: top.y + 16))
+                diamond.addLine(to: CGPoint(x: top.x, y: top.y + 32))
+                diamond.addLine(to: CGPoint(x: top.x - 32, y: top.y + 16))
+                diamond.closeSubpath()
+                context.stroke(diamond, with: .color(.white.opacity(0.35)), lineWidth: 1)
+            }
+        }
+    }
+}
+
 /// roads, scatter and the animated life layer. Rendered at world
 /// size on the tilted plane; the parent (CityView / MapView) scales
 /// it for the camera.
@@ -796,18 +901,24 @@ struct WorldMapCanvas: View {
     /// rendered at every zoom. The base land tiles cover the whole
     /// world rect, so there is no snow background to show anywhere
     /// inside the canvas.
+    /// The terrain detail Canvas, extracted into its own view so its
+    /// inputs are only the values the detail actually depends on
+    /// (visible rect, dots on/off, debug grid, receipt, revision).
+    /// Before the extraction the Canvas closure captured the whole
+    /// WorldMapCanvas (via `zoomScale` for the dots branch), so every
+    /// camera-animation frame re-invoked the draw closure and redrew
+    /// ~128 wobbled ellipses — stretching the 0.6s preset animation to
+    /// many seconds on the simulator and failing the worldmap render
+    /// gate (district frame never stable, CI 48555637507 and
+    /// 48573558882 attempt 1). Now zoomScale changes during the
+    /// animation do not invalidate the Canvas: it redraws only when
+    /// the dots flip (one crossing of 0.45), the settled rect moves,
+    /// or the content revision changes.
     private var terrainLayer: some View {
-        Canvas { context, _ in
-            // Terrain detail, culled to the settled visible rect + a
-            // one-chunk prefetch ring.
-            let drawnChunks = drawTerrainDetail(&context)
-            // Debug grid overlay only (launch arg --debug-grid).
-            if debugGrid { drawDebugGrid(&context) }
-            // Scene receipt: which chunks were drawn, for this content.
-            receipt?.noteTerrainDrawn(chunkIDs: drawnChunks, revision: contentRevision,
-                                      assetsLoaded: requiredAssetsLoaded)
-        }
-        .frame(width: WorldMapGeometry.width, height: WorldMapGeometry.projectedHeight)
+        TerrainDetailCanvas(visibleWorldRect: visibleWorldRect, showDots: showDetail,
+                            debugGrid: debugGrid, receipt: receipt,
+                            contentRevision: contentRevision,
+                            assetsLoaded: requiredAssetsLoaded)
     }
 
     /// Render one terrain op as a normal-sized layer: the path is
@@ -1237,82 +1348,6 @@ struct WorldMapCanvas: View {
     /// (coherent coverage, not a periodic pattern) and fine ground
     /// detail only up close (projected-size LOD). Returns the chunk
     /// ids drawn, for the scene receipt.
-    private func drawTerrainDetail(_ context: inout GraphicsContext) -> [String] {
-        let chunks = TerrainField.chunksIntersecting(canvasRect: (
-            x: Double(visibleWorldRect.minX), y: Double(visibleWorldRect.minY),
-            width: Double(visibleWorldRect.width), height: Double(visibleWorldRect.height)))
-        for id in chunks {
-            let parts = id.dropFirst().split(separator: "-")
-            guard parts.count == 2, let cx = Int(parts[0]), let cy = Int(parts[1]) else { continue }
-            for k in 0..<2 {
-                let hx = TerrainField.variationHash(cx, cy, k * 2)
-                let hy = TerrainField.variationHash(cx, cy, k * 2 + 1)
-                let cell = CGPoint(x: CGFloat(cx * 16) + CGFloat(hx * 16),
-                                   y: CGFloat(cy * 16) + CGFloat(hy * 16))
-                let biome = TerrainField.biomeAt(u: Int(cell.x), v: Int(cell.y))
-                let (color, opacity): (String, Double) = {
-                    switch biome {
-                    case .earth: return (k == 0 ? "A97E52" : "C79A67", 0.10 + 0.06 * TerrainField.variationHash(cx, cy, k + 10))
-                    case .grass: return ("71864A", 0.10)
-                    case .ice: return ("FFFFFF", 0.10)
-                    case .snow: return (k == 0 ? "FFFFFF" : "C9D8E8", 0.12)
-                    }
-                }()
-                let rx = 3 + CGFloat(TerrainField.variationHash(cx, cy, k + 20)) * 3
-                let ry = 2 + CGFloat(TerrainField.variationHash(cx, cy, k + 30)) * 2
-                context.fill(wobbledCellEllipse(at: cell, radiusX: rx, radiusY: ry, seed: cx * 100 + cy * 10 + k),
-                             with: .color(Color(hex: color).opacity(opacity)))
-            }
-            if zoomScale >= 0.45 {
-                for k in 0..<6 {
-                    let hx = TerrainField.variationHash(cx, cy, 100 + k)
-                    let hy = TerrainField.variationHash(cx, cy, 120 + k)
-                    let cell = CGPoint(x: CGFloat(cx * 16) + CGFloat(hx * 16),
-                                       y: CGFloat(cy * 16) + CGFloat(hy * 16))
-                    let p = WorldMapGeometry.project(cell)
-                    let dotColor: String = {
-                        switch TerrainField.biomeAt(u: Int(cell.x), v: Int(cell.y)) {
-                        case .earth: return "6B4E36"
-                        case .grass: return "5E6E46"
-                        case .ice: return "FFFFFF"
-                        case .snow: return "B9C9DB"
-                        }
-                    }()
-                    context.fill(Path(ellipseIn: CGRect(x: p.x - 2, y: p.y - 1, width: 4, height: 2)),
-                                 with: .color(Color(hex: dotColor).opacity(0.5)))
-                }
-            }
-        }
-        return chunks
-    }
-
-    /// Debug grid overlay (launch arg --debug-grid): diamond outlines
-    /// for the visible cells only. Never in normal play.
-    private func drawDebugGrid(_ context: inout GraphicsContext) {
-        let corners = [
-            WorldMapGeometry.unproject(CGPoint(x: visibleWorldRect.minX, y: visibleWorldRect.minY)),
-            WorldMapGeometry.unproject(CGPoint(x: visibleWorldRect.maxX, y: visibleWorldRect.minY)),
-            WorldMapGeometry.unproject(CGPoint(x: visibleWorldRect.maxX, y: visibleWorldRect.maxY)),
-            WorldMapGeometry.unproject(CGPoint(x: visibleWorldRect.minX, y: visibleWorldRect.maxY)),
-        ]
-        let us = corners.map(\.x), vs = corners.map(\.y)
-        let u0 = max(0, Int(us.min()!.rounded(.down))), u1 = min(127, Int(us.max()!.rounded(.up)))
-        let v0 = max(0, Int(vs.min()!.rounded(.down))), v1 = min(127, Int(vs.max()!.rounded(.up)))
-        guard u0 <= u1, v0 <= v1 else { return }
-        for v in v0...v1 {
-            for u in u0...u1 {
-                let top = WorldMapGeometry.project(CGPoint(x: CGFloat(u), y: CGFloat(v)))
-                var diamond = Path()
-                diamond.move(to: top)
-                diamond.addLine(to: CGPoint(x: top.x + 32, y: top.y + 16))
-                diamond.addLine(to: CGPoint(x: top.x, y: top.y + 32))
-                diamond.addLine(to: CGPoint(x: top.x - 32, y: top.y + 16))
-                diamond.closeSubpath()
-                context.stroke(diamond, with: .color(.white.opacity(0.35)), lineWidth: 1)
-            }
-        }
-    }
-
     /// Crop rows: planted rows, not UI bars — each row is a dark
     /// soil bed with furrows and a line of small crop tufts rooted
     /// in it, so the farm's fields read as ground, not progress
