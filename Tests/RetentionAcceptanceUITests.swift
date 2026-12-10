@@ -248,6 +248,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(densLabel.waitForExistence(timeout: 10),
                       "the Frost Dens label must exist at World zoom")
         densLabel.tap()
+        waitForDensMode(app)
         waitForSceneReady(app, receiptId: "worldmap-scene-receipt")
         waitForDensReady(app)
         capture("worldmap-wilds", app)
@@ -365,6 +366,24 @@ final class RetentionAcceptanceUITests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(1))
         }
         XCTFail("no frost den node became hittable (camera/render gate)")
+    }
+
+    /// Focus gate: after the Frost Dens label tap, the receipt's mode
+    /// must actually become "dens". The old flow passed vacuously —
+    /// the tap silently did nothing, the receipt stayed ready from
+    /// the World preset, a den node was hittable somewhere, and the
+    /// wilds capture came back as the World preset (CI 48505294011).
+    /// A focus that does not move the camera fails here, loudly.
+    private func waitForDensMode(_ app: XCUIApplication, timeout: TimeInterval = 10) {
+        let receipt = app.descendants(matching: .any)["worldmap-scene-receipt"]
+        XCTAssertTrue(receipt.waitForExistence(timeout: timeout),
+                      "scene receipt must exist for the dens focus gate")
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if (receipt.label).contains("mode=dens") { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTFail("the Frost Dens label tap never focused the dens (receipt: \(receipt.label))")
     }
 
     /// Wait for a zoom preset pill to report "active" (review §6(e):

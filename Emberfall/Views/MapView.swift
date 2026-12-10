@@ -482,8 +482,13 @@ struct MapView: View {
         Button(title, action: action)
             .font(.caption).bold()
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(active ? theme.primary.opacity(0.25) : theme.surface)
-            .foregroundColor(theme.text).cornerRadius(8)
+            // The active pill IS the mode indicator (§6(e)): it must
+            // read at a glance. The old primary-at-0.25 washed out
+            // to pale peach on the pale map (CI 48505294011) — the
+            // active pill is solid primary with white text now;
+            // inactive is the dark surface with dim text.
+            .background(active ? theme.primary : theme.surface)
+            .foregroundColor(active ? .white : theme.textDim).cornerRadius(8)
             .accessibilityIdentifier(id)
             .accessibilityValue(active ? "active" : "not active")
             .lineLimit(1)

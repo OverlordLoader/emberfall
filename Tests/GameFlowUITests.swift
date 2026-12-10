@@ -7,6 +7,11 @@ final class EmberfallUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "app.emberfall.game")
         app.launchArguments = ["--verify-city-layout"]
+        // Landscape, like the retention tests: the device screenshot
+        // is stored as portrait pixels with EXIF orientation 8, and
+        // the capture helper below bakes the orientation into the
+        // pixels so the attachment is a true landscape frame.
+        XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()
         // The startup smoke and this launch share the disposable simulator.
         // Real away gains can legitimately present before onboarding resumes.
@@ -173,7 +178,22 @@ final class EmberfallUITests: XCTestCase {
     }
 
     private func capture(_ name: String, _ app: XCUIApplication) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        // TRUE LANDSCAPE (same as the retention tests): app.screenshot()
+        // stores the frame as 1206x2622 portrait pixels with EXIF
+        // orientation 8 — any viewer that ignores EXIF shows the UI
+        // rotated 90 degrees (the citadel-detail capture came back
+        // sideways and mostly black). Bake the orientation into the
+        // pixels so the attachment itself is a landscape frame
+        // (2622x1206) and no EXIF is needed to read it.
+        let image = XCUIScreen.main.screenshot().image
+        let size = CGSize(width: image.size.width, height: image.size.height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        format.opaque = true
+        let normalized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        let attachment = XCTAttachment(image: normalized)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)

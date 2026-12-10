@@ -26,7 +26,7 @@ struct ResourceBar: View {
 
     var body: some View {
         let theme = ThemePack.active
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             ForEach(ResourceKind.allCases, id: \.self) { kind in
                 if let r = game.snapshot?.resources[kind] {
                     Button(action: { detailKind = kind; showDetail = true }) {
@@ -355,27 +355,36 @@ struct TopBandView: View {
     @State private var showAP = false
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             cityBadge
+                // The badge must never be the item that compresses:
+                // its "Citadel Lv" + "AP" texts truncated to "Citadel
+                // L…" / "AP 90/1…" at World zoom (CI 48505294011).
+                // The resource bar compresses first (its numbers are
+                // short); the badge keeps its full text.
+                .layoutPriority(1)
             ResourceBar(game: game)
             streakChip
             heroChip
             if game.mode == .offline {
                 Text("Offline").font(.caption2).bold()
-                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .padding(.horizontal, 6).padding(.vertical, 6)
                     .background(theme.surface).foregroundColor(theme.textDim)
                     .cornerRadius(8)
                     .accessibilityIdentifier("city-offline-pill")
             }
             if let onOpenReports {
                 Button(action: onOpenReports) {
-                    Label("Reports", systemImage: "list.bullet")
+                    // Icon-only: the "Reports" label cost ~60pt and
+                    // pushed the city badge into truncation.
+                    Image(systemName: "list.bullet")
                         .font(.caption).bold()
                         .padding(.horizontal, 10).padding(.vertical, 6)
                         .background(theme.surface).foregroundColor(theme.text)
                         .cornerRadius(10)
                 }
                 .accessibilityIdentifier("worldmap-reports")
+                .accessibilityLabel("Reports")
             }
             if let onOpenSettings {
                 Button(action: onOpenSettings) {
@@ -418,11 +427,14 @@ struct TopBandView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(game.snapshot?.cityName ?? theme.cityName)
                     .font(.caption).bold().foregroundColor(theme.text)
+                    .fixedSize(horizontal: true, vertical: false)
                 HStack(spacing: 6) {
                     Text("Citadel Lv \(citadel)").font(.caption2).foregroundColor(theme.textDim)
+                        .fixedSize(horizontal: true, vertical: false)
                     Button(action: { showAP = true }) {
                         Text("AP \(game.actionPoints)/\(ActionPoints.cap)")
                             .font(.caption2).bold().foregroundColor(theme.gold)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .accessibilityIdentifier("city-ap")
                 }
