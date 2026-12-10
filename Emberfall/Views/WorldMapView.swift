@@ -341,7 +341,10 @@ final class SceneReceipt: ObservableObject {
     /// — the canvas and the parent compute the same value from the
     /// same GameState, so the receipt can tell a stale draw from a
     /// current one.
-    static func contentHash(for game: GameState) -> Int {
+    /// Main-actor: GameState's snapshot/nodes/marches are @Published
+    /// on the main actor (CI run 48434868273: four "main
+    /// actor-isolated property" errors from the nonisolated static).
+    @MainActor static func contentHash(for game: GameState) -> Int {
         var h = 0
         for b in game.snapshot?.buildings ?? [] { h = h &* 31 &+ b.level &+ b.slot }
         h = h &* 31 &+ game.nodes.count

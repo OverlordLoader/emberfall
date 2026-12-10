@@ -552,7 +552,9 @@ struct OfflineSimulationTests {
         let fit = MapCamera.fitBounds((x: 5000, y: 1800, width: 1800, height: 900), viewport: camViewport)
         expect(abs(fit.centerX - 5900) < 0.001 && abs(fit.centerY - 2250) < 0.001,
                "fitBounds centres on the bounds centroid")
-        expect(abs(fit.zoom - min((844 - 64) / 1800, (294 - 64) / 900)) < 0.001,
+        let fitZoomX = (844.0 - 64.0) / 1800.0
+        let fitZoomY = (294.0 - 64.0) / 900.0
+        expect(abs(fit.zoom - min(fitZoomX, fitZoomY)) < 0.001,
                "fitBounds fits the bounds without a legibility floor")
         let clusterPts: [(x: Double, y: Double)] = [(100, 100), (150, 120), (120, 90), (5000, 5000), (5050, 5050)]
         let cluster = MapCamera.cluster(points: clusterPts, radius: 100)
