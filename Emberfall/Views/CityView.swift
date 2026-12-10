@@ -180,7 +180,15 @@ struct CityView: View {
                     }
                     .padding(.trailing, 8)
                 }
-                .gesture(dragGesture.simultaneously(with: pinchGesture))
+                // The drag must not swallow child taps: a plain
+                // .gesture() on this container competes with the
+                // canvas tap and the building Buttons below it, and a
+                // tap on the Citadel never reached either (CI
+                // 48479468824 — Button present, tap synthesized, no
+                // sheet). Simultaneous: a tap has no translation so
+                // the drag does nothing, and a drag moves so the tap
+                // gesture never fires.
+                .simultaneousGesture(dragGesture.simultaneously(with: pinchGesture))
                 .onAppear {
                     mapViewportSize = geo.size
                     camera.viewport = (Double(geo.size.width), Double(geo.size.height))

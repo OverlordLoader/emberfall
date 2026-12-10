@@ -202,7 +202,10 @@ struct MapView: View {
             // test could query them. Nothing queries the viewport id.
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .clipped()
-            .gesture(dragGesture.simultaneously(with: pinchGesture))
+            // Simultaneous, not .gesture(): a plain .gesture() on this
+            // container competes with the canvas tap and the building
+            // Buttons below it and swallows child taps (CI 48479468824).
+            .simultaneousGesture(dragGesture.simultaneously(with: pinchGesture))
             .onAppear {
                 mapViewportSize = geo.size
                 camera.viewport = (Double(geo.size.width), Double(geo.size.height))

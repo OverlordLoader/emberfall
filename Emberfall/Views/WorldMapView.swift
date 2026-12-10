@@ -588,8 +588,10 @@ struct WorldMapCanvas: View {
         // picking, not per-building hit-testing. The location is in
         // the canvas's local 8192x4096 coords, so the pick unprojects
         // it straight to a cell. HUD buttons are siblings above the
-        // canvas, so they never trigger this tap.
-        .gesture(SpatialTapGesture().onEnded { value in
+        // canvas, so they never trigger this tap. High priority: the
+        // parent's drag gesture otherwise swallows the tap before it
+        // reaches the canvas (CI 48479468824).
+        .highPriorityGesture(SpatialTapGesture().onEnded { value in
             handleCanvasTap(at: value.location)
         })
         // Scene receipt (v2 Priority 2): report the required entity
