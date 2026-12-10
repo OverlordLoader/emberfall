@@ -647,7 +647,7 @@ struct OfflineSimulationTests {
         let oldSave = Data(#"{"id":"citadel-0","type":"citadel","level":3,"slot":27,"state":"active"}"#.utf8)
         let migrated = try JSONDecoder().decode(LocalSim.BuildingRec.self, from: oldSave)
         expect(migrated.cell == CGPoint(x: 62, y: 62), "an old slot-27 save migrates to cell (62,62)")
-        let newSave = Data(#"{"id":"farm-1","type":"farm","level":1,"cell":{"x":58,"y":58},"slot":0,"state":"active"}"#.utf8)
+        let newSave = Data(#"{"id":"farm-1","type":"farm","level":1,"cell":[58,58],"slot":0,"state":"active"}"#.utf8)
         let decoded = try JSONDecoder().decode(LocalSim.BuildingRec.self, from: newSave)
         expect(decoded.cell == CGPoint(x: 58, y: 58), "a new cell save decodes its cell directly")
 
