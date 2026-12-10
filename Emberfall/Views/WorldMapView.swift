@@ -391,6 +391,22 @@ final class SceneReceipt: ObservableObject {
         }
     }
 
+    /// The ids evaluate() actually demands. A fresh city has only the
+    /// Citadel — there is no neighbor to prove, so the City receipt
+    /// cannot demand one or it can never become ready (CI 48489847671:
+    /// GameFlow's fresh realm has exactly one building, so
+    /// entityBounds never contains "neighbor" and the scene gate
+    /// timed out). When a neighbor exists the canvas reports it, and
+    /// then it IS required — the gate is only relaxed when there is
+    /// genuinely nothing to show.
+    private var effectiveRequiredIDs: [String] {
+        var ids = requiredIDs
+        if mode == .city && entityBounds["neighbor"] == nil {
+            ids.removeAll { $0 == "neighbor" }
+        }
+        return ids
+    }
+
     /// One evaluation cycle (called by the parent's 0.25s timer):
     /// ready only after two consecutive cycles with the same key
     /// (generation + content hash + terrain revision) and all required
@@ -409,7 +425,7 @@ final class SceneReceipt: ObservableObject {
             return
         }
         let unob = unobstructed
-        let ok = requiredIDs.allSatisfy { id in
+        let ok = effectiveRequiredIDs.allSatisfy { id in
             guard let b = entityBounds[id] else { return false }
             return screenRect(for: b).intersects(unob)
         }
