@@ -604,6 +604,41 @@ struct WorldMapCanvas: View {
     // marker + road are the proof for capture C; the district + the
     // nearest wilds marker are the context proof for capture A.
 
+    /// Screen rect for a canvas-space bounds rect at the current camera
+    /// (the same transform the receipt uses for its readiness gate).
+    private func receiptScreenRect(for canvasRect: CGRect) -> CGRect {
+        let vp = receipt?.viewport ?? CGRect(x: 0, y: 0, width: 750, height: 285)
+        let o = MapCamera.offset(center: (Double(cameraCenter.x), Double(cameraCenter.y)),
+                                 zoom: Double(zoomScale),
+                                 viewport: (Double(vp.width), Double(vp.height)))
+        return CGRect(x: Double(canvasRect.minX) * Double(zoomScale) + o.x,
+                      y: Double(canvasRect.minY) * Double(zoomScale) + o.y,
+                      width: Double(canvasRect.width) * Double(zoomScale),
+                      height: Double(canvasRect.height) * Double(zoomScale))
+    }
+
+    /// The resource node nearest to a canvas point whose marker actually
+    /// lands in the unobstructed map area. The receipt requires the
+    /// marker to intersect that area — the nearest node can sit under
+    /// the march strip / HUD and never count (CI 48452649555: the
+    /// wilds-marker was the Farmstead at (72,80), screen y 242–258,
+    /// below the unobstructed bottom 233, so world mode never became
+    /// ready). Falls back to the nearest node overall when none is in
+    /// view, so the receipt still reports a bound and fails honestly.
+    private func markerNode(near point: CGPoint) -> (name: String, icon: String, color: Color, point: CGPoint)? {
+        let unob = receipt?.unobstructed ?? .zero
+        func markerRect(_ p: CGPoint) -> CGRect {
+            let q = WorldMapGeometry.project(p)
+            return CGRect(x: q.x - 26, y: q.y - 52, width: 52, height: 52)
+        }
+        let inView = resourceNodes.filter { receiptScreenRect(for: markerRect($0.point)).intersects(unob) }
+        let pool = inView.isEmpty ? resourceNodes : inView
+        return pool.min(by: { a, b in
+            let pa = WorldMapGeometry.project(a.point), pb = WorldMapGeometry.project(b.point)
+            return hypot(pa.x - point.x, pa.y - point.y) < hypot(pb.x - point.x, pb.y - point.y)
+        })
+    }
+
     private var receiptEntityBounds: [String: CGRect] {
         var out: [String: CGRect] = [:]
         out["district"] = WorldMapGeometry.projectedRect(for: WorldMapGeometry.capital)
@@ -622,10 +657,7 @@ struct WorldMapCanvas: View {
                 out["neighbor"] = CGRect(x: ng.x - nsize / 2, y: ng.y - nsize, width: nsize, height: nsize)
             }
         }
-        if let nearest = resourceNodes.min(by: { a, b in
-            let pa = WorldMapGeometry.project(a.point), pb = WorldMapGeometry.project(b.point)
-            return hypot(pa.x - cameraCenter.x, pa.y - cameraCenter.y) < hypot(pb.x - cameraCenter.x, pb.y - cameraCenter.y)
-        }) {
+        if let nearest = markerNode(near: cameraCenter) {
             let p = WorldMapGeometry.project(nearest.point)
             out["wilds-marker"] = CGRect(x: p.x - 26, y: p.y - 52, width: 52, height: 52)
         }
@@ -635,10 +667,7 @@ struct WorldMapCanvas: View {
             let b = WorldCamera.bounds(of: pts.map { ($0.x, $0.y) }, padding: 60)
             out["dens"] = CGRect(x: b.x, y: b.y, width: b.width, height: b.height)
             let c = CGPoint(x: b.x + b.width / 2, y: b.y + b.height / 2)
-            if let near = resourceNodes.min(by: { a, b in
-                let pa = WorldMapGeometry.project(a.point), pb = WorldMapGeometry.project(b.point)
-                return hypot(pa.x - c.x, pa.y - c.y) < hypot(pb.x - c.x, pb.y - c.y)
-            }) {
+            if let near = markerNode(near: c) {
                 let p = WorldMapGeometry.project(near.point)
                 out["dens-marker"] = CGRect(x: p.x - 26, y: p.y - 52, width: 52, height: 52)
             }
