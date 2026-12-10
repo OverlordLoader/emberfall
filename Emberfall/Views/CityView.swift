@@ -222,8 +222,20 @@ struct CityView: View {
                 .onChange(of: camera.center.y) { _, _ in syncCameraToReceipt() }
                 .onChange(of: camera.zoom) { _, _ in syncCameraToReceipt() }
                 .onChange(of: camera.generation) { _, _ in syncCameraToReceipt() }
-                .sheet(item: $selectedBuilding) { b in
-                    BuildingSheet(building: b)
+                // Building sheet via isPresented, not .sheet(item:):
+                // .sheet(item: $selectedBuilding) never presented — the
+                // Citadel tap set the building but no sheet appeared
+                // (CI 48497323501), while the Build sheet on the same
+                // view, presented via isPresented on selectedCell,
+                // opens fine from a map tap (retention testCityHUD).
+                // Mirror the proven pattern.
+                .sheet(isPresented: Binding(
+                    get: { selectedBuilding != nil },
+                    set: { if !$0 { selectedBuilding = nil } }
+                )) {
+                    if let b = selectedBuilding {
+                        BuildingSheet(building: b)
+                    }
                 }
                 .sheet(item: $selectedNode) { node in
                     MarchSheet(node: node)
