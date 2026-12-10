@@ -651,14 +651,27 @@ struct WorldMapCanvas: View {
             let size = WorldMapGeometry.displaySize(type: .citadel, level: citadel.level)
             out["citadel"] = CGRect(x: g.x - size / 2, y: g.y - size, width: size, height: size)
             let others = districtBuildings.filter { $0.type != .citadel }
-            if let near = others.min(by: { a, b in
+            // The neighbor is the nearest other structure whose bounds
+            // actually land in the unobstructed map area — the nearest
+            // building overall can sit under the top HUD chips and
+            // never count (CI 48456720609: the Farm, nearest to the
+            // Citadel, is at screen y -16…49 at City zoom, above the
+            // unobstructed top 56, so city mode never became ready).
+            // Same filter as markerNode(near:), same fallback.
+            func neighborBounds(_ b: BuildingView) -> CGRect {
+                let ng = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: b))
+                let nsize = WorldMapGeometry.displaySize(type: b.type, level: b.level)
+                return CGRect(x: ng.x - nsize / 2, y: ng.y - nsize, width: nsize, height: nsize)
+            }
+            let unob = receipt?.unobstructed ?? .zero
+            let inView = others.filter { receiptScreenRect(for: neighborBounds($0)).intersects(unob) }
+            let pool = inView.isEmpty ? others : inView
+            if let near = pool.min(by: { a, b in
                 let ga = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: a))
                 let gb = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: b))
                 return hypot(ga.x - g.x, ga.y - g.y) < hypot(gb.x - g.x, gb.y - g.y)
             }) {
-                let ng = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: near))
-                let nsize = WorldMapGeometry.displaySize(type: near.type, level: near.level)
-                out["neighbor"] = CGRect(x: ng.x - nsize / 2, y: ng.y - nsize, width: nsize, height: nsize)
+                out["neighbor"] = neighborBounds(near)
             }
         }
         if let nearest = markerNode(near: cameraCenter) {
