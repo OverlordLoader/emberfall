@@ -1105,11 +1105,16 @@ struct WorldMapCanvas: View {
          // Large soft drift INSIDE the capital mask: the 24x24-cell
          // interior read as one flat tone at zoomed-in scale (round 2
          // capture (b)) because the old blobs were only 3-5 cells
-         // across. These are 6-10 cells across at 0.08-0.12, so the
+         // across. These are 8-10 cells across at 0.10-0.12, so the
          // interior has slow tonal drift, not stamped patches.
+         // Cost note (round 3b): five blobs + eight feather strokes
+         // slowed the suite ~2x on the simulator (control run 48621282582
+         // on the round-2 head: retention 285s, march taps <1s apart;
+         // round-3 head: retention 440-555s, march taps 5-9s apart and
+         // lost). Three blobs cover the interior with overlap; the two
+         // smallest (seeds 164, 165) are dropped.
          (CGPoint(x: 58, y: 58), 9, 6, "8A6B48", 0.12, 161), (CGPoint(x: 70, y: 58), 8, 5, "6B4E36", 0.10, 162),
-         (CGPoint(x: 64, y: 70), 10, 6, "A97E52", 0.12, 163), (CGPoint(x: 58, y: 70), 7, 5, "C79A67", 0.08, 164),
-         (CGPoint(x: 70, y: 68), 6, 4, "8A6B48", 0.10, 165)]
+         (CGPoint(x: 64, y: 70), 10, 6, "A97E52", 0.12, 163)]
     }
 
     /// The material field as draw ops (see TerrainDrawOp): the base
@@ -1150,18 +1155,21 @@ struct WorldMapCanvas: View {
                                           CGPoint(x: 130, y: 42), CGPoint(x: 102, y: 42)],
                                   amplitude: 30, seed: 51)
         ops.append(TerrainDrawOp(path: ice, paint: .fill(Color(hex: "92CFEB").opacity(0.55))))
-        // Feather the mask edge: eight concentric wobbled strokes at
+        // Feather the mask edge: four concentric wobbled strokes at
         // fine opacity steps, so the brown-to-green transition is a
         // slow ramp, not hard steps. The old 3-band version
         // (0.22/0.15/0.10) left a visible facet line at each band's
         // outer edge — the "flat patch with a hard wavy edge" in the
-        // zoomed-in capture (round 2). Widest stroke reaches 36pt
-        // each side of the boundary; the biggest single step is 0.12,
-        // and the composite at the boundary (~0.43) matches the old
-        // peak, so the blend is the same strength, just smooth.
-        for (width, opacity) in [(72.0, 0.12), (58.0, 0.10), (46.0, 0.09),
-                                 (36.0, 0.07), (27.0, 0.06), (19.0, 0.04),
-                                 (12.0, 0.03), (6.0, 0.02)] as [(CGFloat, Double)] {
+        // zoomed-in capture (round 2). The widest stroke reaches 36pt
+        // each side of the boundary; the biggest single step is 0.04.
+        // Cost note (round 3b): this was eight strokes; the control
+        // run (48621282582) proved the 8-stroke version slowed the
+        // suite ~2x on the simulator, so the ramp is four strokes
+        // with the same wide outermost band and small steps. The
+        // 8-stroke version is pixel-proven in run 48600894007; the
+        // 4-stroke version must be re-checked on the zoomed-in capture.
+        for (width, opacity) in [(72.0, 0.14), (44.0, 0.10),
+                                 (22.0, 0.07), (10.0, 0.04)] as [(CGFloat, Double)] {
             ops.append(TerrainDrawOp(path: earthMaskPath,
                                      paint: .stroke(Color(hex: "8A6B48").opacity(opacity), width, [])))
         }
