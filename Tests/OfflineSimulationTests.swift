@@ -1366,10 +1366,10 @@ struct OfflineSimulationTests {
         legacyCosmeticJSON.removeValue(forKey: "bankedResources")
         let legacyCosmeticURL = root.appendingPathComponent(UUID().uuidString + ".json")
         try JSONSerialization.data(withJSONObject: legacyCosmeticJSON).write(to: legacyCosmeticURL)
-        let migrated = LocalSim(saveURL: legacyCosmeticURL, startTimer: false, clock: { now })
-        expect(migrated.persistenceError == nil
-                && migrated.state.unlockedBanners.isEmpty
-                && migrated.state.equippedBanner == nil,
+        let cosmeticMigrated = LocalSim(saveURL: legacyCosmeticURL, startTimer: false, clock: { now })
+        expect(cosmeticMigrated.persistenceError == nil
+                && cosmeticMigrated.state.unlockedBanners.isEmpty
+                && cosmeticMigrated.state.equippedBanner == nil,
                "pre-slice-5 save migrates with plain walls, no load error")
 
         print("\(checks) behavioral assertions passed against production Swift sources.")
