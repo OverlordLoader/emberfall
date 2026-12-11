@@ -435,11 +435,11 @@ final class LocalSim: ObservableObject {
                         r.ratePerSec * bankEnd.timeIntervalSince(bankStart)
                 }
             }
-            let directStart = max(r.updatedAt, window.end)
-            if now > directStart, r.updatedAt >= window.end {
-                let dt = now.timeIntervalSince(directStart)
-                r.amount = min(r.cap, r.amount + r.ratePerSec * dt)
-            }
+            // No direct credit during catch-up at all: a segment
+            // starting after the cap (e.g. after a queue that
+            // completed past the cap) is still away time. Direct
+            // accrual resumes on the first tick after resume,
+            // from the updatedAt stamped here.
             r.updatedAt = max(r.updatedAt, now)
             return
         }
