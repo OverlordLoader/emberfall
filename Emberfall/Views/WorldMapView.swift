@@ -852,7 +852,7 @@ struct WorldMapCanvas: View {
     /// below the unobstructed bottom 233, so world mode never became
     /// ready). Falls back to the nearest node overall when none is in
     /// view, so the receipt still reports a bound and fails honestly.
-    private func markerNode(near point: CGPoint) -> (name: String, icon: String, color: Color, point: CGPoint)? {
+    private func markerNode(near point: CGPoint) -> (name: String, sprite: BuildingKey, point: CGPoint)? {
         let unob = receipt?.unobstructed ?? .zero
         func markerRect(_ p: CGPoint) -> CGRect {
             let q = WorldMapGeometry.project(p)
