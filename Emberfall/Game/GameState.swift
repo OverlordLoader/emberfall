@@ -222,7 +222,7 @@ final class GameState: ObservableObject {
     /// existing bottom-bar icons (slice 1 trimmed; no slot column).
     /// Slot state per queue kind — counts for the Queues sheet,
     /// idle kinds for the bottom-bar badges.
-    var queueSlotStates: [QueueSlots.State] {
+    var queueSlotStates: [QueueSlots.SlotState] {
         mode == .offline ? local.slotStates() : [
             QueueSlots.state(kind: .build,
                              busyEndsAt: (snapshot?.buildQueues ?? []).map(\.endsAt)),
