@@ -616,8 +616,9 @@ struct CityView: View {
                             }
                             .padding(.trailing, 56 + geo.safeAreaInsets.trailing)
                         }
-                        BottomActionBar(buildMode: buildMode, idleBadges: game.idleQueueKinds,
+                        BottomActionBar(buildMode: buildMode,
                                         marchAvailable: firstUndefeatedDen != nil,
+                                        idleBadges: game.idleQueueKinds,
                                         onCity: { zoomHome() },
                                         onWorld: onOpenWorld,
                                         onBuild: { toggleBuildMode() },
