@@ -686,6 +686,18 @@ struct OfflineSimulationTests {
                "a tap on open wilds picks the ground cell")
         expect(DistrictGrid.pick(canvasPoint: (-100, -100), buildings: seedBuildings, nodes: seedNodes) == .none,
                "a tap outside the world picks nothing")
+        // Build-mode pick (CI 48673272866 testCityHUD): a tap on the
+        // diamond of empty cell (60,62) unprojects to (59.8125,61.75)
+        // — ~0.7 cells off-centre, inside the farm's 1-cell sprite
+        // margin (farm 2x2 at (57,61) -> margin x [56,60), y [60,64)).
+        // With the margin on it resolves to the farm (that is what
+        // opened the farm's sheet instead of the Build sheet); with
+        // the margin off (build mode) it resolves to the district
+        // cell, so the Build sheet opens.
+        expect(DistrictGrid.pick(canvasPoint: (4034, 1945), buildings: seedBuildings, nodes: seedNodes) == .building("acc-farm"),
+               "the off-centre tap on cell (60,62) hits the farm's sprite margin with the margin on")
+        expect(DistrictGrid.pick(canvasPoint: (4034, 1945), buildings: seedBuildings, nodes: seedNodes, spriteMargin: false) == .district(cell: (59.8125, 61.75)),
+               "the same tap resolves to the district cell with the sprite margin off (build mode)")
 
         let corruptURL = root.appendingPathComponent(UUID().uuidString + ".json")
         let corrupt = Data("original damaged save".utf8)

@@ -676,9 +676,18 @@ enum DistrictGrid {
     /// footprint containment wins over the 1-cell sprite margin, so
     /// a tap between two neighbours resolves to the one it is
     /// actually on.
+    /// spriteMargin: the 1-cell overhang for sprite taps (a tap on
+    /// the upper half of a sprite unprojects north of its footprint).
+    /// Build mode passes false: the build grid IS the cell picker,
+    /// and the margin claims empty cells next to buildings — a tap
+    /// on empty cell (60,62) unprojects ~0.7 cells off-centre, inside
+    /// the farm's margin, and opened the farm's sheet instead of the
+    /// Build sheet (CI 48673272866 testCityHUD). Exact footprints
+    /// still select buildings in build mode; only the margin is off.
     static func pick(canvasPoint p: (x: Double, y: Double),
                      buildings: [(id: String, cell: (x: Double, y: Double), footprint: (w: Double, h: Double))],
-                     nodes: [(id: String, point: (x: Double, y: Double))]) -> PickResult {
+                     nodes: [(id: String, point: (x: Double, y: Double))],
+                     spriteMargin: Bool = true) -> PickResult {
         let cell = unproject(canvasPoint: p)
         // Exact footprint containment first.
         for b in buildings where footprintContains(cell: cell, origin: b.cell,
@@ -689,12 +698,15 @@ enum DistrictGrid {
         // half of a sprite unprojects north of its footprint — for
         // the Citadel the sprite centre is ~2 cells north). First
         // margin match wins; margins only overlap at shared edges.
-        for b in buildings {
-            let rx = (x: b.cell.x - 1, w: b.footprint.w + 2)
-            let ry = (y: b.cell.y - 1, h: b.footprint.h + 2)
-            if cell.x >= rx.x && cell.x < rx.x + rx.w
-                && cell.y >= ry.y && cell.y < ry.y + ry.h {
-                return .building(b.id)
+        // Skipped in build mode (spriteMargin false): see above.
+        if spriteMargin {
+            for b in buildings {
+                let rx = (x: b.cell.x - 1, w: b.footprint.w + 2)
+                let ry = (y: b.cell.y - 1, h: b.footprint.h + 2)
+                if cell.x >= rx.x && cell.x < rx.x + rx.w
+                    && cell.y >= ry.y && cell.y < ry.y + ry.h {
+                    return .building(b.id)
+                }
             }
         }
         // Den nodes within 1 cell.

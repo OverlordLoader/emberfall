@@ -1650,8 +1650,16 @@ struct WorldMapCanvas: View {
             let p = densPoint(gridX: n.x, gridY: n.y)
             return (id: n.id, point: (Double(p.x), Double(p.y)))
         }
+        // In build mode the pick runs WITHOUT the sprite margin
+        // (DistrictGrid.pick spriteMargin: false): the build grid is
+        // the cell picker, and the margin claims empty cells next to
+        // buildings — a tap on empty cell (60,62) unprojects ~0.7
+        // cells off-centre, inside the farm's margin, and opened the
+        // farm's sheet instead of the Build sheet (CI 48673272866
+        // testCityHUD). Exact footprints still select buildings.
         switch DistrictGrid.pick(canvasPoint: (Double(location.x), Double(location.y)),
-                                 buildings: buildings, nodes: nodes) {
+                                 buildings: buildings, nodes: nodes,
+                                 spriteMargin: !buildMode) {
         case .building(let id):
             if let b = districtBuildings.first(where: { $0.id == id }),
                let select = onSelectBuilding {
