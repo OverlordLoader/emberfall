@@ -779,6 +779,9 @@ final class GameState: ObservableObject {
         }
         awaySheet = nil
         refreshLocal()
+        // Chip truth: no pending bank, no receipt, no chip —
+        // even if a stale receipt survived the drain.
+        if pendingBank.isEmpty { bankReceipt = nil }
     }
 
     func sceneChanged(_ phase: ScenePhase) {

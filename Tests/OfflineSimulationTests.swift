@@ -1000,6 +1000,15 @@ struct OfflineSimulationTests {
                } == true,
                "away march resolution appears on the receipt")
 
+        // Acceptance seed + collect: chip must drain and clear.
+        let (seeded, _) = try fixture { _ in }
+        seeded.seedBankReceipt()
+        expect(!seeded.pendingBank.isEmpty && seeded.state.bankReceipt != nil,
+               "bank seed presents a pending bank")
+        _ = seeded.collectBank()
+        expect(seeded.pendingBank.isEmpty && seeded.state.bankReceipt == nil,
+               "collect drains seeded bank and clears receipt")
+
         // r3 blocker: background→foreground resume must not replay
         // away completions as live FX, and catch-up is idempotent.
         let (resumeSim, _) = try fixture {
