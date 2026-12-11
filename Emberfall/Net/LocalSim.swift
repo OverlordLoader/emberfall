@@ -169,6 +169,9 @@ final class LocalSim: ObservableObject {
         let at: Date
     }
     private(set) var completions: [CompletionEvent] = []
+    /// When this session started: a queue ending at/after this
+    /// completed LIVE (FX), before it completed while away.
+    private let sessionStart: Date
     private var canSave = true
     var onTick: (() -> Void)?
     private var tickSuspended = false
@@ -181,6 +184,7 @@ final class LocalSim: ObservableObject {
     init(saveURL overrideURL: URL? = nil, startTimer: Bool = true,
          clock: @escaping () -> Date = Date.init) {
         self.clock = clock
+        self.sessionStart = clock()
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         saveURL = overrideURL ?? dir.appendingPathComponent("emberfall_local.json")
@@ -473,12 +477,17 @@ final class LocalSim: ObservableObject {
     }
 
     /// Record a queue completion for in-world FX (kingdom slice 1).
-    /// Only live completions count: catch-up completions from while
-    /// the player was away (endsAt far in the past) are not replayed.
+    /// Only live completions count: a queue that ended before this
+    /// session started completed while away (away sheet covers it,
+    /// no replayed fireworks). Session-based, not tick-delay-based:
+    /// a slow first tick after launch must not swallow a completion
+    /// the player was present for (CI 48775868678 completion lab).
+    /// Event time is recording time so the toast ages from when it
+    /// is shown, not from endsAt.
     private func recordCompletion(kind: String, label: String, buildingId: String?, at: Date) {
-        guard clock().timeIntervalSince(at) < 30 else { return }
+        guard at >= sessionStart else { return }
         completions.append(CompletionEvent(id: UUID().uuidString, kind: kind,
-                                           label: label, buildingId: buildingId, at: at))
+                                           label: label, buildingId: buildingId, at: clock()))
         completions = Array(completions.suffix(6))
     }
 

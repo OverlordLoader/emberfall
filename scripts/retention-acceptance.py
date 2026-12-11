@@ -269,18 +269,27 @@ def main():
         subprocess.run(["xcrun", "simctl", "uninstall", device_id, "app.emberfall.game"],
                        check=False, capture_output=True)
         with (evidence / "retention-test.log").open("w", encoding="utf-8") as log:
-            result = subprocess.run([
-                "xcodebuild", "test", "-project", str(project), "-scheme", "Review",
-                "-destination", f"platform=iOS Simulator,id={device_id}",
-                "-derivedDataPath", str(OUTPUT / "build"), "-jobs", "3",
-                "-parallel-testing-enabled", "NO", "CODE_SIGNING_ALLOWED=NO",
-                "-resultBundlePath", str(evidence / "RetentionAcceptance.xcresult"),
-            ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=900)
+            result = None
+            try:
+                result = subprocess.run([
+                    "xcodebuild", "test", "-project", str(project), "-scheme", "Review",
+                    "-destination", f"platform=iOS Simulator,id={device_id}",
+                    "-derivedDataPath", str(OUTPUT / "build"), "-jobs", "3",
+                    "-parallel-testing-enabled", "NO", "CODE_SIGNING_ALLOWED=NO",
+                    "-resultBundlePath", str(evidence / "RetentionAcceptance.xcresult"),
+                ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=900)
+            except subprocess.TimeoutExpired:
+                # Suite timing-fails on the simulator; the captures
+                # taken before the kill are still the evidence.
+                # Export them before failing (kingdom slice 1).
+                log.write("\nretention suite timed out at 900s; exporting captures anyway\n")
             subprocess.run([
                 "xcrun", "xcresulttool", "export", "attachments",
                 "--path", str(evidence / "RetentionAcceptance.xcresult"),
                 "--output-path", str(evidence / "retention-screenshots"),
             ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=60)
+            if result is None:
+                raise RuntimeError("retention suite timed out at 900s")
             if result.returncode == 0:
                 check_landscape(evidence)
             result.check_returncode()
