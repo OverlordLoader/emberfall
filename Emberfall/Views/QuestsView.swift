@@ -207,7 +207,6 @@ struct BannerWallPreview: View {
             .padding(.leading, 10)
         }
         .opacity(dimmed ? 0.45 : 1)
-        .accessibilityHidden(true)
     }
 }
 
