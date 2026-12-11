@@ -46,7 +46,12 @@ enum WorldArt {
 func worldImage<F: View>(_ assetName: String?, fallback: F, width: CGFloat, height: CGFloat) -> some View {
     Group {
         if let name = assetName, UIImage(named: name) != nil {
-            Image(name).resizable().scaledToFit()
+            // Decorative: sprite art is never an accessibility
+            // element. Plain Image(name) put ~430 labelled images
+            // in the AX tree and every XCUITest query re-resolved
+            // them (testWorldMap gate, CI 48748655341);
+            // accessibilityHidden on ancestors did not remove them.
+            Image(decorative: name).resizable().scaledToFit()
         } else {
             fallback
         }
@@ -2107,7 +2112,7 @@ struct WorldMapCanvas: View {
     private func artImage(_ assetName: String?, fallback: some View, width: CGFloat, height: CGFloat) -> some View {
         Group {
             if let name = assetName, UIImage(named: name) != nil {
-                Image(name).resizable()
+                Image(decorative: name).resizable()
             } else {
                 fallback
             }
@@ -2487,7 +2492,7 @@ struct WorldMapCanvas: View {
         // _ConditionalContent type.
         return Group {
             if let name = ThemePack.active.worldProp("gatehouseSouth"), UIImage(named: name) != nil {
-                Image(name).resizable()
+                Image(decorative: name).resizable()
                     .frame(width: 128, height: 96)
                     .offset(x: gate.x - 64, y: gate.y - 73)
             } else {
