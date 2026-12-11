@@ -972,6 +972,67 @@ struct OfflineSimulationTests {
         recovery.tick()
         expect(try Data(contentsOf: corruptURL) == corrupt, "unreadable original save is never overwritten")
         expect(recovery.persistenceError != nil, "save recovery warning is visible to game state")
+        // Kingdom slice 3: fog edges. Layout is deterministic,
+        // banks straddle the frontier and veil the interior without
+        // parking on the label centre, drift is bounded/periodic,
+        // and both feather profiles are smooth and edge-correct.
+        for rect in [TerrainField.alliance, TerrainField.frostfront, TerrainField.thawWar] {
+            let banks = FogField.banks(for: rect)
+            expect(banks == FogField.banks(for: rect),
+                   "fog layout is deterministic for region at \(rect.x),\(rect.y)")
+            expect(banks.count >= 12,
+                   "fog covers region at \(rect.x),\(rect.y) (\(banks.count) banks)")
+            expect(banks.allSatisfy { $0.opacity > 0.2 && $0.opacity < 0.65
+                        && (0...2).contains($0.cloud)
+                        && $0.widthCells >= 9 && $0.widthCells <= 17 },
+                   "fog bank opacity/cloud/size in range")
+            expect(banks.allSatisfy { $0.u >= rect.x - 3 && $0.u <= rect.x + rect.w + 3
+                        && $0.v >= rect.y - 3 && $0.v <= rect.y + rect.h + 3 },
+                   "fog banks stay on their region (jitter margin only)")
+            // Perimeter population: some banks sit ON the boundary
+            // line (within jitter), dissolving the diamond edge.
+            let onEdge = banks.filter {
+                min(abs($0.u - rect.x), abs($0.u - (rect.x + rect.w)),
+                    abs($0.v - rect.y), abs($0.v - (rect.y + rect.h))) <= 2.01
+            }
+            expect(onEdge.count >= 8,
+                   "fog ring straddles the frontier (\(onEdge.count) on edge)")
+            // Interior banks keep the label centre clear.
+            let cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2
+            let interior = banks.filter {
+                $0.u > rect.x + 2 && $0.u < rect.x + rect.w - 2
+                    && $0.v > rect.y + 2 && $0.v < rect.y + rect.h - 2
+            }
+            expect(interior.allSatisfy { hypot($0.u - cx, $0.v - cy) >= 4 },
+                   "interior fog keeps the label centre clear")
+            // Drift bounded by amplitude and periodic (48s cycle).
+            for bank in banks {
+                for t in [0.0, 7.3, 23.9, 100.0] {
+                    let d = FogField.driftOffset(for: bank, at: t)
+                    expect(abs(d.du) <= bank.driftCells + 1e-9
+                            && abs(d.dv) <= bank.driftCells * 0.6 + 1e-9,
+                           "fog drift bounded by amplitude")
+                }
+                let a = FogField.driftOffset(for: bank, at: 5)
+                let b = FogField.driftOffset(for: bank, at: 5 + 48)
+                expect(abs(a.du - b.du) < 1e-9,
+                       "fog drift is periodic, never wanders off")
+            }
+        }
+        // Feather profiles: wash clear at the line, fullest inside,
+        // monotonic; vignette clear through the middle, deepest at
+        // the boundary, monotonic. No hard edge in either.
+        expect(FogField.washOpacity(depth: 0) == 0
+                && FogField.washOpacity(depth: 1) > 0.25
+                && FogField.washOpacity(depth: 0.5) > FogField.washOpacity(depth: 0.25)
+                && FogField.washOpacity(depth: 0.25) > 0,
+               "fog wash feathers from clear at the frontier inward")
+        expect(FogField.vignetteOpacity(radius: 0) == 0
+                && FogField.vignetteOpacity(radius: 0.62) == 0
+                && FogField.vignetteOpacity(radius: 1) > 0.3
+                && FogField.vignetteOpacity(radius: 0.9) > FogField.vignetteOpacity(radius: 0.75),
+               "world-edge vignette clear in the middle, deep at the edge")
+
         print("\(checks) behavioral assertions passed against production Swift sources.")
     }
 }

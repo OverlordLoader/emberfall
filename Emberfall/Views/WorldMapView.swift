@@ -1135,6 +1135,17 @@ struct WorldMapCanvas: View {
             // wall does not bisect them — they read as complete
             // objects against the wall's outer face.
             districtFrontObjects
+            // Kingdom slice 3: fog banks veil the locked frontier
+            // (over ground and props, under chips/labels — labels
+            // are MapView siblings and stay readable), and the
+            // world-edge vignette ends the map in mist instead of a
+            // hard matte cut. Neither eats taps.
+            fogBanksLayer
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            worldEdgeVignette
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             // Kingdom slice 1: floating timer chips over the work
             // itself + completion glow. Above the objects, below
             // the tap diamond; never eat taps.
@@ -2095,26 +2106,116 @@ struct WorldMapCanvas: View {
         }
     }
 
-    /// A locked region's ground treatment (round 4): a light
-    /// desaturation wash + a thin boundary line, drawn UNDER the
-    /// world objects — the old version painted a 45%-black diamond
-    /// plate OVER the sprites, which is literally what Claude
-    /// diagnosed as "one flat picture pasted on top of another".
-    /// The name + requirement live on a small screen-space label in
-    /// MapView (a sibling, like the Frost Dens label), so the
-    /// region's title and requirement texts still exist in the
-    /// accessibility tree.
+    /// A locked region's ground treatment (slice 3, replacing the
+    /// round-4 flat wash): a feathered mist wash — opacity zero AT
+    /// the boundary, rising smoothly inward (FogField.washOpacity)
+    /// — drawn UNDER the world objects, with the drifting fog banks
+    /// (fogBanksLayer) over them. No diamond plate, no outline:
+    /// the frontier dissolves into fog instead of ending at a
+    /// diagram line. The name + requirement live on a small
+    /// screen-space label in MapView (a sibling, like the Frost
+    /// Dens label), so the region's title and requirement texts
+    /// still exist in the accessibility tree.
     private func lockedRegionTreatment(for stage: WorldMapExpansion.Stage, in rect: CGRect) -> some View {
         let bounds = WorldMapGeometry.projectedRect(for: rect)
-        return ZStack {
-            DiamondShape()
-                .fill(Color(hex: "5B6B7A").opacity(0.16))
-                .frame(width: bounds.width, height: bounds.height)
-            // No white outline: the bare pale diamond outline (white
-            // 45%) is diagrammatic presentation, absent from the
-            // concept. The wash alone marks the region.
+        let tint: String
+        switch stage {
+        case .frostfront: tint = "D7E6EE" // icy mist
+        case .thawWar: tint = "B9C4CC"    // cold slate mist
+        default: tint = "CFC8B8"          // warm alliance haze
         }
-        .offset(x: bounds.minX, y: bounds.minY)
+        // Gradient stops sample the pure feather profile: radius
+        // fraction r maps to depth 1-r, so the wash is clear at
+        // the diamond's edge and fullest at its centre.
+        let stops: [Gradient.Stop] = [0.0, 0.4, 0.7, 0.9, 1.0].map { r in
+            Gradient.Stop(color: Color(hex: tint)
+                            .opacity(FogField.washOpacity(depth: 1 - r)),
+                          location: CGFloat(r))
+        }
+        return DiamondShape()
+            .fill(RadialGradient(gradient: Gradient(stops: stops),
+                                 center: .center,
+                                 startRadius: 0,
+                                 endRadius: bounds.width / 2))
+            .frame(width: bounds.width, height: bounds.height)
+            .offset(x: bounds.minX, y: bounds.minY)
+    }
+
+    /// All fog banks for the three locked regions, laid out once
+    /// by the pure FogField (deterministic — captures stable).
+    private static let fogBanks: [FogField.Bank] =
+        [TerrainField.alliance, TerrainField.frostfront, TerrainField.thawWar]
+            .flatMap { FogField.banks(for: $0) }
+
+    /// Drifting fog banks (slice 3): existing cloud art at low
+    /// opacity, perimeter banks straddling each locked region's
+    /// boundary so the edge itself is fog, interior banks veiling
+    /// detail. Drift is a bounded 48s sine (FogField.driftOffset)
+    /// on a slow 2fps clock — fog does not need the life layer's
+    /// rate, and a faster clock would re-diff ~60 large images for
+    /// movement nobody can see. Culled to the settled visible rect
+    /// like the scatter; static below zoom 0.25 (life-layer gate).
+    @ViewBuilder
+    private var fogBanksLayer: some View {
+        if zoomScale >= 0.25 {
+            TimelineView(.animation(minimumInterval: 0.5)) { timeline in
+                fogBanks(at: timeline.date.timeIntervalSinceReferenceDate)
+            }
+        } else {
+            fogBanks(at: 0)
+        }
+    }
+
+    private func fogBanks(at t: Double) -> some View {
+        let cull = visibleWorldRect.insetBy(dx: -900, dy: -900)
+        return ZStack(alignment: .topLeading) {
+            ForEach(Array(Self.fogBanks.enumerated()), id: \.offset) { _, bank in
+                let drift = FogField.driftOffset(for: bank, at: t)
+                let centre = WorldMapGeometry.project(
+                    CGPoint(x: bank.u + drift.du, y: bank.v + drift.dv))
+                if cull.contains(centre) {
+                    let w = CGFloat(bank.widthCells) * WorldMapGeometry.tileW
+                    artImage(ThemePack.active.terrain("cloud0\(bank.cloud + 1)"),
+                             fallback: Ellipse().fill(Color(hex: "D8E2E6")),
+                             width: w, height: w / 2)
+                        .opacity(bank.opacity)
+                        .offset(x: centre.x - w / 2, y: centre.y - w / 4)
+                }
+            }
+        }
+        .frame(width: WorldMapGeometry.width,
+               height: WorldMapGeometry.projectedHeight)
+    }
+
+    /// World-edge vignette (slice 3): an elliptical radial fade —
+    /// clear through the playable middle, deepening to mist-dark
+    /// at the diamond boundary (FogField.vignetteOpacity) — so the
+    /// map ends as a designed frontier, not a hard matte edge
+    /// against the backdrop. Canvas-space, so it tracks the world
+    /// at every zoom and never darkens the HUD (screen-space
+    /// siblings draw after the canvas).
+    private var worldEdgeVignette: some View {
+        let stops: [Gradient.Stop] = [0.0, 0.62, 0.8, 0.92, 1.0].map { r in
+            Gradient.Stop(color: Color(hex: "1C2733")
+                            .opacity(FogField.vignetteOpacity(radius: r)),
+                          location: CGFloat(r))
+        }
+        return Rectangle()
+            .fill(RadialGradient(gradient: Gradient(stops: stops),
+                                 center: .center,
+                                 startRadius: 0,
+                                 endRadius: WorldMapGeometry.width / 2))
+            .frame(width: WorldMapGeometry.width,
+                   height: WorldMapGeometry.width)
+            // Squash the circular gradient to the diamond's 2:1
+            // aspect so the fade reaches all four vertices evenly.
+            .scaleEffect(x: 1, y: 0.5)
+            // Centre the squashed square on the canvas centre
+            // (4096, 2048): layout top-left is (0,0), squash keeps
+            // the centre at (4096, 4096), so shift up by a quarter
+            // of the canvas width. No outer frame — it would
+            // re-centre the layout box and move the gradient.
+            .offset(x: 0, y: -WorldMapGeometry.width / 4)
     }
 
     // MARK: - Near-wilds resource nodes (markers, not buttons)

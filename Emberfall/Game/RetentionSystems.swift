@@ -573,6 +573,120 @@ enum TerrainField {
     }
 }
 
+/// Kingdom slice 3: fog map edges. Locked regions read as drifting
+/// fog banks over a feathered wash, not a flat diamond plate with a
+/// diagram outline; the world boundary itself fades into a designed
+/// vignette instead of ending at a hard matte edge. Pure layout math
+/// (cell space), offline-tested; WorldMapView only paints it. Region
+/// labels and accessibility ids live in MapView and are untouched —
+/// fog veils ground and props, never the name/requirement pill.
+enum FogField {
+    /// One fog bank: a cloud-art sprite centred on a cell, sized in
+    /// cells, drifting slowly around its anchor.
+    struct Bank: Equatable {
+        /// Centre in world cells.
+        var u: Double
+        var v: Double
+        /// Sprite width in cells (height is half, matching the
+        /// 2:1 cloud art and the isometric ground plane).
+        var widthCells: Double
+        /// Paint opacity, 0...1.
+        var opacity: Double
+        /// Which of the three unique cloud sprites (0...2).
+        var cloud: Int
+        /// Drift phase in radians and amplitude in cells. Drift is a
+        /// bounded sine around the anchor, so a bank never wanders
+        /// off its region or uncovers the frontier permanently.
+        var phase: Double
+        var driftCells: Double
+    }
+
+    /// Deterministic bank layout for a locked region rect (cells).
+    /// Two populations: a perimeter ring straddling the region
+    /// boundary (this is what dissolves the diamond edge — banks sit
+    /// ON the line, half in, half out) and an interior scatter that
+    /// veils detail. Density scales with area; placement is seeded
+    /// by region origin so captures are stable and regions differ.
+    /// The label centre keeps a clear radius: the name pill is
+    /// screen-space, but a bank parked exactly under it would still
+    /// fight the text at world zoom.
+    static func banks(for rect: (x: Double, y: Double, w: Double, h: Double)) -> [Bank] {
+        let seedU = Int(rect.x), seedV = Int(rect.y)
+        func hash(_ i: Int, _ salt: Int) -> Double {
+            TerrainField.variationHash(seedU &* 131 &+ i, seedV &* 17 &+ salt, 0xF06)
+        }
+        var out: [Bank] = []
+        // Perimeter ring: walk the rect boundary at ~6-cell spacing
+        // with seeded jitter across the line (±2 cells).
+        let perimeter = 2 * (rect.w + rect.h)
+        let ringCount = max(8, Int(perimeter / 6))
+        for i in 0..<ringCount {
+            let t = Double(i) / Double(ringCount) * perimeter
+            var u: Double, v: Double
+            if t < rect.w { u = rect.x + t; v = rect.y }
+            else if t < rect.w + rect.h { u = rect.x + rect.w; v = rect.y + (t - rect.w) }
+            else if t < 2 * rect.w + rect.h { u = rect.x + rect.w - (t - rect.w - rect.h); v = rect.y + rect.h }
+            else { u = rect.x; v = rect.y + rect.h - (t - 2 * rect.w - rect.h) }
+            u += (hash(i, 1) - 0.5) * 4
+            v += (hash(i, 2) - 0.5) * 4
+            out.append(Bank(u: u, v: v,
+                            widthCells: 9 + hash(i, 3) * 6,
+                            opacity: 0.34 + hash(i, 4) * 0.22,
+                            cloud: i % 3,
+                            phase: hash(i, 5) * 2 * Double.pi,
+                            driftCells: 0.4 + hash(i, 6) * 0.5))
+        }
+        // Interior scatter: one bank per ~110 cells², kept off the
+        // label centre (clear radius 4 cells).
+        let cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2
+        let innerCount = max(4, Int(rect.w * rect.h / 110))
+        var placed = 0, attempt = 0
+        while placed < innerCount && attempt < innerCount * 6 {
+            attempt += 1
+            let u = rect.x + 2 + hash(1000 + attempt, 7) * max(1, rect.w - 4)
+            let v = rect.y + 2 + hash(1000 + attempt, 8) * max(1, rect.h - 4)
+            if hypot(u - cx, v - cy) < 4 { continue }
+            out.append(Bank(u: u, v: v,
+                            widthCells: 10 + hash(1000 + attempt, 9) * 7,
+                            opacity: 0.28 + hash(1000 + attempt, 10) * 0.24,
+                            cloud: (placed + 1) % 3,
+                            phase: hash(1000 + attempt, 11) * 2 * Double.pi,
+                            driftCells: 0.4 + hash(1000 + attempt, 12) * 0.5))
+            placed += 1
+        }
+        return out
+    }
+
+    /// Drift offset in cells at time t (seconds). Bounded by the
+    /// bank's amplitude on each axis and periodic, so the frontier
+    /// breathes without ever opening a permanent clear lane.
+    static func driftOffset(for bank: Bank, at t: Double) -> (du: Double, dv: Double) {
+        let w = 2 * Double.pi / 48 // one slow 48s cycle
+        return (sin(t * w + bank.phase) * bank.driftCells,
+                cos(t * w * 0.83 + bank.phase * 1.7) * bank.driftCells * 0.6)
+    }
+
+    /// Feathered wash opacity by normalized depth into a region
+    /// (0 at the boundary, 1 at the centre): zero AT the line so
+    /// there is no hard diamond edge, rising smoothly inward. The
+    /// renderer samples this as gradient stops.
+    static func washOpacity(depth: Double) -> Double {
+        let d = min(1, max(0, depth))
+        return 0.30 * d * d * (3 - 2 * d) // smoothstep
+    }
+
+    /// World-edge vignette opacity by normalized radius from the
+    /// world centre (0 centre, 1 at the diamond corners): clear
+    /// through the playable middle, deepening only near the
+    /// boundary so the map ends in mist/shadow, not a matte cut.
+    static func vignetteOpacity(radius: Double) -> Double {
+        let r = min(1, max(0, radius))
+        guard r > 0.62 else { return 0 }
+        let t = (r - 0.62) / 0.38
+        return 0.38 * t * t * (3 - 2 * t)
+    }
+}
+
 /// The district placement model (Claude Code review, Dec 9 — the 8x8
 /// slot lattice is gone, not rotated). A building stands on a CELL +
 /// FOOTPRINT in the 128x128 world grid, not on one of 64 lattice
