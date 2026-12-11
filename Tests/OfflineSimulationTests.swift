@@ -1068,9 +1068,9 @@ struct OfflineSimulationTests {
                    "fog layout is deterministic for region at \(rect.x),\(rect.y)")
             expect(banks.count >= 12,
                    "fog covers region at \(rect.x),\(rect.y) (\(banks.count) banks)")
-            expect(banks.allSatisfy { $0.opacity > 0.2 && $0.opacity < 0.65
+            expect(banks.allSatisfy { $0.opacity > 0.4 && $0.opacity < 0.8
                         && (0...2).contains($0.cloud)
-                        && $0.widthCells >= 9 && $0.widthCells <= 17 },
+                        && $0.widthCells >= 12 && $0.widthCells <= 21 },
                    "fog bank opacity/cloud/size in range")
             expect(banks.allSatisfy { $0.u >= rect.x - 3 && $0.u <= rect.x + rect.w + 3
                         && $0.v >= rect.y - 3 && $0.v <= rect.y + rect.h + 3 },
