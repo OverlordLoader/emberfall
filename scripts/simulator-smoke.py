@@ -21,7 +21,7 @@ def main():
     OUTPUT.mkdir(exist_ok=True)
     proof = {"status": "started", "scope": "native compile and simulator startup only",
              "signing": False, "purchases_tested": False, "full_playtest": False,
-             "revision": os.environ.get("GITHUB_SHA", "local")}
+             "revision": os.environ.get("HEAD_SHA") or os.environ.get("GITHUB_SHA", "local")}
     device_id = None
     try:
         proof["xcode"] = run("xcodebuild", "-version").strip()

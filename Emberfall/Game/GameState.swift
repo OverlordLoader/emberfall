@@ -53,6 +53,9 @@ final class GameState: ObservableObject {
     /// Kingdom slice 2: pending offline bank (collect chip + meter).
     @Published var bankReceipt: OfflineBank.Receipt?
     @Published var pendingBank: [(ResourceKind, Double)] = []
+    /// Live bank fill (seconds of production) — the chip reads
+    /// this, never a frozen receipt snapshot (r5 N5).
+    @Published var pendingBankSeconds: Double = 0
 
     let local = LocalSim()
     let api = APIClient.shared
@@ -137,6 +140,12 @@ final class GameState: ObservableObject {
         self.cityId = cityId
         mode = .online
         awaySheet = nil
+        // r5 N7/N8: pause the offline sim timer under online
+        // mode, and drain completion FX so the 20Hz glow layer
+        // cannot pin itself on stale events refreshLocal will
+        // never age out while online.
+        local.pauseTimer()
+        completions = []
         onlineConfig = nil
         UserDefaults.standard.set(worldId, forKey: "emberfall.worldId")
         UserDefaults.standard.set(cityId, forKey: "emberfall.cityId")
@@ -161,6 +170,7 @@ final class GameState: ObservableObject {
         worldId = nil
         UserDefaults.standard.removeObject(forKey: "emberfall.cityId")
         UserDefaults.standard.removeObject(forKey: "emberfall.worldId")
+        local.resumeTimer()
         local.tick()
         refreshLocal()
     }
@@ -202,6 +212,7 @@ final class GameState: ObservableObject {
         completions = fresh
         bankReceipt = local.state.bankReceipt
         pendingBank = local.pendingBank
+        pendingBankSeconds = local.pendingBankSeconds
         // Queue-idle sampling (r3-corrected): the interval belongs
         // to the PREVIOUS sample's idle set; away time contributes
         // zero (sample clock resets on foreground return); saves

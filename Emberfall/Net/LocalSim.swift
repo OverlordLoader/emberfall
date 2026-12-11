@@ -251,6 +251,13 @@ final class LocalSim: ObservableObject {
     private var canSave = true
     var onTick: (() -> Void)?
     private var tickSuspended = false
+    /// Online mode pauses the 1Hz sim entirely (r5 N7): no
+    /// offline queues draining, no full-state JSON write every
+    /// second under server state. lastSeenAt stays where offline
+    /// play left it, so returning offline receipts the gap.
+    private(set) var timerPaused = false
+    func pauseTimer() { timerPaused = true }
+    func resumeTimer() { timerPaused = false }
 
     static let wildsSize = 24
     static let cityTile = (x: 12, y: 12)
@@ -307,7 +314,9 @@ final class LocalSim: ObservableObject {
         tick() // catch up on everything that finished while away
         inCatchUp = false
         bankWindow = nil
-        if canSave, awaySeconds > 60,
+        // Cold start matches warm resume (r5): finished work in
+        // a ≤60s absence still earns its receipt.
+        if canSave, awaySeconds > 60 || !awayCompletedLabels.isEmpty,
            let receipt = makeAwayReceipt(awaySeconds: awaySeconds,
                                          previousLabels: previousLabels) {
             state.bankReceipt = receipt
@@ -324,7 +333,7 @@ final class LocalSim: ObservableObject {
         if startTimer {
             timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    guard let self, !self.tickSuspended else { return }
+                    guard let self, !self.tickSuspended, !self.timerPaused else { return }
                     self.tick()
                 }
             }
@@ -1302,12 +1311,13 @@ final class LocalSim: ObservableObject {
         // disappears after one collect).
         for (kind, banked) in state.bankedResources {
             if var r = state.resources[kind] {
-                // Deterministic drain: huge cap, no live rate, fresh
-                // stamp — settle-on-collect cannot eat the headroom
-                // (persisted-realm rates/updatedAt did exactly that,
-                // CI 48844781332 chip never cleared).
-                r.cap = max(r.cap, r.amount + banked + 100_000)
-                r.ratePerSec = 0
+                // Realistic drain (r5 N3): live rate kept, cap
+                // raised only to amount + banked + 10 minutes of
+                // live accrual — settle-on-collect runs for real
+                // and overflow remains possible in principle; the
+                // non-degenerate overflow case is offline-tested
+                // separately, not masked by this seed.
+                r.cap = max(r.cap, r.amount + banked + r.ratePerSec * 600)
                 r.updatedAt = clock()
                 state.resources[kind] = r
             }
@@ -1717,10 +1727,13 @@ final class LocalSim: ObservableObject {
     var pendingBankSeconds: Double {
         var seconds = 0.0
         for kind in ResourceKind.allCases {
-            guard let banked = state.bankedResources[kind.rawValue], banked > 0,
-                  let rate = state.resources[kind.rawValue]?.ratePerSec, rate > 0
+            guard let banked = state.bankedResources[kind.rawValue], banked > 0
             else { continue }
-            seconds = max(seconds, banked / rate)
+            let rate = state.resources[kind.rawValue]?.ratePerSec ?? 0
+            // Positive stock at zero rate is still a full bank
+            // (r5): never report an empty meter over real stock.
+            seconds = max(seconds, rate > 0 ? banked / rate
+                                            : OfflineBank.capSeconds)
         }
         return min(seconds, OfflineBank.capSeconds)
     }
@@ -1785,7 +1798,19 @@ final class LocalSim: ObservableObject {
                 state.bankedResources[kind.rawValue] = nil
             }
         }
-        if pendingBank.isEmpty { state.bankReceipt = nil }
+        // Partial collect: the receipt is REBUILT from what
+        // remains banked (r5 N5) — chip/meter must never report
+        // the pre-collect snapshot over a drained bank.
+        if pendingBank.isEmpty {
+            state.bankReceipt = nil
+        } else if let old = state.bankReceipt {
+            state.bankReceipt = OfflineBank.Receipt(
+                awaySeconds: old.awaySeconds,
+                bankedSeconds: pendingBankSeconds,
+                gains: Dictionary(uniqueKeysWithValues:
+                    pendingBank.map { ($0.0.rawValue, $0.1) }),
+                completedLabels: old.completedLabels)
+        }
         save(); objectWillChange.send()
         return credited
     }

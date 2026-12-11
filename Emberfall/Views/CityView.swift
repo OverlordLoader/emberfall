@@ -684,19 +684,19 @@ struct CityView: View {
     /// bank is pending; the queue banner is untouched.
     @ViewBuilder
     private func bankChip(_ theme: ThemePack) -> some View {
-        if game.mode == .offline, let receipt = game.bankReceipt, !game.pendingBank.isEmpty {
+        if game.mode == .offline, game.bankReceipt != nil, !game.pendingBank.isEmpty {
             Button(action: { game.collectBank(); Haptics.success() }) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Image(systemName: "moon.stars.fill").foregroundColor(theme.gold)
-                        Text("Banked \(OfflineBank.formatDuration(receipt.bankedSeconds)) — Collect")
+                        Text("Banked \(OfflineBank.formatDuration(game.pendingBankSeconds)) — Collect")
                             .font(.caption).bold().foregroundColor(theme.text)
                     }
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             RoundedRectangle(cornerRadius: 3).fill(theme.surface2)
                             RoundedRectangle(cornerRadius: 3).fill(theme.gold)
-                                .frame(width: geo.size.width * receipt.fillFraction)
+                                .frame(width: geo.size.width * OfflineBank.fillFraction(bankedSeconds: game.pendingBankSeconds))
                         }
                     }
                     .frame(height: 6)

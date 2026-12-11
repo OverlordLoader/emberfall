@@ -193,7 +193,10 @@ final class RetentionAcceptanceUITests: XCTestCase {
     /// city-at-rest (no build mode, no toast, no sheet),
     /// world-zoom, city-build. Plain launch, onboarding handled
     /// the way GameFlow handles it.
-    func testPinnedFramings() {
+    // Sorts FIRST alphabetically (r5 N9): pinned framings incl.
+    // world-zoom must land inside the 900s capture budget, not
+    // 6th behind testCityHUD's 266-437s.
+    func testAPinnedFramings() {
         continueAfterFailure = false
         let app = launchApp([])
         let welcome = app.buttons["Welcome back"]

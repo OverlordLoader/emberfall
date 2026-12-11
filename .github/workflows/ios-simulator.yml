@@ -17,6 +17,10 @@ permissions:
 concurrency:
   group: ios-simulator-${{ github.repository }}
   cancel-in-progress: false
+env:
+  # Head-matched provenance (r5 N10): on pull_request GITHUB_SHA
+  # is the merge commit; evidence must name the reviewable head.
+  HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 jobs:
   simulator:
     if: github.event.repository.private == false

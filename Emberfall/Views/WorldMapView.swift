@@ -853,6 +853,7 @@ struct TerrainDetailCanvas: View {
 /// it for the camera.
 struct WorldMapCanvas: View {
     @EnvironmentObject var game: GameState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var selectedNode: NodeView?
     /// Tap the district to open the City tab (World Map tab only).
     var onOpenCity: () -> Void = {}
@@ -1120,6 +1121,19 @@ struct WorldMapCanvas: View {
         // (buildings, den buttons, resource markers, tap diamond,
         // receipt) stay exposed.
         ZStack(alignment: .topLeading) {
+            // Mist backdrop INSIDE the canvas (r5 N4): as a
+            // .background it painted behind the opaque base-land
+            // tiles and could never be seen where terrain covers;
+            // as the first child it fills every canvas pixel the
+            // terrain field leaves (diamond corners, raster holes)
+            // with mist depth instead of flat matte.
+            LinearGradient(
+                colors: [Color(hex: "66754C"), Color(hex: "7A8F57"),
+                         Color(hex: "4A5844"), Color(hex: "2E3B36")],
+                startPoint: .top, endPoint: .bottom)
+                .frame(width: WorldMapGeometry.width,
+                       height: WorldMapGeometry.projectedHeight)
+                .accessibilityHidden(true)
             // The terrain field (material, water, roads) as Path views
             // first, then the detail Canvas over it.
             KeyedStaticLayer(key: 0) { terrainFieldLayer }.equatable().accessibilityHidden(true)
@@ -1133,7 +1147,10 @@ struct WorldMapCanvas: View {
             // the world objects (it used to paint black plates OVER
             // the sprites). The region name labels are MapView
             // siblings, not canvas children.
-            KeyedStaticLayer(key: 0) { regionLabelsLayer }.equatable().accessibilityHidden(true)
+            // Keyed on the locked set so a region unlocking
+            // actually clears its wash (r5 per-region filter).
+            KeyedStaticLayer(key: lockedStages.map(\.rawValue).sorted().joined(separator: ","))
+                { regionLabelsLayer }.equatable().accessibilityHidden(true)
             KeyedStaticLayer(key: 0) { districtBase }.equatable().accessibilityHidden(true)
             worldObjectsLayer
             KeyedStaticLayer(key: 0) { districtFront }.equatable().accessibilityHidden(true)            // Buildings whose footprint intersects the near wall ring
@@ -1193,19 +1210,9 @@ struct WorldMapCanvas: View {
             dayTint.accessibilityHidden(true)
         }
         .frame(width: WorldMapGeometry.width, height: WorldMapGeometry.projectedHeight)
-        // Land, not snow: the base-land tiles cover the whole world
-        // rect, and any sliver past the canvas edge (overscroll) reads
-        // as the same grass, never pale void.
-        // Beyond the diamond the canvas backdrop is mist depth,
-        // not flat grass: a vertical fall from meadow to deep
-        // fog-slate so the south/west overscroll reads as the
-        // world dissolving, with the vignette over it. (Slice 3
-        // capture cap15: flat 7A8F57 filled half the frame with a
-        // hard horizontal matte line.)
-        .background(LinearGradient(
-            colors: [Color(hex: "66754C"), Color(hex: "7A8F57"),
-                     Color(hex: "4A5844"), Color(hex: "2E3B36")],
-            startPoint: .top, endPoint: .bottom))
+        // Overscroll past the canvas edge reads as mist depth,
+        // matching the in-canvas backdrop's south fall.
+        .background(Color(hex: "2E3B36"))
         // ONE tap for the whole canvas (Claude #3): projection
         // picking, not per-building hit-testing. The location is in
         // the canvas's local 8192x4096 coords, so the pick unprojects
@@ -2131,7 +2138,30 @@ struct WorldMapCanvas: View {
     /// screen-space label in MapView (a sibling, like the Frost
     /// Dens label), so the region's title and requirement texts
     /// still exist in the accessibility tree.
+    /// Stages still locked for THIS realm (r5: fog must clear
+    /// per-region on unlock, not veil everything forever).
+    private var lockedStages: Set<WorldMapExpansion.Stage> {
+        let citadel = districtBuildings.first { $0.type == .citadel }?.level ?? 1
+        let barracks = districtBuildings.contains { $0.type == .barracks }
+        let counts = game.mode == .offline ? game.local.campaignCounts()
+                                           : (cleared: 0, total: 0)
+        let states = WorldMapExpansion.stages(
+            citadelLevel: citadel, hasBarracks: barracks,
+            allianceJoined: false,
+            campaignClearedCount: counts.cleared,
+            campaignTotalCount: counts.total,
+            seasonSystemsReady: false)
+        return Set(states.filter { !$0.unlocked }.map(\.stage))
+    }
+
+    @ViewBuilder
     private func lockedRegionTreatment(for stage: WorldMapExpansion.Stage, in rect: CGRect) -> some View {
+        if lockedStages.contains(stage) {
+            lockedRegionWash(for: stage, in: rect)
+        }
+    }
+
+    private func lockedRegionWash(for stage: WorldMapExpansion.Stage, in rect: CGRect) -> some View {
         let bounds = WorldMapGeometry.projectedRect(for: rect)
         let tint: String
         switch stage {
@@ -2147,20 +2177,37 @@ struct WorldMapCanvas: View {
                             .opacity(FogField.washOpacity(depth: 1 - r)),
                           location: CGFloat(r))
         }
-        return DiamondShape()
-            .fill(RadialGradient(gradient: Gradient(stops: stops),
-                                 center: .center,
-                                 startRadius: 0,
-                                 endRadius: bounds.width / 2))
-            .frame(width: bounds.width, height: bounds.height)
-            .offset(x: bounds.minX, y: bounds.minY)
+        // ELLIPTICAL gradient (r5 N1): the projected region is a
+        // 2:1 diamond; a circular RadialGradient reaches r=1 only
+        // at the E/W vertices and leaves ~15% alpha clipped hard
+        // at N/S — a straight diagram edge. Squash the context
+        // 2:1 (the vignette's trick) so r=1 on the WHOLE boundary
+        // and washOpacity(0)=0 everywhere on the line.
+        return Canvas { context, size in
+            context.scaleBy(x: 1, y: 0.5)
+            var diamond = Path()
+            diamond.move(to: CGPoint(x: size.width / 2, y: 0))
+            diamond.addLine(to: CGPoint(x: size.width, y: size.height))
+            diamond.addLine(to: CGPoint(x: size.width / 2, y: size.height * 2))
+            diamond.addLine(to: CGPoint(x: 0, y: size.height))
+            diamond.closeSubpath()
+            context.fill(diamond, with: .radialGradient(
+                Gradient(stops: stops),
+                center: CGPoint(x: size.width / 2, y: size.height),
+                startRadius: 0, endRadius: size.width / 2))
+        }
+        .frame(width: bounds.width, height: bounds.height)
+        .offset(x: bounds.minX, y: bounds.minY)
     }
 
-    /// All fog banks for the three locked regions, laid out once
-    /// by the pure FogField (deterministic — captures stable).
-    private static let fogBanks: [FogField.Bank] =
-        [TerrainField.alliance, TerrainField.frostfront, TerrainField.thawWar]
-            .flatMap { FogField.banks(for: $0) }
+    /// Fog banks per locked region, laid out once by the pure
+    /// FogField (deterministic — captures stable). Keyed by
+    /// stage so an unlocked region's fog clears (r5).
+    private static let fogBanksByStage: [WorldMapExpansion.Stage: [FogField.Bank]] = [
+        .alliance: FogField.banks(for: TerrainField.alliance),
+        .frostfront: FogField.banks(for: TerrainField.frostfront),
+        .thawWar: FogField.banks(for: TerrainField.thawWar),
+    ]
 
     /// Drifting fog banks (slice 3): existing cloud art at low
     /// opacity, perimeter banks straddling each locked region's
@@ -2172,7 +2219,9 @@ struct WorldMapCanvas: View {
     /// like the scatter; static below zoom 0.25 (life-layer gate).
     @ViewBuilder
     private var fogBanksLayer: some View {
-        if zoomScale >= 0.25 {
+        // Reduce Motion: fog holds still (r5). Same static frame
+        // below the zoom gate.
+        if zoomScale >= 0.25 && !reduceMotion {
             TimelineView(.animation(minimumInterval: 0.5)) { timeline in
                 fogBanks(at: timeline.date.timeIntervalSinceReferenceDate)
             }
@@ -2183,8 +2232,12 @@ struct WorldMapCanvas: View {
 
     private func fogBanks(at t: Double) -> some View {
         let cull = visibleWorldRect.insetBy(dx: -900, dy: -900)
+        let locked = lockedStages
+        let banks = Self.fogBanksByStage
+            .filter { locked.contains($0.key) }
+            .values.flatMap { $0 }
         return ZStack(alignment: .topLeading) {
-            ForEach(Array(Self.fogBanks.enumerated()), id: \.offset) { _, bank in
+            ForEach(Array(banks.enumerated()), id: \.offset) { _, bank in
                 let drift = FogField.driftOffset(for: bank, at: t)
                 let centre = WorldMapGeometry.project(
                     CGPoint(x: bank.u + drift.du, y: bank.v + drift.dv))

@@ -1109,13 +1109,60 @@ struct OfflineSimulationTests {
                "away march resolution appears on the receipt")
 
         // Acceptance seed + collect: chip must drain and clear.
-        let (seeded, _) = try fixture { _ in }
+        // Non-degenerate (r5 N3): live rates and near-full
+        // storage, settle-on-collect runs for real.
+        let (seeded, _) = try fixture {
+            for kind in ResourceKind.allCases {
+                $0.resources[kind.rawValue]?.amount = 49_000
+                $0.resources[kind.rawValue]?.cap = 50_000
+                $0.resources[kind.rawValue]?.ratePerSec = 0.2
+                $0.resources[kind.rawValue]?.updatedAt = now
+            }
+        }
         seeded.seedBankReceipt()
         expect(!seeded.pendingBank.isEmpty && seeded.state.bankReceipt != nil,
                "bank seed presents a pending bank")
+        now = now.addingTimeInterval(60)
         _ = seeded.collectBank()
         expect(seeded.pendingBank.isEmpty && seeded.state.bankReceipt == nil,
                "collect drains seeded bank and clears receipt")
+
+        // Partial collect truthfulness (r5 N5): storage nearly
+        // full, collect takes only the room, receipt/meter are
+        // rebuilt from what remains — never the frozen snapshot.
+        let (partial, _) = try fixture {
+            $0.resources["wood"]?.amount = 49_000
+            $0.resources["wood"]?.cap = 50_000
+            $0.resources["wood"]?.ratePerSec = 0.2
+            $0.resources["wood"]?.updatedAt = now
+            $0.bankedResources = ["wood": 5760]
+            $0.bankReceipt = OfflineBank.Receipt(
+                awaySeconds: 14 * 3600, bankedSeconds: OfflineBank.capSeconds,
+                gains: ["wood": 5760], completedLabels: ["Train 10 Infantry"])
+        }
+        let creditedPartial = partial.collectBank()
+        expect(creditedPartial.first { $0.0 == .wood }?.1 == 1000,
+               "partial collect credits only the storage room")
+        expect(partial.state.bankedResources["wood"] == 4760,
+               "overflow stays banked after partial collect")
+        expect(partial.state.bankReceipt?.gains["wood"] == 4760,
+               "receipt gains rebuilt from remaining bank")
+        expect((partial.state.bankReceipt?.bankedSeconds ?? 0) < OfflineBank.capSeconds
+               && partial.pendingBankSeconds < OfflineBank.capSeconds,
+               "meter drops below full after partial collect")
+
+        // Cold start ≤60s with finished work receipts (r5).
+        let (cold, coldURL) = try fixture {
+            $0.trainQueues = [.init(id: "cold-train", kind: "train", refId: "",
+                                    label: "Train 10 Infantry", extra: "1:infantry=10",
+                                    startsAt: now, endsAt: now.addingTimeInterval(30))]
+            $0.lastSeenAt = now
+        }
+        _ = cold
+        now = now.addingTimeInterval(45)
+        let coldRelaunch = LocalSim(saveURL: coldURL, startTimer: false, clock: { now })
+        expect(coldRelaunch.startupReceipt?.completedLabels == ["Train 10 Infantry"],
+               "cold start within 60s receipts finished work")
 
         // r3 blocker: background→foreground resume must not replay
         // away completions as live FX, and catch-up is idempotent.
@@ -1187,7 +1234,7 @@ struct OfflineSimulationTests {
                    "fog covers region at \(rect.x),\(rect.y) (\(banks.count) banks)")
             expect(banks.allSatisfy { $0.opacity > 0.4 && $0.opacity < 0.8
                         && (0...2).contains($0.cloud)
-                        && $0.widthCells >= 12 && $0.widthCells <= 21 },
+                        && $0.widthCells >= 8 && $0.widthCells <= 21 },
                    "fog bank opacity/cloud/size in range")
             expect(banks.allSatisfy { $0.u >= rect.x - 3 && $0.u <= rect.x + rect.w + 3
                         && $0.v >= rect.y - 3 && $0.v <= rect.y + rect.h + 3 },
@@ -1200,14 +1247,18 @@ struct OfflineSimulationTests {
             }
             expect(onEdge.count >= 8,
                    "fog ring straddles the frontier (\(onEdge.count) on edge)")
-            // Interior banks keep the label centre clear.
+            // Interior banks keep the label centre clear of their
+            // whole footprint + drift (r5 N11), not just anchors.
             let cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2
-            let interior = banks.filter {
-                $0.u > rect.x + 2 && $0.u < rect.x + rect.w - 2
-                    && $0.v > rect.y + 2 && $0.v < rect.y + rect.h - 2
+            let interior = banks.filter { bank in
+                bank.u > rect.x + 2 && bank.u < rect.x + rect.w - 2
+                    && bank.v > rect.y + 2 && bank.v < rect.y + rect.h - 2
+                    && !onEdge.contains(bank)
             }
-            expect(interior.allSatisfy { hypot($0.u - cx, $0.v - cy) >= 4 },
-                   "interior fog keeps the label centre clear")
+            expect(interior.allSatisfy {
+                       hypot($0.u - cx, $0.v - cy) >= $0.widthCells / 2 + $0.driftCells + 2
+                   },
+                   "interior fog footprint clears the label centre")
             // Drift bounded by amplitude and periodic (48s cycle).
             for bank in banks {
                 for t in [0.0, 7.3, 23.9, 100.0] {
@@ -1218,8 +1269,8 @@ struct OfflineSimulationTests {
                 }
                 let a = FogField.driftOffset(for: bank, at: 5)
                 let b = FogField.driftOffset(for: bank, at: 5 + 48)
-                expect(abs(a.du - b.du) < 1e-9,
-                       "fog drift is periodic, never wanders off")
+                expect(abs(a.du - b.du) < 1e-9 && abs(a.dv - b.dv) < 1e-9,
+                       "fog drift is 48s-periodic on both axes")
             }
         }
         // Feather profiles: wash clear at the line, fullest inside,

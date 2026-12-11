@@ -740,22 +740,27 @@ enum FogField {
                             phase: hash(i, 5) * 2 * Double.pi,
                             driftCells: 0.4 + hash(i, 6) * 0.5))
         }
-        // Interior scatter: one bank per ~110 cells², kept off the
-        // label centre (clear radius 4 cells).
+        // Interior scatter: one bank per ~110 cells². Label
+        // clearance is FOOTPRINT-aware (r5 N11): the bank's whole
+        // sprite plus its full drift amplitude must stay off the
+        // label centre, not just its anchor — a 4-cell centre
+        // radius under a 13-21-cell sprite cleared nothing.
         let cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2
         let innerCount = max(4, Int(rect.w * rect.h / 110))
         var placed = 0, attempt = 0
-        while placed < innerCount && attempt < innerCount * 6 {
+        while placed < innerCount && attempt < innerCount * 12 {
             attempt += 1
             let u = rect.x + 2 + hash(1000 + attempt, 7) * max(1, rect.w - 4)
             let v = rect.y + 2 + hash(1000 + attempt, 8) * max(1, rect.h - 4)
-            if hypot(u - cx, v - cy) < 4 { continue }
+            let width = min(13 + hash(1000 + attempt, 9) * 8, rect.w * 0.55)
+            let drift = 0.4 + hash(1000 + attempt, 12) * 0.5
+            if hypot(u - cx, v - cy) < width / 2 + drift + 2 { continue }
             out.append(Bank(u: u, v: v,
-                            widthCells: 13 + hash(1000 + attempt, 9) * 8,
+                            widthCells: width,
                             opacity: 0.44 + hash(1000 + attempt, 10) * 0.22,
                             cloud: (placed + 1) % 3,
                             phase: hash(1000 + attempt, 11) * 2 * Double.pi,
-                            driftCells: 0.4 + hash(1000 + attempt, 12) * 0.5))
+                            driftCells: drift))
             placed += 1
         }
         return out
@@ -766,8 +771,10 @@ enum FogField {
     /// breathes without ever opening a permanent clear lane.
     static func driftOffset(for bank: Bank, at t: Double) -> (du: Double, dv: Double) {
         let w = 2 * Double.pi / 48 // one slow 48s cycle
+        // Both axes share the 48s period (r5 N12: dv at 0.83w
+        // made the combined drift 57.8s-periodic, not 48s).
         return (sin(t * w + bank.phase) * bank.driftCells,
-                cos(t * w * 0.83 + bank.phase * 1.7) * bank.driftCells * 0.6)
+                cos(t * w + bank.phase * 1.7) * bank.driftCells * 0.6)
     }
 
     /// Feathered wash opacity by normalized depth into a region

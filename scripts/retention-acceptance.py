@@ -258,6 +258,13 @@ def main():
     project = prepare_project()
     evidence = ROOT / "simulator-output"
     evidence.mkdir(exist_ok=True)
+    # Head-matched provenance (r5 N10): every retention capture
+    # set names the exact head it was taken at.
+    import os
+    (evidence / "retention-evidence.json").write_text(json.dumps({
+        "revision": os.environ.get("HEAD_SHA") or os.environ.get("GITHUB_SHA", "local"),
+        "captures": CAPTURE_NAMES,
+    }, indent=2), encoding="utf-8")
     device = pick_device()
     device_id = device["udid"]
     booted_here = device["state"] != "Booted"
