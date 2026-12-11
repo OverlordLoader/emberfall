@@ -826,6 +826,9 @@ struct CityView: View {
                             .accessibilityIdentifier("city-queue-all")
                         Spacer()
                     }
+                    // children:.contain so the row id does not hide the
+                    // Cancel/All-queues button ids (ancestor-id trap).
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("city-queue-pill-expanded")
                 }
             }

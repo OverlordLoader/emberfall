@@ -153,7 +153,12 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["90 / 1,200 XP"].waitForExistence(timeout: 5))
         // Skill upgrade: Ember Slash 3 -> 4 with tomes + gold.
         app.buttons["skill-upgrade-0"].tap()
-        XCTAssertTrue(app.staticTexts["Lv 4/5 • Tomes 5/25 • 500 gold"].waitForExistence(timeout: 5))
+        if !app.staticTexts["Lv 4/5 • Tomes 5/25 • 500 gold"].waitForExistence(timeout: 5) {
+            // Loaded-runner tap miss (seen Dec 11 CI): one retry only if
+            // the upgrade clearly did not land.
+            app.buttons["skill-upgrade-0"].tap()
+            XCTAssertTrue(app.staticTexts["Lv 4/5 • Tomes 5/25 • 500 gold"].waitForExistence(timeout: 5))
+        }
         // Talent point: Might 4 -> 5, points 2 -> 1.
         app.buttons["talent-might-add"].tap()
         XCTAssertTrue(app.staticTexts["1 points to spend"].waitForExistence(timeout: 5))
