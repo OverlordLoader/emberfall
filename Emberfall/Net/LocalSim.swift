@@ -1172,6 +1172,15 @@ final class LocalSim: ObservableObject {
     /// welcome-back receipt + collect chip are capturable.
     func seedBankReceipt() {
         state.bankedResources = ["wood": 5760, "stone": 4320, "food": 2880, "gold": 1440]
+        // Storage headroom so collect drains fully (overflow stays
+        // banked by design; the acceptance flow asserts the chip
+        // disappears after one collect).
+        for (kind, banked) in state.bankedResources {
+            if var r = state.resources[kind] {
+                r.cap = max(r.cap, r.amount + banked)
+                state.resources[kind] = r
+            }
+        }
         state.bankReceipt = OfflineBank.Receipt(
             awaySeconds: 14 * 3600 + 120,
             bankedSeconds: OfflineBank.capSeconds,
