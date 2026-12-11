@@ -214,6 +214,29 @@ final class RetentionAcceptanceUITests: XCTestCase {
         capture("city-build", app)
     }
 
+    /// Kingdom slice 2: welcome-back receipt with capped bank,
+    /// fill meter, completed work; Later keeps the collect chip;
+    /// chip collects once and disappears.
+    func testWelcomeBackBank() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "app.emberfall.game")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launchArguments = ["--emberfall-acceptance", "--show-bank"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["away-summary"].waitForExistence(timeout: 15),
+                      "welcome-back receipt must show")
+        XCTAssertTrue(app.staticTexts["Away 14h 02m · Banked 8h 00m (capped)"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["away-bank-meter"].exists)
+        capture("welcome-back-bank", app)
+        app.buttons["away-later"].tap()
+        XCTAssertTrue(app.buttons["city-bank-chip"].waitForExistence(timeout: 5),
+                      "dismissing keeps the collect chip on the city frame")
+        capture("city-bank-chip", app)
+        app.buttons["city-bank-chip"].tap()
+        XCTAssertTrue(app.buttons["city-bank-chip"].waitForNonExistence(timeout: 5),
+                      "collect drains the bank and removes the chip")
+    }
+
     func testMarchScreenAP() {
         continueAfterFailure = false
         let app = launchApp(["--emberfall-acceptance", "--show-march"])
@@ -479,6 +502,10 @@ final class RetentionAcceptanceUITests: XCTestCase {
     }
 
     private func dismissWelcomeBack(_ app: XCUIApplication) {
+        // Slice 2: the receipt dismisses via Later (bank kept) —
+        // never Collect, which would drain a seeded bank mid-suite.
+        let later = app.buttons["away-later"]
+        if later.waitForExistence(timeout: 3) { later.tap(); return }
         let welcome = app.buttons["Welcome back"]
         if welcome.waitForExistence(timeout: 3) { welcome.tap() }
     }

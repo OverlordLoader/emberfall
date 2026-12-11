@@ -50,6 +50,9 @@ final class GameState: ObservableObject {
     /// Kingdom slice 1: recent queue completions for in-world FX
     /// (toast + building glow). Live completions only.
     @Published var completions: [LocalSim.CompletionEvent] = []
+    /// Kingdom slice 2: pending offline bank (collect chip + meter).
+    @Published var bankReceipt: OfflineBank.Receipt?
+    @Published var pendingBank: [(ResourceKind, Double)] = []
 
     let local = LocalSim()
     let api = APIClient.shared
@@ -78,6 +81,9 @@ final class GameState: ObservableObject {
             // completion FX is capturable deterministically.
             let completionSoon = ProcessInfo.processInfo.arguments.contains("--show-completion")
             local.seedAcceptance(completionInSeconds: completionSoon ? 30 : nil)
+            if ProcessInfo.processInfo.arguments.contains("--show-bank") {
+                local.seedBankReceipt()
+            }
         }
         // Landscape foundation (JOB ZERO): daily login streak for the city
         // side panel. Runs on every launch, after the seed, so the seeded
@@ -97,10 +103,16 @@ final class GameState: ObservableObject {
         // is up dismisses both (CI run 48262949105, march + troops) — and
         // the away sheet is orthogonal to the retention screens verified
         // here. Normal play is unaffected.
-        let gains = local.startupGains
-        if !gains.isEmpty && UserDefaults.standard.bool(forKey: "emberfall.launchedBefore")
-            && !ProcessInfo.processInfo.arguments.contains("--emberfall-acceptance") {
-            awaySheet = AwayGainsBox(id: UUID(), values: gains)
+        if ProcessInfo.processInfo.arguments.contains("--show-bank"),
+           let receipt = local.state.bankReceipt {
+            awaySheet = AwayGainsBox(id: UUID(), receipt: receipt)
+        } else if let receipt = local.startupReceipt {
+            analytics.recordReturn(awaySeconds: receipt.awaySeconds, capped: receipt.capped)
+            saveAnalytics()
+            if UserDefaults.standard.bool(forKey: "emberfall.launchedBefore")
+                && !ProcessInfo.processInfo.arguments.contains("--emberfall-acceptance") {
+                awaySheet = AwayGainsBox(id: UUID(), receipt: receipt)
+            }
         }
         UserDefaults.standard.set(Date(), forKey: "emberfall.lastLaunch")
         UserDefaults.standard.set(true, forKey: "emberfall.launchedBefore")
@@ -183,6 +195,8 @@ final class GameState: ObservableObject {
             Haptics.success()
         }
         completions = fresh
+        bankReceipt = local.state.bankReceipt
+        pendingBank = local.pendingBank
         // Queue-idle sampling for the local counters. dt capped so
         // background/away gaps never inflate idle time.
         let now = Date()
@@ -719,16 +733,31 @@ final class GameState: ObservableObject {
 
     func dismissAway() { awaySheet = nil }
 
+    /// Collect the offline bank (free, once per banked unit).
+    func collectBank() {
+        let credited = local.collectBank()
+        if !credited.isEmpty {
+            analytics.recordBankCollect()
+            saveAnalytics()
+            recordAction("bank_collect")
+        }
+        awaySheet = nil
+        refreshLocal()
+    }
+
     func sceneChanged(_ phase: ScenePhase) {
         if phase == .background {
             wasBackgrounded = true
             local.suspend()
         } else if phase == .active, wasBackgrounded {
             wasBackgrounded = false
-            let gains = local.resume()
-            if mode == .offline, !gains.isEmpty {
-                awaySheet = AwayGainsBox(id: UUID(), values: gains)
+            let receipt = local.resume()
+            if mode == .offline, let receipt {
+                analytics.recordReturn(awaySeconds: receipt.awaySeconds, capped: receipt.capped)
+                saveAnalytics()
+                awaySheet = AwayGainsBox(id: UUID(), receipt: receipt)
             }
+            refreshLocal()
             if mode == .online { Task { await refreshOnline() } }
         }
     }

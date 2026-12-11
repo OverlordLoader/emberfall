@@ -581,7 +581,10 @@ struct CityView: View {
             HStack(alignment: .top, spacing: 8) {
                 questStrip(theme)
                 Spacer()
-                builderStatus(theme)
+                VStack(alignment: .trailing, spacing: 8) {
+                    builderStatus(theme)
+                    bankChip(theme)
+                }
             }
             .padding(.leading, 10 + geo.safeAreaInsets.leading)
             .padding(.trailing, 10 + geo.safeAreaInsets.trailing)
@@ -665,6 +668,37 @@ struct CityView: View {
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.gold, lineWidth: 1))
             .cornerRadius(10)
             .accessibilityIdentifier("city-completion-toast")
+        }
+    }
+
+    /// Offline-bank collect chip (kingdom slice 2): visible fill
+    /// meter toward the cap + one-tap free collect. Only while a
+    /// bank is pending; the queue banner is untouched.
+    @ViewBuilder
+    private func bankChip(_ theme: ThemePack) -> some View {
+        if let receipt = game.bankReceipt, !game.pendingBank.isEmpty {
+            Button(action: { game.collectBank(); Haptics.success() }) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "moon.stars.fill").foregroundColor(theme.gold)
+                        Text("Banked \(OfflineBank.formatDuration(receipt.bankedSeconds)) — Collect")
+                            .font(.caption).bold().foregroundColor(theme.text)
+                    }
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            RoundedRectangle(cornerRadius: 3).fill(theme.surface2)
+                            RoundedRectangle(cornerRadius: 3).fill(theme.gold)
+                                .frame(width: geo.size.width * receipt.fillFraction)
+                        }
+                    }
+                    .frame(height: 6)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .background(theme.surface.opacity(0.94))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.gold.opacity(0.6), lineWidth: 1))
+                .cornerRadius(10)
+            }
+            .accessibilityIdentifier("city-bank-chip")
         }
     }
 

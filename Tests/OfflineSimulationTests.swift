@@ -828,6 +828,89 @@ struct OfflineSimulationTests {
         expect(LocalSim.dayString(ISO8601.parse("2026-12-11T12:00:00Z")!).count == 10,
                "day string is yyyy-MM-dd")
 
+        // Kingdom slice 2: capped offline bank + welcome-back.
+        expect(OfflineBank.bankedSeconds(awaySeconds: 14 * 3600) == OfflineBank.capSeconds
+               && OfflineBank.isCapped(awaySeconds: 14 * 3600)
+               && !OfflineBank.isCapped(awaySeconds: 3600),
+               "bank caps at 8h")
+        expect(OfflineBank.formatDuration(14 * 3600 + 120) == "14h 02m"
+               && OfflineBank.formatDuration(8 * 3600) == "8h 00m",
+               "duration format matches receipt example")
+        let (banked, bankedURL) = try fixture {
+            $0.lastSeenAt = now.addingTimeInterval(-(14 * 3600 + 120))
+            $0.resources["wood"]?.amount = 100
+            $0.resources["wood"]?.ratePerSec = 2
+            $0.resources["wood"]?.updatedAt = $0.lastSeenAt
+            $0.trainQueues = [.init(id: "away-train", kind: "train", refId: "",
+                                    label: "Train 10 Infantry", extra: "1:infantry=10",
+                                    startsAt: now.addingTimeInterval(-7200),
+                                    endsAt: now.addingTimeInterval(-3600))]
+        }
+        expect(banked.startupReceipt?.summaryLine == "Away 14h 02m · Banked 8h 00m (capped)",
+               "14h absence receipt reads capped 8h")
+        expect(banked.state.bankedResources["wood"] == 2 * OfflineBank.capSeconds,
+               "banked production equals cap times rate, never more")
+        expect(banked.state.resources["wood"]?.amount == 100,
+               "banked production is not credited before collect")
+        expect(banked.startupReceipt?.completedLabels == ["Train 10 Infantry"],
+               "away job resolves on real elapsed time and is receipted")
+        let credited = banked.collectBank()
+        expect(credited.first { $0.0 == .wood }?.1 == 2 * OfflineBank.capSeconds
+               && banked.state.resources["wood"]?.amount == 100 + 2 * OfflineBank.capSeconds,
+               "collect credits the bank once")
+        expect(banked.collectBank().isEmpty && banked.state.bankReceipt == nil,
+               "second collect is empty, receipt cleared")
+        let bankRelaunch = LocalSim(saveURL: bankedURL, startTimer: false, clock: { now })
+        expect(bankRelaunch.startupReceipt == nil
+               && bankRelaunch.state.resources["wood"]?.amount == 100 + 2 * OfflineBank.capSeconds,
+               "relaunch does not double-award the bank")
+        // Overflow past storage cap stays banked, never destroyed.
+        let (overflow, _) = try fixture {
+            $0.lastSeenAt = now.addingTimeInterval(-7200)
+            $0.resources["wood"]?.amount = 99_900
+            $0.resources["wood"]?.cap = 100_000
+            $0.resources["wood"]?.ratePerSec = 1
+            $0.resources["wood"]?.updatedAt = $0.lastSeenAt
+        }
+        _ = overflow.collectBank()
+        expect(overflow.state.resources["wood"]?.amount == 100_000
+               && overflow.state.bankedResources["wood"] == 7100,
+               "storage overflow stays banked")
+        // Short absence accrues directly, no receipt.
+        let (shortAway, _) = try fixture {
+            $0.lastSeenAt = now.addingTimeInterval(-60)
+            $0.resources["wood"]?.amount = 100
+            $0.resources["wood"]?.ratePerSec = 2
+            $0.resources["wood"]?.updatedAt = $0.lastSeenAt
+        }
+        expect(shortAway.startupReceipt == nil
+               && shortAway.state.resources["wood"]?.amount == 220,
+               "short absence accrues directly without a receipt")
+        // Migration guard: a pre-bank save (no bank keys) decodes.
+        var legacyState = LocalSim.freshState(now: now)
+        legacyState.lastSeenAt = now.addingTimeInterval(-3600)
+        var legacyJSON = try JSONSerialization.jsonObject(
+            with: EmberJSON.encoder.encode(legacyState)) as! [String: Any]
+        legacyJSON.removeValue(forKey: "bankedResources")
+        legacyJSON.removeValue(forKey: "bankReceipt")
+        let legacyURL = root.appendingPathComponent(UUID().uuidString + ".json")
+        try JSONSerialization.data(withJSONObject: legacyJSON).write(to: legacyURL)
+        let legacy = LocalSim(saveURL: legacyURL, startTimer: false, clock: { now })
+        expect(legacy.persistenceError == nil && legacy.startupReceipt != nil,
+               "pre-bank save migrates and banks its first absence")
+        // Return analytics + old counters JSON still decodes.
+        var returns = LocalAnalytics()
+        returns.recordReturn(awaySeconds: 14 * 3600, capped: true)
+        returns.recordReturn(awaySeconds: 60, capped: false)
+        returns.recordBankCollect()
+        expect(returns.returnCount == 1 && returns.cappedReturnCount == 1
+               && returns.bankCollectCount == 1 && returns.lastAwaySeconds == 14 * 3600,
+               "return counters count real absences only")
+        let oldAnalytics = try JSONDecoder().decode(
+            LocalAnalytics.self, from: Data("{\"sessionCount\":3}".utf8))
+        expect(oldAnalytics.sessionCount == 3 && oldAnalytics.returnCount == 0,
+               "old analytics JSON decodes with new counters defaulted")
+
         let corruptURL = root.appendingPathComponent(UUID().uuidString + ".json")
         let corrupt = Data("original damaged save".utf8)
         try corrupt.write(to: corruptURL)

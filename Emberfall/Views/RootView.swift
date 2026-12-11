@@ -80,7 +80,7 @@ struct RootView: View {
         .fullScreenCover(isPresented: $showStageLab) { StageLabView() }
         .fullScreenCover(isPresented: $showTroopLab) { TroopLabView() }
         .sheet(item: $game.awaySheet) { box in
-            AwaySheet(values: box.values)
+            AwaySheet(receipt: box.receipt)
         }
         .overlay(alignment: .top) {
             if let err = game.lastError {
@@ -165,20 +165,44 @@ struct RootView: View {
 
 struct AwayGainsBox: Identifiable {
     let id: UUID
-    let values: [(ResourceKind, Double)]
+    let receipt: OfflineBank.Receipt
 }
 
+/// Welcome-back receipt (kingdom slice 2): away time, banked time
+/// with a visible fill meter toward the cap, banked gains, and
+/// work that finished while away. Collect is free; "Later" keeps
+/// the bank (collect chip on the city frame).
 struct AwaySheet: View {
-    let values: [(ResourceKind, Double)]
+    let receipt: OfflineBank.Receipt
     @Environment(\.dismiss) var dismiss
     var body: some View {
         let theme = ThemePack.active
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             Image(systemName: "moon.stars.fill")
                 .font(.largeTitle).foregroundColor(theme.gold)
             Text(theme.away.title).font(.title2).bold().foregroundColor(theme.text)
-            Text(theme.away.body).foregroundColor(theme.textDim)
-            ForEach(values, id: \.0) { kind, amount in
+            Text(receipt.summaryLine)
+                .font(.subheadline).bold().foregroundColor(theme.text)
+                .accessibilityIdentifier("away-summary")
+            // Fill meter: banked time toward the cap, so the cap
+            // is learned, not discovered as a loss.
+            VStack(alignment: .leading, spacing: 4) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: 5)
+                            .fill(theme.surface2)
+                        RoundedRectangle(cornerRadius: 5)
+                            .fill(theme.gold)
+                            .frame(width: geo.size.width * receipt.fillFraction)
+                    }
+                }
+                .frame(height: 10)
+                Text("Bank fills for \(OfflineBank.formatDuration(OfflineBank.capSeconds)) while you're away — collect any time, free.")
+                    .font(.caption2).foregroundColor(theme.textDim)
+            }
+            .padding(.horizontal, 32)
+            .accessibilityIdentifier("away-bank-meter")
+            ForEach(receipt.sortedGains, id: \.0) { kind, amount in
                 HStack {
                     Image(systemName: kind.icon).foregroundColor(theme.gold)
                     Text(kind.rawValue.capitalized).foregroundColor(theme.text)
@@ -187,14 +211,36 @@ struct AwaySheet: View {
                 }
                 .padding(.horizontal, 32)
             }
-            ThemedButton(title: "Welcome back") {
-                GameState.shared.dismissAway()
+            if !receipt.completedLabels.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Finished while you were away")
+                        .font(.caption).bold().foregroundColor(theme.textDim)
+                    ForEach(receipt.completedLabels, id: \.self) { label in
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark.seal.fill")
+                                .foregroundColor(theme.success)
+                            Text(label).font(.subheadline).foregroundColor(theme.text)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 32)
+            }
+            ThemedButton(title: "Collect") {
+                GameState.shared.collectBank()
                 dismiss()
             }
             .padding(.horizontal, 32)
+            .accessibilityIdentifier("away-collect")
+            Button("Later") {
+                GameState.shared.dismissAway()
+                dismiss()
+            }
+            .font(.subheadline).foregroundColor(theme.textDim)
+            .accessibilityIdentifier("away-later")
         }
         .padding()
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
     }
 }
 

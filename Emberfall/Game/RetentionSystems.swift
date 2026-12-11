@@ -925,6 +925,48 @@ struct LocalAnalytics: Codable, Equatable {
     var firstActionSamples: Int = 0
     var totalTimeToFirstActionSeconds: Double = 0
     var eventCounts: [String: Int] = [:]
+    /// Return rhythm (kingdom slice 2): how often the player comes
+    /// back after a real absence, how long they were away, and
+    /// whether the offline bank capped / got collected.
+    var returnCount: Int = 0
+    var totalAwaySeconds: Double = 0
+    var lastAwaySeconds: Double?
+    var cappedReturnCount: Int = 0
+    var bankCollectCount: Int = 0
+
+    // decodeIfPresent throughout: counters saved by an older build
+    // (missing newer fields) must load, not reset.
+    init() {}
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        installAt = try c.decodeIfPresent(Date.self, forKey: .installAt)
+        sessionCount = try c.decodeIfPresent(Int.self, forKey: .sessionCount) ?? 0
+        totalSessionSeconds = try c.decodeIfPresent(Double.self, forKey: .totalSessionSeconds) ?? 0
+        queueIdleSeconds = try c.decodeIfPresent([String: Double].self, forKey: .queueIdleSeconds) ?? [:]
+        lastTimeToFirstActionSeconds = try c.decodeIfPresent(Double.self, forKey: .lastTimeToFirstActionSeconds)
+        firstActionSamples = try c.decodeIfPresent(Int.self, forKey: .firstActionSamples) ?? 0
+        totalTimeToFirstActionSeconds = try c.decodeIfPresent(Double.self, forKey: .totalTimeToFirstActionSeconds) ?? 0
+        eventCounts = try c.decodeIfPresent([String: Int].self, forKey: .eventCounts) ?? [:]
+        returnCount = try c.decodeIfPresent(Int.self, forKey: .returnCount) ?? 0
+        totalAwaySeconds = try c.decodeIfPresent(Double.self, forKey: .totalAwaySeconds) ?? 0
+        lastAwaySeconds = try c.decodeIfPresent(Double.self, forKey: .lastAwaySeconds)
+        cappedReturnCount = try c.decodeIfPresent(Int.self, forKey: .cappedReturnCount) ?? 0
+        bankCollectCount = try c.decodeIfPresent(Int.self, forKey: .bankCollectCount) ?? 0
+    }
+
+    mutating func recordReturn(awaySeconds: Double, capped: Bool) {
+        guard awaySeconds >= OfflineBank.thresholdSeconds else { return }
+        returnCount += 1
+        totalAwaySeconds += awaySeconds
+        lastAwaySeconds = awaySeconds
+        if capped { cappedReturnCount += 1 }
+        eventCounts["return", default: 0] += 1
+    }
+
+    mutating func recordBankCollect() {
+        bankCollectCount += 1
+        eventCounts["bank_collect", default: 0] += 1
+    }
 
     mutating func recordSessionStart(now: Date) {
         if installAt == nil { installAt = now }
@@ -956,5 +998,68 @@ struct LocalAnalytics: Codable, Equatable {
     var averageTimeToFirstActionSeconds: Double? {
         firstActionSamples > 0
             ? totalTimeToFirstActionSeconds / Double(firstActionSamples) : nil
+    }
+}
+
+/// Capped offline bank + welcome-back receipt (kingdom slice 2).
+/// Away production banks up to the cap instead of accruing without
+/// limit; jobs and marches still resolve on real elapsed time.
+/// No punishment for missed days (nothing decays, streaks aside),
+/// and no paid relief — the cap is the same for everyone and the
+/// bank is collected free. Pure math so the offline harness can
+/// lock the cap. Cap hours are a balance proposal (plan acceptance
+/// example: 14h away → 8h banked, capped); Henry can retune the
+/// one constant.
+enum OfflineBank {
+    /// Away production banks for at most this long.
+    static let capSeconds: Double = 8 * 3600
+    /// Shorter absences accrue directly — no receipt, no nag.
+    static let thresholdSeconds: Double = 5 * 60
+
+    static func bankedSeconds(awaySeconds: Double) -> Double {
+        min(max(0, awaySeconds), capSeconds)
+    }
+    static func isCapped(awaySeconds: Double) -> Bool {
+        awaySeconds > capSeconds
+    }
+    /// 0...1 for the visible fill meter.
+    static func fillFraction(bankedSeconds: Double) -> Double {
+        min(1, max(0, bankedSeconds / capSeconds))
+    }
+    /// "14h 02m" / "35m" / "8h 00m".
+    static func formatDuration(_ seconds: Double) -> String {
+        let total = max(0, Int(seconds.rounded()))
+        let h = total / 3600, m = (total % 3600) / 60
+        if h > 0 { return String(format: "%dh %02dm", h, m) }
+        return "\(m)m"
+    }
+
+    /// What the welcome-back sheet shows. Persisted with the bank
+    /// until collected, so a relaunch never double-awards and
+    /// dismissing the sheet never loses the gains.
+    struct Receipt: Codable, Equatable {
+        var awaySeconds: Double
+        var bankedSeconds: Double
+        /// Banked production by resource kind raw value.
+        var gains: [String: Double]
+        /// Work that finished while away (build/train/research).
+        var completedLabels: [String]
+
+        var capped: Bool { OfflineBank.isCapped(awaySeconds: awaySeconds) }
+        var fillFraction: Double { OfflineBank.fillFraction(bankedSeconds: bankedSeconds) }
+        /// "Away 14h 02m · Banked 8h 00m (capped)"
+        var summaryLine: String {
+            let away = OfflineBank.formatDuration(awaySeconds)
+            let banked = OfflineBank.formatDuration(bankedSeconds)
+            return capped
+                ? "Away \(away) · Banked \(banked) (capped)"
+                : "Away \(away) · Banked \(banked)"
+        }
+        var sortedGains: [(ResourceKind, Double)] {
+            ResourceKind.allCases.compactMap { kind in
+                guard let v = gains[kind.rawValue], v > 1 else { return nil }
+                return (kind, v)
+            }
+        }
     }
 }
