@@ -620,22 +620,33 @@ struct MapView: View {
                                               center: (Double(camera.center.x), Double(camera.center.y)),
                                               zoom: Double(camera.zoom),
                                               viewport: (Double(viewport.width), Double(viewport.height)))
-        let anchor: CGPoint
+        // Dock clear of the top HUD strip in EVERY mode, not just
+        // Frost Dens mode: at City zoom the undocked anchor lands on
+        // the top-right preset pills and hides half of each (round-4
+        // capture). The strip's bottom is ~96pt (48pt band + pills
+        // row at y 56), and the +/- controls occupy the right 52pt
+        // from y 140, so the label also stays left of that column.
+        // Off-screen labels stay off-screen — only a label already
+        // on screen is docked, so it still slides away with the
+        // region like any map label. (The old round-2 rule docked
+        // only in Frost Dens mode, which is how the regression
+        // came back.)
+        let w: CGFloat = 150, h: CGFloat = 58, m: CGFloat = 8
+        let topClear: CGFloat = 96
+        let rightClear: CGFloat = 60
+        var ax = CGFloat(rawAnchor.x), ay = CGFloat(rawAnchor.y)
         if camera.mode == "Frost Dens" {
-            let w: CGFloat = 150, h: CGFloat = 58, m: CGFloat = 8
-            // Dock clear of the top HUD strip: the quest chip sits at
-            // (8, 56) below the 48pt band and is ~32pt tall, so a
-            // label clamped to y >= 8 lands on top of it in the wilds
-            // camera position (round 2 capture (c): "Raise a bu...
-            // ding" showing through behind the label). The label docks
-            // below the strip instead; the strip's bottom is ~88pt,
-            // +8pt gap.
-            let topClear: CGFloat = 96
-            anchor = CGPoint(x: min(max(CGFloat(rawAnchor.x), m), viewport.width - w - m),
-                             y: min(max(CGFloat(rawAnchor.y), topClear), viewport.height - h - m))
+            ax = min(max(ax, m), viewport.width - w - rightClear)
+            ay = min(max(ay, topClear), viewport.height - h - m)
         } else {
-            anchor = CGPoint(x: CGFloat(rawAnchor.x), y: CGFloat(rawAnchor.y))
+            if ax > -w && ax < viewport.width {
+                ax = min(max(ax, m), viewport.width - w - rightClear)
+            }
+            if ay > -h && ay < viewport.height {
+                ay = min(max(ay, topClear), viewport.height - h - m)
+            }
         }
+        let anchor = CGPoint(x: ax, y: ay)
         let count = game.nodes.filter { !$0.defeated }.count
         return Button(action: { focusDens() }) {
             VStack(alignment: .leading, spacing: 2) {
@@ -675,6 +686,20 @@ struct MapView: View {
                                       center: (Double(camera.center.x), Double(camera.center.y)),
                                       zoom: Double(camera.zoom),
                                       viewport: (Double(viewport.width), Double(viewport.height)))
+        // Same top-strip dock as the Frost Dens label: a region label
+        // whose centre projects near the top-right would otherwise
+        // land on the preset pills or the +/- controls. Off-screen
+        // labels stay off-screen.
+        let w: CGFloat = 150, h: CGFloat = 58, m: CGFloat = 8
+        let topClear: CGFloat = 96
+        let rightClear: CGFloat = 60
+        var lx = CGFloat(s.x) - 75, ly = CGFloat(s.y) - 25
+        if lx > -w && lx < viewport.width {
+            lx = min(max(lx, m), viewport.width - w - rightClear)
+        }
+        if ly > -h && ly < viewport.height {
+            ly = min(max(ly, topClear), viewport.height - h - m)
+        }
         return Button(action: { focusRegion(stage) }) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(stage.title).font(.headline).bold().foregroundColor(.white)
@@ -686,7 +711,7 @@ struct MapView: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .contain)
-        .offset(x: CGFloat(s.x) - 75, y: CGFloat(s.y) - 25)
+        .offset(x: lx, y: ly)
         .accessibilityIdentifier("worldmap-region-\(stage.rawValue)")
     }
 

@@ -192,7 +192,7 @@ struct BottomActionBar: View {
                       id: "city-bar-build", action: onBuild)
             barButton(theme, icon: "shield.fill", label: "Train",
                       id: "city-bar-train", action: onTrain)
-            barButton(theme, icon: "figure.march", label: "March",
+            barButton(theme, icon: "flag.fill", label: "March",
                       id: "city-bar-march", enabled: marchAvailable, action: onMarch)
             barButton(theme, icon: "sparkles", label: "Wardens",
                       id: "city-bar-wardens", action: onWardens)
@@ -1018,7 +1018,9 @@ struct WorldMapCanvas: View {
     ///   earth base #8A6B48 (outer transition ring)
     ///   earth shadow #6B4E36 (ground detail dots)
     ///   snow-neutral shadow #5B4A3C (wet banks, road shoulders)
-    ///   grass #71864A, occlusion #493629, road #B89762,
+    ///   grass #71864A, occlusion #493629, road #8A6F45 (dark dirt —
+    ///   the old #B89762 was the wall's own tan, so wall vs road
+    ///   did not read at a glance; follow-up),
     ///   paving #8A8C83, snow #DCE9F5, ice #92CFEB.
 
     // ROUND 4: the warm-earth mask is DELETED — the district floor
@@ -1036,11 +1038,16 @@ struct WorldMapCanvas: View {
     /// gradient is grass-family throughout now, so these are tonal
     /// variation, not the only green. Was 21 blobs; the base carries
     /// the green and the count cut keeps the suite fast.
+    /// Follow-up: 12 blobs — the round-4 captures read as one flat
+    /// olive field; the four new blobs push variation into the
+    /// far south-west, far south, east and north plains.
     private static var grassBlobs: [(center: CGPoint, rx: CGFloat, ry: CGFloat, seed: Int)] {
         [(CGPoint(x: 60, y: 50), 9, 5, 33), (CGPoint(x: 92, y: 96), 7, 4, 36),
          (CGPoint(x: 28, y: 60), 12, 7, 131), (CGPoint(x: 56, y: 102), 11, 6, 135),
          (CGPoint(x: 104, y: 60), 10, 6, 138), (CGPoint(x: 14, y: 60), 9, 5, 141),
-         (CGPoint(x: 48, y: 120), 9, 5, 143), (CGPoint(x: 88, y: 16), 8, 5, 144)]
+         (CGPoint(x: 48, y: 120), 9, 5, 143), (CGPoint(x: 88, y: 16), 8, 5, 144),
+         (CGPoint(x: 20, y: 96), 9, 5, 145), (CGPoint(x: 76, y: 116), 10, 6, 147),
+         (CGPoint(x: 116, y: 36), 8, 5, 149), (CGPoint(x: 40, y: 20), 9, 5, 151)]
     }
 
     /// A radial fade for a tonal blob: full colour through the core,
@@ -1096,10 +1103,19 @@ struct WorldMapCanvas: View {
     /// are gone with the earth mask — they were part of the brown
     /// district read. Three large drift blobs inside the capital
     /// keep the interior from reading flat at zoomed-in scale.
+    /// Follow-up: 12 blobs — the round-4 captures read as one flat
+    /// olive tone. The new blobs add a warm golden-autumn tone
+    /// ("A8A05E", the concept's autumn land) and a mid olive
+    /// ("7A8F57") across the north-west plains, south meadows,
+    /// south-east and east groves, plus one faint warm drift
+    /// inside the capital.
     private static var toneBlobs: [(center: CGPoint, rx: CGFloat, ry: CGFloat, color: String, opacity: Double, seed: Int)] {
         [(CGPoint(x: 60, y: 60), 5, 3, "5E6E46", 0.30, 41), (CGPoint(x: 68, y: 66), 4, 3, "8A9455", 0.25, 42),
          (CGPoint(x: 26, y: 72), 6, 4, "5E6E46", 0.25, 141), (CGPoint(x: 66, y: 102), 6, 4, "8A9455", 0.25, 143),
-         (CGPoint(x: 58, y: 58), 9, 6, "5E6E46", 0.12, 161), (CGPoint(x: 64, y: 70), 10, 6, "8A9455", 0.12, 163)]
+         (CGPoint(x: 58, y: 58), 9, 6, "5E6E46", 0.12, 161), (CGPoint(x: 64, y: 70), 10, 6, "8A9455", 0.12, 163),
+         (CGPoint(x: 20, y: 40), 7, 5, "7A8F57", 0.25, 171), (CGPoint(x: 44, y: 84), 8, 5, "A8A05E", 0.22, 173),
+         (CGPoint(x: 84, y: 108), 7, 5, "5E6E46", 0.25, 175), (CGPoint(x: 108, y: 72), 6, 4, "A8A05E", 0.22, 177),
+         (CGPoint(x: 36, y: 24), 8, 5, "8A9455", 0.22, 179), (CGPoint(x: 66, y: 60), 5, 3, "A8A05E", 0.15, 183)]
     }
 
     /// The material field as draw ops (see TerrainDrawOp): the base
@@ -1255,7 +1271,7 @@ struct WorldMapCanvas: View {
         let projected = cells.map { WorldMapGeometry.project($0) }
         path.move(to: projected[0])
         for pt in projected.dropFirst() { path.addLine(to: pt) }
-        return [TerrainDrawOp(path: path, paint: .stroke(Color(hex: "B89762"), 26, []))]
+        return [TerrainDrawOp(path: path, paint: .stroke(Color(hex: "8A6F45"), 26, []))]
     }
 
     /// Split a road polyline at the river centreline (u+v = 202),
@@ -1779,11 +1795,16 @@ struct WorldMapCanvas: View {
     private var districtFront: some View {
         let r = WorldMapGeometry.capital
         return ZStack(alignment: .topLeading) {
-            // South edge (u-direction), in front — skips the segment
-            // that would cross the south gate (64,72).
+            // South edge (u-direction), in front — the gate span
+            // [62, 66] stays open for the gatehouse: any segment
+            // overlapping the span is skipped, so the runs END at
+            // the gatehouse piers instead of crossing the gate road
+            // in an X (round-4 capture: the 60.8 segment ran to
+            // 64.4, through the gate). Segments end at 61.2 and
+            // resume at 67.2; the piers cover the joints.
             ForEach(0..<5, id: \.self) { i in
                 let x = r.minX + 1.6 + CGFloat(i) * 3.2
-                if abs(x - 64) > 2 {
+                if x + 3.6 <= 62 || x >= 66 {
                     wallSegment(from: CGPoint(x: x, y: r.maxY - 1),
                                 to: CGPoint(x: x + 3.6, y: r.maxY - 1))
                 }
@@ -1852,19 +1873,29 @@ struct WorldMapCanvas: View {
 
     /// The south gatehouse (PLACEHOLDER art — see districtBase):
     /// two flanking towers, a lintel beam across the top and a dark
-    /// doorway the south road passes through.
+    /// doorway the south road passes through. The lintel is a sloped
+    /// quad between the tower tops, following the ground slope like
+    /// a wall run — the old horizontal bar sat at the left tower's
+    /// height, 64pt above the right tower's top, and read as
+    /// floating. The doorway is grounded at the gate's own ground
+    /// point (64,72), so the road passes through the arch gap.
     private var gatehouse: some View {
         let left = WorldMapGeometry.project(CGPoint(x: 62, y: 72))
         let right = WorldMapGeometry.project(CGPoint(x: 66, y: 72))
+        let gate = WorldMapGeometry.project(CGPoint(x: 64, y: 72))
+        var lintel = Path()
+        lintel.move(to: CGPoint(x: left.x + 23, y: left.y - 64))
+        lintel.addLine(to: CGPoint(x: right.x - 23, y: right.y - 64))
+        lintel.addLine(to: CGPoint(x: right.x - 23, y: right.y - 64 - 12))
+        lintel.addLine(to: CGPoint(x: left.x + 23, y: left.y - 64 - 12))
+        lintel.closeSubpath()
         return ZStack(alignment: .topLeading) {
             wallTower(at: CGPoint(x: 62, y: 72))
             wallTower(at: CGPoint(x: 66, y: 72))
-            Rectangle().fill(Color(hex: "C9A86A"))
-                .frame(width: (right.x - 23) - (left.x + 23), height: 12)
-                .offset(x: left.x + 23, y: left.y - 64)
+            lintel.fill(Color(hex: "C9A86A"))
             Rectangle().fill(Color(hex: "2E1B0E"))
                 .frame(width: 40, height: 52)
-                .offset(x: (left.x + right.x) / 2 - 20, y: left.y - 52)
+                .offset(x: gate.x - 20, y: gate.y - 52)
         }
     }
 
@@ -1902,20 +1933,28 @@ struct WorldMapCanvas: View {
     private var worldObjects: [WorldObject] {
         var objs: [WorldObject] = []
         // Wilds scatter (was scatterLayer): same deterministic points.
+        // Follow-up: counts raised and three new rects added — the
+        // round-4 captures show bare green between the district and
+        // the frame edge in every direction. New rects are placed
+        // clear of the road polylines (west road ends (32,52); the
+        // alliance road ends (116,104); the dens branch runs x=96).
         let scatterSpecs: [(rect: CGRect, count: Int, kinds: [ScatterKind], ring: Bool)] = [
             (WorldMapGeometry.frostDens, 12, [.pine, .snowRock], true),
-            (WorldMapGeometry.frostfront, 10, [.pine, .snowRock], false),
-            (WorldMapGeometry.alliance, 10, [.oak, .blossom, .bush], false),
-            (WorldMapGeometry.thawWar, 10, [.burnt, .basalt], false),
-            (CGRect(x: 72, y: 48, width: 8, height: 32), 6, [.pine, .bush, .grass], false),
-            (CGRect(x: 8, y: 8, width: 40, height: 24), 8, [.pine, .oak, .bush], false),
+            (WorldMapGeometry.frostfront, 12, [.pine, .snowRock], false),
+            (WorldMapGeometry.alliance, 14, [.oak, .blossom, .bush], false),
+            (WorldMapGeometry.thawWar, 12, [.burnt, .basalt], false),
+            (CGRect(x: 72, y: 48, width: 8, height: 32), 8, [.pine, .bush, .grass], false),
+            (CGRect(x: 8, y: 8, width: 40, height: 24), 10, [.pine, .oak, .bush], false),
             // World-wide wilds scatter: the World zoom must show trees
             // in every direction, not just around the district (CI
             // 48505294011). Sparse, clear of the district and the
             // road lines.
-            (CGRect(x: 8, y: 48, width: 40, height: 48), 10, [.pine, .oak, .bush], false),
-            (CGRect(x: 40, y: 96, width: 48, height: 24), 8, [.oak, .bush, .grass], false),
-            (CGRect(x: 100, y: 48, width: 20, height: 40), 8, [.pine, .oak, .bush], false),
+            (CGRect(x: 8, y: 48, width: 40, height: 48), 14, [.pine, .oak, .bush], false),
+            (CGRect(x: 40, y: 96, width: 48, height: 24), 12, [.oak, .bush, .grass], false),
+            (CGRect(x: 100, y: 48, width: 20, height: 40), 12, [.pine, .oak, .bush], false),
+            (CGRect(x: 8, y: 96, width: 32, height: 32), 10, [.oak, .bush, .grass], false),
+            (CGRect(x: 72, y: 108, width: 40, height: 20), 10, [.oak, .blossom, .bush], false),
+            (CGRect(x: 104, y: 64, width: 24, height: 24), 8, [.oak, .bush, .grass], false),
         ]
         for (si, spec) in scatterSpecs.enumerated() {
             let pts = spec.ring ? scatterRingPoints(in: spec.rect, count: spec.count, kinds: spec.kinds)
@@ -1984,7 +2023,7 @@ struct WorldMapCanvas: View {
                                        building: (b, g, size), prop: nil))
         }
         let kinds: [ScatterKind] = [.oak, .blossom, .bush, .grass]
-        for i in 0..<10 {
+        for i in 0..<14 {
             let p = scatterHash(i * 17 + 3, in: WorldMapGeometry.capital)
             let cx = WorldMapGeometry.capital.midX, cy = WorldMapGeometry.capital.midY
             let dx = (p.x - cx) / max(1, WorldMapGeometry.capital.width / 2)

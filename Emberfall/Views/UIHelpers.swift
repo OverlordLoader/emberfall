@@ -293,7 +293,7 @@ struct MarchStripView: View {
         let theme = ThemePack.active
         if let first = game.marches.sorted(by: { $0.arrivesAt < $1.arrivesAt }).first {
             HStack(spacing: 6) {
-                Image(systemName: "figure.march").foregroundColor(theme.gold)
+                Image(systemName: "flag.fill").foregroundColor(theme.gold)
                 Text("\(troopCountLabel(first.troops.values.reduce(0, +))) → \(destinationName(for: first))")
                     .font(.caption).bold().foregroundColor(theme.text)
                     .lineLimit(1)
