@@ -1158,6 +1158,11 @@ struct WorldMapCanvas: View {
             // wall does not bisect them — they read as complete
             // objects against the wall's outer face.
             districtFrontObjects
+            // Kingdom slice 5: the equipped earned banner flies
+            // as pennants along the north wall — the preview in
+            // Quests is this same cloth/trim on the real walls.
+            equippedBannerPennants
+                .allowsHitTesting(false)
             // Kingdom slice 3: fog banks veil the locked frontier
             // (over ground and props, under chips/labels — labels
             // are MapView siblings and stay readable), and the
@@ -3364,6 +3369,37 @@ struct WorldMapCanvas: View {
     /// (cell waypoints, projected) — out the south gate since round 4.
     private var patrolRoad: [CGPoint] {
         Self.densApproachCells.map { WorldMapGeometry.project($0) }
+    }
+
+    /// Pennants of the equipped earned banner along the north
+    /// wall line (slice 5). Plain walls when none equipped.
+    @ViewBuilder
+    private var equippedBannerPennants: some View {
+        if let banner = EarnedCosmetics.banner(id: game.equippedBanner) {
+            let from = wallPatrol.from
+            let to = wallPatrol.to
+            ZStack(alignment: .topLeading) {
+                ForEach(0..<5, id: \.self) { i in
+                    let f = CGFloat(i) / 4
+                    let x = from.x + (to.x - from.x) * f
+                    let y = from.y + (to.y - from.y) * f
+                    ZStack(alignment: .topLeading) {
+                        Rectangle().fill(Color(hex: "4A3A28"))
+                            .frame(width: 6, height: 150)
+                        PennantShape()
+                            .fill(Color(hex: banner.clothHex))
+                            .overlay(PennantShape().stroke(
+                                Color(hex: banner.trimHex), lineWidth: 4))
+                            .frame(width: 110, height: 58)
+                            .offset(x: 6, y: 4)
+                    }
+                    .offset(x: x - 3, y: y - 150)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityIdentifier("worldmap-equipped-banner")
+            .accessibilityLabel("\(banner.name) flying on your walls")
+        }
     }
 
     /// Walls patrol: guards walking the north wall line (cells).

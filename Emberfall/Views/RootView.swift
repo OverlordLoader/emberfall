@@ -39,6 +39,7 @@ struct RootView: View {
         if args.contains("--show-ap") || args.contains("--show-march")
             || args.contains("--show-worldmap") { return .world }
         if args.contains("--show-troops") { return .city }
+        if args.contains("--show-cosmetics") { return .quests }
         return .city
     }
 

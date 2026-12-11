@@ -20,6 +20,10 @@ struct QuestsView: View {
                             questRow(q, theme)
                         }
                     }
+                    SectionTitle(text: "Wall banners")
+                    Text("Earned from daily milestones — never sold. Preview flies on your own walls.")
+                        .font(.caption).foregroundColor(theme.textDim)
+                    bannerList(theme)
                     SectionTitle(text: theme.welcome.title)
                     Text(theme.welcome.subtitle).font(.caption).foregroundColor(theme.textDim)
                     welcomeTrack(theme)
@@ -95,6 +99,53 @@ struct QuestsView: View {
         }
     }
 
+/// Kingdom slice 5: earned banner loop — milestone stated,
+    /// preview on a wall segment, equip persists on the real
+    /// walls (WorldMapView pennants). Locked banners show the
+    /// requirement, never a price.
+    private func bannerList(_ theme: ThemePack) -> some View {
+        VStack(spacing: 8) {
+            ForEach(EarnedCosmetics.catalog) { banner in
+                let unlocked = game.unlockedBanners.contains(banner.id)
+                let equipped = game.equippedBanner == banner.id
+                HStack(spacing: 12) {
+                    BannerWallPreview(banner: banner, dimmed: !unlocked)
+                        .frame(width: 120, height: 44)
+                        .accessibilityIdentifier("banner-preview-\(banner.id)")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(banner.name).bold().foregroundColor(theme.text)
+                        Text(unlocked ? (equipped ? "Flying on your walls" : "Earned")
+                                      : banner.requirement)
+                            .font(.caption).foregroundColor(theme.textDim)
+                            .accessibilityIdentifier("banner-state-\(banner.id)")
+                    }
+                    Spacer()
+                    if equipped {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(theme.success)
+                    } else if unlocked {
+                        Button("Equip") { game.equipBanner(banner.id) }
+                            .font(.caption).bold()
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(theme.primary).foregroundColor(.white)
+                            .cornerRadius(8)
+                            .accessibilityIdentifier("equip-\(banner.id)")
+                    } else {
+                        Image(systemName: "lock.fill").foregroundColor(theme.textDim)
+                    }
+                }
+                .padding(10)
+                .background(theme.surface)
+                .cornerRadius(10)
+            }
+            if game.equippedBanner != nil {
+                Button("Plain walls") { game.equipBanner(nil) }
+                    .font(.caption).foregroundColor(theme.textDim)
+                    .accessibilityIdentifier("equip-none")
+            }
+        }
+    }
+
     private func inventoryList(_ theme: ThemePack) -> some View {
         VStack(spacing: 8) {
             if game.inventory.isEmpty {
@@ -116,5 +167,58 @@ struct QuestsView: View {
                 .cornerRadius(10)
             }
         }
+    }
+}
+
+/// A wall segment with the banner's pennants — the same cloth/
+/// trim the real walls fly, so the preview is the product.
+struct BannerWallPreview: View {
+    let banner: EarnedCosmetics.Banner
+    var dimmed: Bool = false
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            // Stone wall segment with crenellations.
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    ForEach(0..<6, id: \.self) { _ in
+                        Rectangle().fill(Color(hex: "8A8378"))
+                            .frame(width: 12, height: 8)
+                    }
+                }
+                Rectangle().fill(Color(hex: "6E675C")).frame(height: 26)
+            }
+            .offset(y: 14)
+            // Pennants on poles above the wall.
+            HStack(spacing: 22) {
+                ForEach(0..<3, id: \.self) { _ in
+                    ZStack(alignment: .topLeading) {
+                        Rectangle().fill(Color(hex: "4A3A28"))
+                            .frame(width: 2, height: 30)
+                        PennantShape()
+                            .fill(Color(hex: banner.clothHex))
+                            .overlay(PennantShape().stroke(
+                                Color(hex: banner.trimHex), lineWidth: 1))
+                            .frame(width: 20, height: 11)
+                            .offset(x: 2, y: 1)
+                    }
+                }
+            }
+            .padding(.leading, 10)
+        }
+        .opacity(dimmed ? 0.45 : 1)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Triangular pennant, hoist at the left.
+struct PennantShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        p.closeSubpath()
+        return p
     }
 }

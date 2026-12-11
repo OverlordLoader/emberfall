@@ -206,6 +206,12 @@ final class LocalSim: ObservableObject {
         // nothing already credited is taken back).
         var bankedResources: [String: Double] = [:]
         var bankReceipt: OfflineBank.Receipt? = nil
+        // Kingdom slice 5: earned banner cosmetics. Unlocks are
+        // permanent once earned; equippedBanner is the banner id
+        // flying on the walls (nil = plain walls). Earned only —
+        // no purchase path writes these.
+        var unlockedBanners: [String] = []
+        var equippedBanner: String? = nil
     }
 
     let config = GameConfig.bundled()
@@ -833,6 +839,7 @@ final class LocalSim: ObservableObject {
                                             lastLoginDay: state.lastLoginDay,
                                             today: today, yesterday: yesterday)
         state.lastLoginDay = today
+        grantBanners(EarnedCosmetics.earnedByStreak(state.streakDays))
         save(); objectWillChange.send()
     }
 
@@ -1330,7 +1337,52 @@ final class LocalSim: ObservableObject {
         save(); objectWillChange.send()
     }
 
-    func seedAcceptance(completionInSeconds: Double? = nil) {
+    /// Acceptance re-arm (slice 5): the suite reuses one
+    /// simulator, so earlier tests consume the seeded state —
+    /// the completion lab lands the walls before the queues
+    /// test runs (Stone Walls queue gone, CI 48859615879) and a
+    /// launched march drains troops/AP. Screens under test
+    /// re-arm exactly what they assert, on the existing realm.
+    func seedAcceptance(completionInSeconds: Double? = nil,
+                        rearmQueues: Bool = false,
+                        rearmMarch: Bool = false,
+                        seedCosmetics: Bool = false) {
+        if rearmQueues || rearmMarch || seedCosmetics {
+            let now = clock()
+            if rearmQueues, state.buildings.contains(where: { $0.id == "acc-walls" }) {
+                if let i = state.buildings.firstIndex(where: { $0.id == "acc-walls" }) {
+                    state.buildings[i].state = "building"
+                }
+                state.buildQueues = [QueueRec(id: "acc-build", kind: "build", refId: "acc-walls",
+                                              label: "Stone Walls → Lv 3", extra: "walls:3",
+                                              startsAt: now, endsAt: now.addingTimeInterval(45 * 60))]
+                state.researchQueue = QueueRec(id: "acc-research", kind: "research", refId: "war_drills",
+                                               label: "War Drills", extra: "war_drills",
+                                               startsAt: now, endsAt: now.addingTimeInterval(30 * 60))
+                state.trainQueues = [QueueRec(id: "acc-train", kind: "train", refId: "",
+                                              label: "10× Ashguard, 5× Sparkshot Archers (Blazing)",
+                                              extra: "2:infantry=10,cavalry=0,archers=5,siege=0",
+                                              startsAt: now, endsAt: now.addingTimeInterval(20 * 60))]
+            }
+            if rearmMarch {
+                state.actionPoints = ActionPoints.cap
+                state.apUpdatedAt = now
+                var t1 = state.troops["1"] ?? [:]
+                t1["infantry"] = max(t1["infantry"] ?? 0, 40)
+                state.troops["1"] = t1
+            }
+            if seedCosmetics {
+                // Two earned banners, first equipped: the equip
+                // flow and the wall pennants are capturable.
+                grantBanners(["banner-emberfall", "banner-frostwatch"])
+                if state.equippedBanner == nil {
+                    state.equippedBanner = "banner-emberfall"
+                }
+            }
+            save(); objectWillChange.send()
+            // Fall through: a fresh realm still needs the full
+            // seed below; the guard there skips a seeded realm.
+        }
         // Completion lab: the suite reuses one simulator, so earlier
         // tests already seeded the realm and the fresh-realm guard
         // below would skip re-seeding — the walls would never land
@@ -1500,6 +1552,35 @@ final class LocalSim: ObservableObject {
         return out
     }
 
+    // MARK: - Earned banners (kingdom slice 5)
+
+    /// Unlock any banners the milestone earns; returns the newly
+    /// unlocked ids. Idempotent — re-earning never duplicates.
+    @discardableResult
+    func grantBanners(_ ids: [String]) -> [String] {
+        var fresh: [String] = []
+        for id in ids where EarnedCosmetics.banner(id: id) != nil
+            && !state.unlockedBanners.contains(id) {
+            state.unlockedBanners.append(id)
+            fresh.append(id)
+        }
+        return fresh
+    }
+
+    /// Equip an unlocked banner on the walls (nil = plain walls).
+    /// A locked or unknown banner can never equip — there is no
+    /// purchase path around the milestone.
+    @discardableResult
+    func equipBanner(_ id: String?) -> Bool {
+        if let id {
+            guard state.unlockedBanners.contains(id),
+                  EarnedCosmetics.banner(id: id) != nil else { return false }
+        }
+        state.equippedBanner = id
+        save(); objectWillChange.send()
+        return true
+    }
+
     // MARK: - Quests / welcome
 
     /// Grants guaranteed-epic commanders (e.g. the Warden's Cache bundle).
@@ -1565,6 +1646,11 @@ final class LocalSim: ObservableObject {
         guard let i = state.quests.firstIndex(where: { $0.id == id }),
               !state.quests[i].claimed, state.quests[i].progress >= questTarget(id) else { return false }
         state.quests[i].claimed = true
+        // Daily milestone -> banner (slice 5): claimed count is
+        // today's, quests reset at local midnight; the unlock
+        // itself is permanent.
+        grantBanners(EarnedCosmetics.earnedByDailyClaims(
+            state.quests.filter(\.claimed).count))
         grant(["gold": 150, "wood": 100])
         state.inventory["speedup_15m", default: 0] += 1
         save(); objectWillChange.send()
@@ -1852,3 +1938,60 @@ struct SeededRNG {
 }
 
 private func n2(_ n: Int) -> String { "\(n)" }
+
+// MARK: - State migration decode (kingdom slice 5)
+
+/// Synthesized Codable throws on missing keys despite property
+/// defaults (the NodeRec lesson), so every field added after the
+/// first save format decodes via decodeIfPresent with its
+/// default. Pre-slice-5 saves load with no banners unlocked and
+/// plain walls; nothing already earned is taken back.
+extension LocalSim.State {
+    enum CodingKeys: String, CodingKey {
+        case resources, buildings, buildQueues, trainQueues, researchQueue
+        case troops, research, commanders, pity, inventory, nodes, marches
+        case reports, quests, questDay, welcomeClaimed, welcomeStart
+        case lossesByLevel, reliefOfferedFor, lastSeenAt
+        case onboardingStep, onboardingDone, cityName
+        case actionPoints, apUpdatedAt, marchPrimaryId, marchSecondaryId
+        case streakDays, lastLoginDay, bankedResources, bankReceipt
+        case unlockedBanners, equippedBanner
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        resources = try c.decode([String: LocalSim.ResourceState].self, forKey: .resources)
+        buildings = try c.decode([LocalSim.BuildingRec].self, forKey: .buildings)
+        buildQueues = try c.decode([LocalSim.QueueRec].self, forKey: .buildQueues)
+        trainQueues = try c.decode([LocalSim.QueueRec].self, forKey: .trainQueues)
+        researchQueue = try c.decodeIfPresent(LocalSim.QueueRec.self, forKey: .researchQueue)
+        troops = try c.decode([String: [String: Int]].self, forKey: .troops)
+        research = try c.decode([String].self, forKey: .research)
+        commanders = try c.decode([Commander].self, forKey: .commanders)
+        pity = try c.decode(Int.self, forKey: .pity)
+        inventory = try c.decode([String: Int].self, forKey: .inventory)
+        nodes = try c.decode([LocalSim.NodeRec].self, forKey: .nodes)
+        marches = try c.decode([LocalSim.MarchRec].self, forKey: .marches)
+        reports = try c.decode([BattleReport].self, forKey: .reports)
+        quests = try c.decode([LocalSim.QuestRec].self, forKey: .quests)
+        questDay = try c.decode(String.self, forKey: .questDay)
+        welcomeClaimed = try c.decode([Int].self, forKey: .welcomeClaimed)
+        welcomeStart = try c.decode(Date.self, forKey: .welcomeStart)
+        lossesByLevel = try c.decode([String: Int].self, forKey: .lossesByLevel)
+        reliefOfferedFor = try c.decode([String].self, forKey: .reliefOfferedFor)
+        lastSeenAt = try c.decode(Date.self, forKey: .lastSeenAt)
+        onboardingStep = try c.decode(Int.self, forKey: .onboardingStep)
+        onboardingDone = try c.decode(Bool.self, forKey: .onboardingDone)
+        cityName = try c.decode(String.self, forKey: .cityName)
+        actionPoints = try c.decodeIfPresent(Int.self, forKey: .actionPoints) ?? ActionPoints.cap
+        apUpdatedAt = try c.decodeIfPresent(Date.self, forKey: .apUpdatedAt) ?? Date()
+        marchPrimaryId = try c.decodeIfPresent(String.self, forKey: .marchPrimaryId)
+        marchSecondaryId = try c.decodeIfPresent(String.self, forKey: .marchSecondaryId)
+        streakDays = try c.decodeIfPresent(Int.self, forKey: .streakDays) ?? 0
+        lastLoginDay = try c.decodeIfPresent(String.self, forKey: .lastLoginDay)
+        bankedResources = try c.decodeIfPresent([String: Double].self, forKey: .bankedResources) ?? [:]
+        bankReceipt = try c.decodeIfPresent(OfflineBank.Receipt.self, forKey: .bankReceipt)
+        unlockedBanners = try c.decodeIfPresent([String].self, forKey: .unlockedBanners) ?? []
+        equippedBanner = try c.decodeIfPresent(String.self, forKey: .equippedBanner)
+    }
+}

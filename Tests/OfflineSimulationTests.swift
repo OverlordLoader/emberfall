@@ -1287,6 +1287,50 @@ struct OfflineSimulationTests {
                 && FogField.vignetteOpacity(radius: 0.9) > FogField.vignetteOpacity(radius: 0.75),
                "world-edge vignette clear in the middle, deep at the edge")
 
+        // Kingdom slice 5: earned banner loop. Daily milestone
+        // grants, equip only when unlocked, persists relaunch,
+        // pre-slice-5 save migrates with plain walls.
+        expect(EarnedCosmetics.earnedByDailyClaims(2).isEmpty,
+               "two daily claims earn no banner yet")
+        expect(EarnedCosmetics.earnedByDailyClaims(3) == ["banner-emberfall"],
+               "third daily claim earns the Emberfall banner")
+        expect(EarnedCosmetics.earnedByDailyClaims(6).count == 2,
+               "sixth daily claim earns both daily banners")
+        expect(EarnedCosmetics.earnedByStreak(7) == ["banner-dawnkeeper"],
+               "7-day streak earns the Dawnkeeper banner")
+        let (cosmetic, cosmeticURL) = try fixture { st in
+            for i in st.quests.indices { st.quests[i].progress = 99 }
+        }
+        expect(!cosmetic.equipBanner("banner-emberfall"),
+               "locked banner cannot equip (no purchase path)")
+        for q in cosmetic.state.quests.prefix(3) {
+            expect(cosmetic.claimQuest(q.id), "daily quest claim lands")
+        }
+        expect(cosmetic.state.unlockedBanners == ["banner-emberfall"],
+               "claiming 3 daily quests unlocks the banner exactly once")
+        expect(cosmetic.equipBanner("banner-emberfall"),
+               "earned banner equips")
+        let relaunched = LocalSim(saveURL: cosmeticURL, startTimer: false, clock: { now })
+        expect(relaunched.state.equippedBanner == "banner-emberfall"
+                && relaunched.state.unlockedBanners.contains("banner-emberfall"),
+               "equipped banner persists across relaunch")
+        expect(relaunched.equipBanner(nil)
+                && relaunched.state.equippedBanner == nil,
+               "plain walls equip back")
+        // Migration: strip slice-5 keys from an encoded save.
+        var legacyJSON = try JSONSerialization.jsonObject(
+            with: EmberJSON.encoder.encode(LocalSim.freshState(now: now))) as! [String: Any]
+        legacyJSON.removeValue(forKey: "unlockedBanners")
+        legacyJSON.removeValue(forKey: "equippedBanner")
+        legacyJSON.removeValue(forKey: "bankedResources")
+        let legacyURL = root.appendingPathComponent(UUID().uuidString + ".json")
+        try JSONSerialization.data(withJSONObject: legacyJSON).write(to: legacyURL)
+        let migrated = LocalSim(saveURL: legacyURL, startTimer: false, clock: { now })
+        expect(migrated.persistenceError == nil
+                && migrated.state.unlockedBanners.isEmpty
+                && migrated.state.equippedBanner == nil,
+               "pre-slice-5 save migrates with plain walls, no load error")
+
         print("\(checks) behavioral assertions passed against production Swift sources.")
     }
 }

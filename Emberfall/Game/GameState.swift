@@ -56,6 +56,9 @@ final class GameState: ObservableObject {
     /// Live bank fill (seconds of production) — the chip reads
     /// this, never a frozen receipt snapshot (r5 N5).
     @Published var pendingBankSeconds: Double = 0
+    /// Kingdom slice 5: earned banner ids + equipped banner.
+    @Published var unlockedBanners: [String] = []
+    @Published var equippedBanner: String?
 
     let local = LocalSim()
     let api = APIClient.shared
@@ -86,7 +89,11 @@ final class GameState: ObservableObject {
             // 48775868678-48788999804) so the
             // completion FX is capturable deterministically.
             let completionSoon = ProcessInfo.processInfo.arguments.contains("--show-completion")
-            local.seedAcceptance(completionInSeconds: completionSoon ? 30 : nil)
+            local.seedAcceptance(
+                completionInSeconds: completionSoon ? 30 : nil,
+                rearmQueues: ProcessInfo.processInfo.arguments.contains("--show-queues"),
+                rearmMarch: ProcessInfo.processInfo.arguments.contains("--show-march"),
+                seedCosmetics: ProcessInfo.processInfo.arguments.contains("--show-cosmetics"))
             if ProcessInfo.processInfo.arguments.contains("--show-bank") {
                 local.seedBankReceipt()
             }
@@ -213,6 +220,8 @@ final class GameState: ObservableObject {
         bankReceipt = local.state.bankReceipt
         pendingBank = local.pendingBank
         pendingBankSeconds = local.pendingBankSeconds
+        unlockedBanners = local.state.unlockedBanners
+        equippedBanner = local.state.equippedBanner
         // Queue-idle sampling (r3-corrected): the interval belongs
         // to the PREVIOUS sample's idle set; away time contributes
         // zero (sample clock resets on foreground return); saves
@@ -705,6 +714,12 @@ final class GameState: ObservableObject {
         }
         do { try await api.claimQuest(id); await refreshOnline() }
         catch { lastError = (error as? APIError)?.errorDescription ?? error.localizedDescription }
+    }
+
+    /// Equip an earned banner (offline realm owns cosmetics;
+    /// online keeps the local wall dress — earned, never sold).
+    func equipBanner(_ id: String?) {
+        if local.equipBanner(id) { refreshLocal() }
     }
 
     func claimWelcome(day: Int) async {

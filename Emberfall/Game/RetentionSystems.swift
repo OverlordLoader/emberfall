@@ -205,6 +205,66 @@ enum LoginStreak {
     }
 }
 
+/// Kingdom slice 5 — first earned cosmetic loop (kingdom plan:
+/// daily-milestone -> banner reward -> preview on own walls ->
+/// equip -> persists across relaunch; purchases remain
+/// unavailable). Banners are EARNED ONLY: no price, no shop row,
+/// no grant path except the milestone checks below. Pure catalog;
+/// LocalSim owns unlock/equip persistence.
+enum EarnedCosmetics {
+    struct Banner: Identifiable, Equatable {
+        let id: String
+        let name: String
+        /// Player-facing milestone, stated before it is earned.
+        let requirement: String
+        /// Pennant colours (hex, no #): cloth + trim.
+        let clothHex: String
+        let trimHex: String
+        /// Daily quests claimed in one day that earn it (nil: not
+        /// a daily-milestone banner).
+        let dailyClaimsNeeded: Int?
+        /// Login streak that earns it (nil: not a streak banner).
+        let streakNeeded: Int?
+    }
+
+    static let catalog: [Banner] = [
+        Banner(id: "banner-emberfall", name: "Emberfall Banner",
+               requirement: "Claim 3 daily quests in one day",
+               clothHex: "8E2323", trimHex: "E8A33D",
+               dailyClaimsNeeded: 3, streakNeeded: nil),
+        Banner(id: "banner-frostwatch", name: "Frostwatch Banner",
+               requirement: "Claim all 6 daily quests in one day",
+               clothHex: "24506E", trimHex: "BFE3F2",
+               dailyClaimsNeeded: 6, streakNeeded: nil),
+        Banner(id: "banner-dawnkeeper", name: "Dawnkeeper Banner",
+               requirement: "Reach a 7-day login streak",
+               clothHex: "5B3A8E", trimHex: "F2D38A",
+               dailyClaimsNeeded: nil, streakNeeded: 7),
+    ]
+
+    static func banner(id: String?) -> Banner? {
+        guard let id else { return nil }
+        return catalog.first { $0.id == id }
+    }
+
+    /// Banner ids newly earned by today's claimed-quest count.
+    /// Thresholds are cumulative: claiming the 6th quest earns
+    /// both daily banners if the 3-claim one was somehow missed.
+    static func earnedByDailyClaims(_ claimedToday: Int) -> [String] {
+        catalog.compactMap { b in
+            guard let need = b.dailyClaimsNeeded, claimedToday >= need else { return nil }
+            return b.id
+        }
+    }
+
+    static func earnedByStreak(_ streakDays: Int) -> [String] {
+        catalog.compactMap { b in
+            guard let need = b.streakNeeded, streakDays >= need else { return nil }
+            return b.id
+        }
+    }
+}
+
 /// Kingdom slice 4 — frontier landmark + renewable encounters.
 ///
 /// Two lifecycles that must never be conflated (kingdom plan,

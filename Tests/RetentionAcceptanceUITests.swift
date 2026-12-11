@@ -269,6 +269,32 @@ final class RetentionAcceptanceUITests: XCTestCase {
         capture("frontier-map", app)
     }
 
+    /// Kingdom slice 5: earned banner preview + equip in
+    /// Quests, pennants on the real walls. Sorts early (testA)
+    /// so captures land inside the 900s budget.
+    func testACosmeticBanner() {
+        continueAfterFailure = false
+        let app = launchApp(["--emberfall-acceptance", "--show-cosmetics"])
+        XCTAssertTrue(app.staticTexts["Wall banners"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Emberfall Banner"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["banner-preview-banner-frostwatch"]
+            .waitForExistence(timeout: 5), "banner preview must render")
+        capture("cosmetic-banners", app)
+        // Equip the other earned banner; state flips on the row.
+        app.buttons["equip-banner-frostwatch"].tap()
+        XCTAssertTrue(app.staticTexts["banner-state-banner-frostwatch"]
+            .waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["banner-state-banner-frostwatch"].label,
+                       "Flying on your walls")
+        capture("cosmetic-equipped", app)
+        // Pennants fly on the real walls in the city frame.
+        app.buttons["city-bar-city"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["worldmap-equipped-banner"]
+            .waitForExistence(timeout: 10),
+            "equipped banner pennants must fly on the walls")
+        capture("cosmetic-walls", app)
+    }
+
     func testMarchScreenAP() {
         continueAfterFailure = false
         let app = launchApp(["--emberfall-acceptance", "--show-march"])
