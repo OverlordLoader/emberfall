@@ -1782,23 +1782,30 @@ struct WorldMapCanvas: View {
     /// captures); the life layer's drifting code clouds are separate.
     /// Cloud 4 is NOT wired: it is a byte-identical duplicate of
     /// cloud 3 (MD5 confirmed) — only 3 unique clouds exist.
+    /// Placement: the mountains sit just north of the dens so their
+    /// peaks (in-image y 100–300) land at canvas y ~1700–1910 —
+    /// inside the Frost Dens camera's window (zoom 0.45, centre
+    /// (5888,2176), window top y 1730) as well as at World zoom.
+    /// The first placement (mountains y 1250–2000) put the peaks
+    /// above the Dens window, so the wilds capture showed only green
+    /// terrain north of the dens.
     private var northBackdrop: some View {
         ZStack(alignment: .topLeading) {
             artImage(ThemePack.active.terrain("skyBand"), fallback: Color.clear,
                      width: 3400, height: 700)
-                .offset(x: 4400, y: 1150)
+                .offset(x: 4400, y: 1400)
             artImage(ThemePack.active.terrain("mountains"), fallback: Color.clear,
                      width: 3000, height: 750)
-                .offset(x: 4600, y: 1250)
+                .offset(x: 4600, y: 1600)
             artImage(ThemePack.active.terrain("cloud01"), fallback: Color.clear,
                      width: 600, height: 300)
-                .offset(x: 4800, y: 1180)
+                .offset(x: 4800, y: 1500)
             artImage(ThemePack.active.terrain("cloud02"), fallback: Color.clear,
                      width: 700, height: 350)
-                .offset(x: 5900, y: 1240)
+                .offset(x: 5900, y: 1560)
             artImage(ThemePack.active.terrain("cloud03"), fallback: Color.clear,
                      width: 550, height: 275)
-                .offset(x: 7000, y: 1160)
+                .offset(x: 7000, y: 1480)
         }
         .allowsHitTesting(false)
     }
@@ -1834,16 +1841,23 @@ struct WorldMapCanvas: View {
         return ZStack(alignment: .topLeading) {
             // North edge (u-direction), behind the buildings: 8 equal
             // butt-jointed art tiles from the NW tower to the NE
-            // tower. Runs end AT the corner towers — the old 3.6-cell
+            // tower. Runs meet AT the corner towers — the old 3.6-cell
             // segments ran 2 cells past each corner, so the south +
             // east runs crossed in an X at the SE corner (follow-up
             // capture, gate crop) — the academy sat on that crossing,
-            // not on the gate.
-            wallRunTiles(from: CGPoint(x: r.minX + 1.6, y: r.minY + 1),
+            // not on the gate. And the round-4-artwiring runs started
+            // 0.6 cells short of each corner, leaving a green wedge
+            // the corner tower's narrow shaft could not cover (the
+            // tower's stubs cover only the top ~18pt of the wall's
+            // 40pt at the joint) — the vertex crops prove it. Runs
+            // now start/end AT the corner point: the two tiles share
+            // the corner's vertical edge exactly, so the ring is
+            // closed and the tower sits on the joint, not in a gap.
+            wallRunTiles(from: CGPoint(x: r.minX + 1, y: r.minY + 1),
                          to: CGPoint(x: r.maxX - 1, y: r.minY + 1), tiles: 8)
             // East edge (v-direction), behind the buildings — NO skip:
             // the east gate is closed in round 4.
-            wallRunTiles(from: CGPoint(x: r.maxX - 1, y: r.minY + 1.6),
+            wallRunTiles(from: CGPoint(x: r.maxX - 1, y: r.minY + 1),
                          to: CGPoint(x: r.maxX - 1, y: r.maxY - 1), tiles: 8)
             wallTower(at: CGPoint(x: r.minX + 1, y: r.minY + 1), kind: .corner)
             wallTower(at: CGPoint(x: r.maxX - 1, y: r.minY + 1), kind: .corner)
@@ -1868,12 +1882,13 @@ struct WorldMapCanvas: View {
             // old [62, 66] skip is gone: the art's towers sit 1.94
             // cells apart, not 4 — keeping [62, 66] would leave a
             // 40pt hole east of the gatehouse.
-            wallRunTiles(from: CGPoint(x: r.minX + 1.6, y: r.maxY - 1),
+            wallRunTiles(from: CGPoint(x: r.minX + 1, y: r.maxY - 1),
                          to: CGPoint(x: 63.0, y: r.maxY - 1), tiles: 3)
             wallRunTiles(from: CGPoint(x: 65.3, y: r.maxY - 1),
                          to: CGPoint(x: r.maxX - 1, y: r.maxY - 1), tiles: 3)
-            // West edge (v-direction), in front.
-            wallRunTiles(from: CGPoint(x: r.minX + 1, y: r.minY + 1.6),
+            // West edge (v-direction), in front — meets the corners
+            // (see the north edge note: runs start AT the corner).
+            wallRunTiles(from: CGPoint(x: r.minX + 1, y: r.minY + 1),
                          to: CGPoint(x: r.minX + 1, y: r.maxY - 1), tiles: 8)
             wallTower(at: CGPoint(x: r.minX + 1, y: r.maxY - 1), kind: .corner)
             wallTower(at: CGPoint(x: r.maxX - 1, y: r.maxY - 1), kind: .corner)
@@ -1948,35 +1963,43 @@ struct WorldMapCanvas: View {
     /// A wall tower with the commissioned art: the corner tower
     /// (two banners, stubs both directions — it joins two runs) or
     /// the mid-run tower (one banner). The art is stretched to fill
-    /// the 46×64 frame exactly (4% squash, invisible); the stone
-    /// base bottom is at 0.802 (corner) / 0.838 (mid-run) of the
-    /// image height, so the frame is offset to land the stone base
-    /// on the ground point (the grass tufts below it hang onto the
-    /// terrain in front — grass on grass). Fallback (asset missing):
-    /// the old flat-sandstone pier, drawn in the frame.
+    /// its frame exactly (4% squash, invisible); the stone base
+    /// bottom is at 0.802 (corner) / 0.838 (mid-run) of the image
+    /// height, so the frame is offset to land the stone base on the
+    /// ground point (the grass tufts below it hang onto the terrain
+    /// in front — grass on grass). Corner towers are 56×78: at
+    /// 46×64 the shaft read as a miniature hut in the vertex crops
+    /// (the shaft is narrow relative to its stubs) — 56 wide gives
+    /// the shaft presence and the stubs overlap the run tiles by
+    /// ~0.9 cells, anchoring the joint. Mid-run towers stay 46×64:
+    /// they sit ON a run, not at a joint, and read fine there.
+    /// Fallback (asset missing): the old flat-sandstone pier, drawn
+    /// in the frame.
     private func wallTower(at cell: CGPoint, kind: WallTowerKind) -> some View {
         let p = WorldMapGeometry.project(cell)
         let baseFrac: CGFloat = kind == .corner ? 0.802 : 0.838
-        let yOff = p.y - 64 * baseFrac
+        let frameH: CGFloat = kind == .corner ? 78 : 64
+        let frameW: CGFloat = kind == .corner ? 56 : 46
+        let yOff = p.y - frameH * baseFrac
         return artImage(ThemePack.active.worldProp(kind == .corner ? "wallCornerTower" : "wallMidrunTower"),
-                        fallback: wallTowerFallback(),
-                        width: 46, height: 64)
-            .offset(x: p.x - 23, y: yOff)
+                        fallback: wallTowerFallback(width: frameW, height: frameH),
+                        width: frameW, height: frameH)
+            .offset(x: p.x - frameW / 2, y: yOff)
     }
 
-    /// Flat-sandstone fallback for a tower, in its 46×64 frame.
-    private func wallTowerFallback() -> some View {
+    /// Flat-sandstone fallback for a tower, in its frame.
+    private func wallTowerFallback(width w: CGFloat = 46, height h: CGFloat = 64) -> some View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 3).fill(Color(hex: "B89762"))
-                .frame(width: 46, height: 64)
+                .frame(width: w, height: h)
             HStack(spacing: 4) {
                 ForEach(0..<3, id: \.self) { _ in
                     Rectangle().fill(Color(hex: "B89762")).frame(width: 10, height: 8)
                 }
             }
             .offset(x: 4, y: 0)
-            Rectangle().fill(Color(hex: "8A6F45")).frame(width: 46, height: 6)
-                .offset(y: 58)
+            Rectangle().fill(Color(hex: "8A6F45")).frame(width: w, height: 6)
+                .offset(y: h - 6)
         }
     }
 
