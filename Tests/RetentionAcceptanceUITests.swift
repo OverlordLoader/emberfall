@@ -217,7 +217,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
     /// Kingdom slice 2: welcome-back receipt with capped bank,
     /// fill meter, completed work; Later keeps the collect chip;
     /// chip collects once and disappears.
-    func testWelcomeBackBank() {
+    func testBankWelcomeBack() {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "app.emberfall.game")
         XCUIDevice.shared.orientation = .landscapeLeft

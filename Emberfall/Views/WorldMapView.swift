@@ -1068,8 +1068,13 @@ struct WorldMapCanvas: View {
     /// Gold ring + rising sparkle over a just-completed building
     /// (train → Barracks, research → Academy). Ages out with
     /// GameState.completions; the toast names it.
+    @ViewBuilder
     private var completionGlowLayer: some View {
         // Own clock (r3): fade/rise animate, not 1s tick steps.
+        // Gated on active completions (r4 D4): an unconditional
+        // .animation schedule redrew this layer at 20 Hz forever,
+        // including the near-always empty case.
+        if !game.completions.isEmpty {
         TimelineView(.animation(minimumInterval: 1 / 20)) { timeline in
         ZStack(alignment: .topLeading) {
             ForEach(game.completions) { done in
@@ -1089,6 +1094,7 @@ struct WorldMapCanvas: View {
                     }
                 }
             }
+        }
         }
         }
     }

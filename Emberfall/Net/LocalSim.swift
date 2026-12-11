@@ -171,6 +171,11 @@ final class LocalSim: ObservableObject {
     /// only during a launch/resume catch-up tick.
     private var bankWindow: (start: Date, end: Date)?
     private var awayCompletedLabels: [String] = []
+    /// True only during a launch/resume catch-up tick: completions
+    /// and march resolutions landing then are away work and belong
+    /// on the receipt — including short (<5 min) absences, which
+    /// previously swallowed them with neither FX nor receipt (r4 D3).
+    private var inCatchUp = false
     private(set) var persistenceError: String?
     /// Kingdom slice 1: queue completions, for in-world FX. Transient
     /// (never persisted): a completion that landed while away is
@@ -236,29 +241,22 @@ final class LocalSim: ObservableObject {
         // inside tick(). Fresh/corrupt saves have lastSeenAt == now
         // (or canSave false), so no window opens for them.
         let awaySeconds = clock().timeIntervalSince(state.lastSeenAt)
-        let bankBefore = state.bankedResources
+        let previousLabels = state.bankReceipt?.completedLabels ?? []
         if canSave, awaySeconds >= OfflineBank.thresholdSeconds {
             bankWindow = (start: state.lastSeenAt,
                           end: state.lastSeenAt.addingTimeInterval(OfflineBank.capSeconds))
-            awayCompletedLabels = []
         }
+        awayCompletedLabels = []
+        inCatchUp = true
         tick() // catch up on everything that finished while away
-        if bankWindow != nil {
-            bankWindow = nil
-            var gains: [String: Double] = [:]
-            for kind in ResourceKind.allCases {
-                let gained = (state.bankedResources[kind.rawValue] ?? 0) - (bankBefore[kind.rawValue] ?? 0)
-                if gained > 1 { gains[kind.rawValue] = gained }
-            }
-            if !gains.isEmpty || !awayCompletedLabels.isEmpty {
-                let receipt = OfflineBank.Receipt(
-                    awaySeconds: awaySeconds,
-                    bankedSeconds: OfflineBank.bankedSeconds(awaySeconds: awaySeconds),
-                    gains: gains, completedLabels: awayCompletedLabels)
-                state.bankReceipt = receipt
-                startupReceipt = receipt
-                save()
-            }
+        inCatchUp = false
+        bankWindow = nil
+        if canSave, awaySeconds > 60,
+           let receipt = makeAwayReceipt(awaySeconds: awaySeconds,
+                                         previousLabels: previousLabels) {
+            state.bankReceipt = receipt
+            startupReceipt = receipt
+            save()
         }
         // Old versions persisted completed research without applying its rate.
         // Recalculate after catch-up, preserving the already-earned balance.
@@ -374,7 +372,7 @@ final class LocalSim: ObservableObject {
         let due = (state.buildQueues + state.trainQueues + [state.researchQueue].compactMap { $0 })
             .filter { $0.endsAt <= now }.sorted { $0.endsAt < $1.endsAt }
         for q in due {
-            if bankWindow != nil { awayCompletedLabels.append(q.label) }
+            if inCatchUp { awayCompletedLabels.append(q.label) }
             accrueResources(until: q.endsAt)
             switch q.kind {
             case "build": completeBuild(q)
@@ -398,6 +396,7 @@ final class LocalSim: ObservableObject {
             }
         }
         for m in state.marches where m.returning && (m.returnsAt ?? .distantFuture) <= now {
+            if inCatchUp { awayCompletedLabels.append("March returned home") }
             if let pending = m.pendingReturn {
                 var dict = state.troops[String(m.tier)] ?? [:]
                 for (t, n) in pending { dict[t, default: 0] += n }
@@ -431,8 +430,16 @@ final class LocalSim: ObservableObject {
             let bankEnd = min(now, window.end)
             if bankEnd > bankStart {
                 if let kind = bankKind {
-                    state.bankedResources[kind, default: 0] +=
-                        r.ratePerSec * bankEnd.timeIntervalSince(bankStart)
+                    // Stock cap (r4 D1): the bank itself never holds
+                    // more than capSeconds of production per kind,
+                    // however many uncollected absences stack up.
+                    // Grandfathered stock above a fallen rate is
+                    // kept, just never grown.
+                    let stockCap = OfflineBank.capSeconds * r.ratePerSec
+                    let current = state.bankedResources[kind, default: 0]
+                    let room = max(0, stockCap - current)
+                    state.bankedResources[kind] = current + min(
+                        room, r.ratePerSec * bankEnd.timeIntervalSince(bankStart))
                 }
             }
             // No direct credit during catch-up at all: a segment
@@ -952,6 +959,15 @@ final class LocalSim: ObservableObject {
             loot: loot.isEmpty ? nil : loot)
         state.reports.insert(report, at: 0)
         state.reports = Array(state.reports.prefix(50))
+        if inCatchUp {
+            // Away marches belong on the receipt (r4 D10): outcome
+            // plus loot, which otherwise lands silently in storage.
+            let lootText = loot.isEmpty ? ""
+                : " (+" + loot.sorted { $0.key < $1.key }
+                    .map { "\($0.value) \($0.key)" }.joined(separator: ", ") + ")"
+            awayCompletedLabels.append(
+                "March \(victory ? "won" : "lost") at \(node.name) — Level \(node.level)\(lootText)")
+        }
         // March returns
         if let i = state.marches.firstIndex(where: { $0.id == m.id }) {
             state.marches[i].returning = true
@@ -1507,6 +1523,9 @@ final class LocalSim: ObservableObject {
     // MARK: - Onboarding
 
     func suspend() {
+        // Idempotent: a repeated suspend must not tick again and
+        // stamp lastSeenAt forward, shrinking the away window.
+        guard !tickSuspended else { return }
         tick()
         tickSuspended = true
         // Presence ends here: anything landing after this is away
@@ -1518,40 +1537,74 @@ final class LocalSim: ObservableObject {
     /// welcome-back receipt, or nil for a short absence.
     func resume() -> OfflineBank.Receipt? {
         let awaySeconds = clock().timeIntervalSince(state.lastSeenAt)
-        var receipt: OfflineBank.Receipt?
+        let previousLabels = state.bankReceipt?.completedLabels ?? []
         if awaySeconds >= OfflineBank.thresholdSeconds {
-            let bankBefore = state.bankedResources
             bankWindow = (start: state.lastSeenAt,
                           end: state.lastSeenAt.addingTimeInterval(OfflineBank.capSeconds))
-            awayCompletedLabels = []
-            tick()
-            bankWindow = nil
-            var gains: [String: Double] = [:]
-            for kind in ResourceKind.allCases {
-                let gained = (state.bankedResources[kind.rawValue] ?? 0) - (bankBefore[kind.rawValue] ?? 0)
-                if gained > 1 { gains[kind.rawValue] = gained }
-            }
-            if !gains.isEmpty || !awayCompletedLabels.isEmpty {
-                receipt = OfflineBank.Receipt(
-                    awaySeconds: awaySeconds,
-                    bankedSeconds: OfflineBank.bankedSeconds(awaySeconds: awaySeconds),
-                    gains: gains, completedLabels: awayCompletedLabels)
+        }
+        awayCompletedLabels = []
+        inCatchUp = true
+        tick()
+        inCatchUp = false
+        bankWindow = nil
+        // Short absences with finished work still receipt (r4 D3);
+        // a short absence with nothing finished stays silent.
+        var receipt: OfflineBank.Receipt?
+        if awaySeconds > 60 || !awayCompletedLabels.isEmpty {
+            receipt = makeAwayReceipt(awaySeconds: awaySeconds,
+                                      previousLabels: previousLabels)
+            if let receipt {
                 state.bankReceipt = receipt
                 save()
             }
-        } else {
-            tick()
         }
         tickSuspended = false
         liveSince = clock()
         return receipt
     }
 
+    /// Pending bank expressed as seconds of production at current
+    /// rates — the truthful fill for meter/chip/receipt (r4 D2),
+    /// derived from the stock itself, never from one absence.
+    var pendingBankSeconds: Double {
+        var seconds = 0.0
+        for kind in ResourceKind.allCases {
+            guard let banked = state.bankedResources[kind.rawValue], banked > 0,
+                  let rate = state.resources[kind.rawValue]?.ratePerSec, rate > 0
+            else { continue }
+            seconds = max(seconds, banked / rate)
+        }
+        return min(seconds, OfflineBank.capSeconds)
+    }
+
+    /// Build the welcome-back receipt from the pending bank stock:
+    /// gains are what collect will actually credit, bankedSeconds
+    /// is the stock's fill, and labels merge with any uncollected
+    /// previous receipt instead of destroying it (r4 D1/D2).
+    private func makeAwayReceipt(awaySeconds: Double,
+                                 previousLabels: [String]) -> OfflineBank.Receipt? {
+        var gains: [String: Double] = [:]
+        for kind in ResourceKind.allCases {
+            if let v = state.bankedResources[kind.rawValue], v > 0.5 {
+                gains[kind.rawValue] = v
+            }
+        }
+        var labels = previousLabels
+        for label in awayCompletedLabels where !labels.contains(label) {
+            labels.append(label)
+        }
+        guard !gains.isEmpty || !labels.isEmpty else { return nil }
+        return OfflineBank.Receipt(
+            awaySeconds: awaySeconds,
+            bankedSeconds: pendingBankSeconds,
+            gains: gains, completedLabels: labels)
+    }
+
     /// Banked production waiting to collect (kind, amount), and
     /// the pending receipt. Dismissing the sheet keeps both.
     var pendingBank: [(ResourceKind, Double)] {
         ResourceKind.allCases.compactMap { kind in
-            guard let v = state.bankedResources[kind.rawValue], v > 1 else { return nil }
+            guard let v = state.bankedResources[kind.rawValue], v > 0.5 else { return nil }
             return (kind, v)
         }
     }
@@ -1562,6 +1615,9 @@ final class LocalSim: ObservableObject {
     /// banked unit and a relaunch cannot double-award.
     @discardableResult
     func collectBank() -> [(ResourceKind, Double)] {
+        // Settle live production first so room is computed from
+        // current storage, not a stale pre-tick amount.
+        if bankWindow == nil { accrueResources(until: clock()) }
         var credited: [(ResourceKind, Double)] = []
         for kind in ResourceKind.allCases {
             guard var r = state.resources[kind.rawValue],

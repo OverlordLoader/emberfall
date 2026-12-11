@@ -914,6 +914,92 @@ struct OfflineSimulationTests {
         expect(oldAnalytics.sessionCount == 3 && oldAnalytics.returnCount == 0,
                "old analytics JSON decodes with new counters defaulted")
 
+        // r4 D1/D2: stock cap binds across absences; receipt/meter
+        // report the pending stock truthfully, labels merge.
+        let (stock, _) = try fixture {
+            $0.lastSeenAt = now.addingTimeInterval(-(14 * 3600))
+            $0.resources["wood"]?.amount = 100
+            $0.resources["wood"]?.ratePerSec = 2
+            $0.resources["wood"]?.updatedAt = $0.lastSeenAt
+            $0.trainQueues = [.init(id: "stock-train", kind: "train", refId: "",
+                                    label: "Train 10 Infantry", extra: "1:infantry=10",
+                                    startsAt: now.addingTimeInterval(-7200),
+                                    endsAt: now.addingTimeInterval(-3600))]
+        }
+        expect(stock.state.bankedResources["wood"] == 2 * OfflineBank.capSeconds,
+               "first absence banks to the stock cap")
+        stock.suspend()
+        now = now.addingTimeInterval(14 * 3600)
+        let secondReceipt = stock.resume()
+        expect(stock.state.bankedResources["wood"] == 2 * OfflineBank.capSeconds,
+               "second uncollected absence cannot grow the bank past the stock cap")
+        expect(secondReceipt?.bankedSeconds == OfflineBank.capSeconds
+               && secondReceipt?.fillFraction == 1
+               && secondReceipt?.gains["wood"] == 2 * OfflineBank.capSeconds,
+               "receipt/meter report pending stock, not one absence")
+        expect(secondReceipt?.completedLabels.contains("Train 10 Infantry") == true,
+               "uncollected receipt labels merge, never destroyed")
+        expect(stock.pendingBankSeconds == OfflineBank.capSeconds,
+               "pending bank seconds derive from stock and rate")
+
+        // r4 D3: <5 min absence with finished work receipts it —
+        // neither FX replay nor silent swallow.
+        let (deadZone, _) = try fixture {
+            $0.trainQueues = [.init(id: "dz-train", kind: "train", refId: "",
+                                    label: "Train 10 Infantry", extra: "1:infantry=10",
+                                    startsAt: now, endsAt: now.addingTimeInterval(120))]
+        }
+        deadZone.suspend()
+        now = now.addingTimeInterval(180)
+        let dzReceipt = deadZone.resume()
+        expect(deadZone.completions.isEmpty
+               && dzReceipt?.completedLabels == ["Train 10 Infantry"]
+               && dzReceipt?.summaryLine == "Away 3m · Work finished",
+               "short absence receipts finished work without FX replay")
+        // Repeated suspend cannot shrink the away window.
+        let (doubleSuspend, _) = try fixture {
+            $0.resources["wood"]?.amount = 100
+            $0.resources["wood"]?.ratePerSec = 1
+            $0.resources["wood"]?.updatedAt = now
+        }
+        doubleSuspend.suspend()
+        now = now.addingTimeInterval(3600)
+        doubleSuspend.suspend()
+        let dsReceipt = doubleSuspend.resume()
+        expect(dsReceipt?.awaySeconds == 3600
+               && doubleSuspend.state.bankedResources["wood"] == 3600,
+               "repeated suspend does not bypass the bank")
+
+        // r4 D6: analytics never double-count sessions or collects.
+        var sessions = LocalAnalytics()
+        sessions.recordSessionStart(now: now)
+        sessions.recordReturn(awaySeconds: 14 * 3600, capped: true)
+        expect(sessions.sessionCount == 1 && sessions.returnCount == 1,
+               "cold-launch return does not double-count the session")
+        sessions.recordReturn(awaySeconds: 3600, capped: false, countsAsSession: true)
+        expect(sessions.sessionCount == 2,
+               "foreground return counts one new session")
+        sessions.recordBankCollect()
+        expect(sessions.bankCollectCount == 1
+               && sessions.eventCounts["bank_collect"] == nil,
+               "bank collect event has a single owner")
+
+        // r4 D10: a march resolving while away is receipted with
+        // its outcome, not silently looted into storage.
+        let (awayMarch, _) = try fixture {
+            $0.marches = [.init(id: "away-march", troops: ["infantry": 200], tier: 1,
+                                nodeId: $0.nodes[0].id,
+                                departsAt: now, arrivesAt: now.addingTimeInterval(120),
+                                returning: false, returnsAt: nil)]
+        }
+        awayMarch.suspend()
+        now = now.addingTimeInterval(3600)
+        let marchReceipt = awayMarch.resume()
+        expect(marchReceipt?.completedLabels.contains {
+                   $0.hasPrefix("March won") || $0.hasPrefix("March lost")
+               } == true,
+               "away march resolution appears on the receipt")
+
         // r3 blocker: background→foreground resume must not replay
         // away completions as live FX, and catch-up is idempotent.
         let (resumeSim, _) = try fixture {

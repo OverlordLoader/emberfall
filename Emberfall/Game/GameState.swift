@@ -768,6 +768,9 @@ final class GameState: ObservableObject {
 
     /// Collect the offline bank (free, once per banked unit).
     func collectBank() {
+        // The bank is an offline-mode system; never act through it
+        // while online state is on screen (r4 D5).
+        guard mode == .offline else { awaySheet = nil; return }
         let credited = local.collectBank()
         if !credited.isEmpty {
             analytics.recordBankCollect()
@@ -782,19 +785,33 @@ final class GameState: ObservableObject {
         if phase == .background {
             wasBackgrounded = true
             saveAnalytics(force: true)
-            local.suspend()
+            // Mode gate (r4 D5): the local sim/bank must not run
+            // underneath online mode.
+            if mode == .offline { local.suspend() }
         } else if phase == .active, wasBackgrounded {
             wasBackgrounded = false
             lastIdleSample = Date()
             previousIdleKinds = nil
-            let receipt = local.resume()
-            if mode == .offline, let receipt {
-                analytics.recordReturn(awaySeconds: receipt.awaySeconds, capped: receipt.capped)
-                saveAnalytics()
-                awaySheet = AwayGainsBox(id: UUID(), receipt: receipt)
+            if mode == .offline {
+                let receipt = local.resume()
+                if let receipt {
+                    analytics.recordReturn(awaySeconds: receipt.awaySeconds,
+                                           capped: receipt.capped,
+                                           countsAsSession: true)
+                    saveAnalytics()
+                    // A real return starts a fresh first-action sample.
+                    if receipt.awaySeconds >= OfflineBank.thresholdSeconds {
+                        firstActionRecorded = false
+                        foregroundSeconds = 0
+                    }
+                    awaySheet = AwayGainsBox(id: UUID(), receipt: receipt)
+                }
+                refreshLocal()
+            } else {
+                // Online: refresh server state only — refreshLocal
+                // would replace the shared snapshot with local data.
+                Task { await refreshOnline() }
             }
-            refreshLocal()
-            if mode == .online { Task { await refreshOnline() } }
         }
     }
     func clearError() { lastError = nil }

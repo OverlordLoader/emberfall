@@ -1068,10 +1068,14 @@ struct LocalAnalytics: Codable, Equatable {
         bankCollectCount = try c.decodeIfPresent(Int.self, forKey: .bankCollectCount) ?? 0
     }
 
-    mutating func recordReturn(awaySeconds: Double, capped: Bool) {
+    /// countsAsSession: only a same-process foreground return is a
+    /// new session here; a cold launch already counted one in
+    /// recordSessionStart, and counting both doubled sessions (r4 D6).
+    mutating func recordReturn(awaySeconds: Double, capped: Bool,
+                               countsAsSession: Bool = false) {
         guard awaySeconds >= OfflineBank.thresholdSeconds else { return }
         returnCount += 1
-        sessionCount += 1 // a real return is a new session
+        if countsAsSession { sessionCount += 1 }
         totalAwaySeconds += awaySeconds
         lastAwaySeconds = awaySeconds
         if capped { cappedReturnCount += 1 }
@@ -1079,8 +1083,9 @@ struct LocalAnalytics: Codable, Equatable {
     }
 
     mutating func recordBankCollect() {
+        // No eventCounts here: GameState.recordAction("bank_collect")
+        // owns the event, counting it in both places doubled it.
         bankCollectCount += 1
-        eventCounts["bank_collect", default: 0] += 1
     }
 
     mutating func recordSessionStart(now: Date) {
@@ -1143,7 +1148,9 @@ enum OfflineBank {
     }
     /// "14h 02m" / "35m" / "8h 00m".
     static func formatDuration(_ seconds: Double) -> String {
-        let total = max(0, Int(seconds.rounded()))
+        // Clamp before Int(): a persisted receipt is external data
+        // and a pathological value must not trap (r4 D12).
+        let total = Int(min(max(0, seconds.isFinite ? seconds : 0), 366 * 86_400).rounded())
         let h = total / 3600, m = (total % 3600) / 60
         if h > 0 { return String(format: "%dh %02dm", h, m) }
         return "\(m)m"
@@ -1165,6 +1172,11 @@ enum OfflineBank {
         /// "Away 14h 02m · Banked 8h 00m (capped)"
         var summaryLine: String {
             let away = OfflineBank.formatDuration(awaySeconds)
+            // Short absence, nothing banked: the receipt exists for
+            // the finished work, not a "Banked 0m" non-event (r4 D3).
+            if bankedSeconds < 60 && gains.isEmpty {
+                return "Away \(away) · Work finished"
+            }
             let banked = OfflineBank.formatDuration(bankedSeconds)
             return capped
                 ? "Away \(away) · Banked \(banked) (capped)"

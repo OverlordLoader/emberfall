@@ -684,7 +684,7 @@ struct CityView: View {
     /// bank is pending; the queue banner is untouched.
     @ViewBuilder
     private func bankChip(_ theme: ThemePack) -> some View {
-        if let receipt = game.bankReceipt, !game.pendingBank.isEmpty {
+        if game.mode == .offline, let receipt = game.bankReceipt, !game.pendingBank.isEmpty {
             Button(action: { game.collectBank(); Haptics.success() }) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
