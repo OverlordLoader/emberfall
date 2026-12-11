@@ -1768,18 +1768,23 @@ struct WorldMapCanvas: View {
     private var districtBase: some View {
         let r = WorldMapGeometry.capital
         return ZStack(alignment: .topLeading) {
-            // North edge (u-direction), behind the buildings.
+            // North edge (u-direction), behind the buildings. Runs
+            // end AT the corner towers (clamped to r.maxX - 1): the
+            // old 3.6-cell segments ran 2 cells past each corner, so
+            // the south + east runs crossed in an X at the SE corner
+            // (follow-up capture, gate crop) — the academy sat on
+            // that crossing, not on the gate.
             ForEach(0..<5, id: \.self) { i in
                 let x = r.minX + 1.6 + CGFloat(i) * 3.2
                 wallSegment(from: CGPoint(x: x, y: r.minY + 1),
-                            to: CGPoint(x: x + 3.6, y: r.minY + 1))
+                            to: CGPoint(x: min(x + 3.6, r.maxX - 1), y: r.minY + 1))
             }
             // East edge (v-direction), behind the buildings — NO skip:
             // the east gate is closed in round 4.
             ForEach(0..<5, id: \.self) { i in
                 let y = r.minY + 1.6 + CGFloat(i) * 3.2
                 wallSegment(from: CGPoint(x: r.maxX - 1, y: y),
-                            to: CGPoint(x: r.maxX - 1, y: y + 3.6))
+                            to: CGPoint(x: r.maxX - 1, y: min(y + 3.6, r.maxY - 1)))
             }
             wallTower(at: CGPoint(x: r.minX + 1, y: r.minY + 1))
             wallTower(at: CGPoint(x: r.maxX - 1, y: r.minY + 1))
@@ -1801,19 +1806,22 @@ struct WorldMapCanvas: View {
             // the gatehouse piers instead of crossing the gate road
             // in an X (round-4 capture: the 60.8 segment ran to
             // 64.4, through the gate). Segments end at 61.2 and
-            // resume at 67.2; the piers cover the joints.
+            // resume at 67.2; the piers cover the joints. Runs also
+            // end AT the corner towers (clamped to r.maxX - 1) — see
+            // the north edge note: unclamped runs crossed at the SE
+            // corner, which is the X the follow-up capture proves.
             ForEach(0..<5, id: \.self) { i in
                 let x = r.minX + 1.6 + CGFloat(i) * 3.2
                 if x + 3.6 <= 62 || x >= 66 {
                     wallSegment(from: CGPoint(x: x, y: r.maxY - 1),
-                                to: CGPoint(x: x + 3.6, y: r.maxY - 1))
+                                to: CGPoint(x: min(x + 3.6, r.maxX - 1), y: r.maxY - 1))
                 }
             }
             // West edge (v-direction), in front.
             ForEach(0..<5, id: \.self) { i in
                 let y = r.minY + 1.6 + CGFloat(i) * 3.2
                 wallSegment(from: CGPoint(x: r.minX + 1, y: y),
-                            to: CGPoint(x: r.minX + 1, y: y + 3.6))
+                            to: CGPoint(x: r.minX + 1, y: min(y + 3.6, r.maxY - 1)))
             }
             wallTower(at: CGPoint(x: r.minX + 1, y: r.maxY - 1))
             wallTower(at: CGPoint(x: r.maxX - 1, y: r.maxY - 1))
