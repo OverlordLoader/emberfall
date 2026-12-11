@@ -1177,7 +1177,13 @@ final class LocalSim: ObservableObject {
         // disappears after one collect).
         for (kind, banked) in state.bankedResources {
             if var r = state.resources[kind] {
-                r.cap = max(r.cap, r.amount + banked)
+                // Deterministic drain: huge cap, no live rate, fresh
+                // stamp — settle-on-collect cannot eat the headroom
+                // (persisted-realm rates/updatedAt did exactly that,
+                // CI 48844781332 chip never cleared).
+                r.cap = max(r.cap, r.amount + banked + 100_000)
+                r.ratePerSec = 0
+                r.updatedAt = clock()
                 state.resources[kind] = r
             }
         }
