@@ -1249,6 +1249,7 @@ struct WorldMapCanvas: View {
                 .resizable()
                 .frame(width: WorldMapGeometry.width, height: WorldMapGeometry.projectedHeight)
                 .allowsHitTesting(false)
+                .accessibilityHidden(true)
             ForEach(Array(Self.cachedRiverOps.enumerated()), id: \.offset) { _, op in
                 terrainOpView(op)
             }
@@ -3354,7 +3355,7 @@ struct TroopFigure: View {
             // per-soldier plume/skin, so facing + scale is the honest
             // variation here.
             let flip = (h >> 2) % 2 == 0
-            Image(sprite).resizable().scaledToFit()
+            Image(decorative: sprite).resizable().scaledToFit()
                 .frame(width: naturalSize.width, height: naturalSize.height)
                 .scaleEffect(x: (flip ? -1 : 1) * vary, y: vary)
                 .scaleEffect(scale)
@@ -3573,7 +3574,7 @@ struct BuildingBlock: View {
                     .frame(width: size * 1.05, height: size * 0.24)
                     .offset(x: size * 0.055, y: size * 0.78)
                 ZStack(alignment: .topLeading) {
-                    Image(sprite).resizable().scaledToFit()
+                    Image(decorative: sprite).resizable().scaledToFit()
                         .frame(width: size, height: size)
                     // Round 4: NO Lv pip at rest — the concept shows
                     // no level tags and they were a labelled element
