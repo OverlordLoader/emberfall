@@ -352,6 +352,14 @@ enum CityAction: Equatable {
 struct BottomActionBar: View {
     var buildMode: Bool = false
     var marchAvailable: Bool = true
+    /// Kingdom slice 1 (trimmed per other-guys r2): amber idle
+    /// badges on EXISTING bar icons — no new permanent chrome
+    /// (City already ~33% vs concept 5.9%; the left-edge slot
+    /// column is deferred until Henry's queue-banner decision).
+    /// Keys are QueueSlots.Kind rawValues. Research has no bar
+    /// icon, so its badge rides the City icon (the Academy is
+    /// in the city).
+    var idleBadges: Set<String> = []
     var onCity: () -> Void = {}
     var onWorld: () -> Void = {}
     var onBuild: () -> Void = {}
@@ -365,13 +373,16 @@ struct BottomActionBar: View {
         let theme = ThemePack.active
         HStack(spacing: 2) {
             barButton(theme, icon: "crown.fill", label: "City",
-                      id: "city-bar-city", action: onCity)
+                      id: "city-bar-city", badge: idleBadges.contains("research") ? "research" : nil,
+                      action: onCity)
             barButton(theme, icon: "map.fill", label: "World",
                       id: "city-bar-world", action: onWorld)
             barButton(theme, icon: "hammer.fill", label: buildMode ? "Done" : "Build",
-                      id: "city-bar-build", action: onBuild)
+                      id: "city-bar-build", badge: idleBadges.contains("build") ? "build" : nil,
+                      action: onBuild)
             barButton(theme, icon: "shield.fill", label: "Train",
-                      id: "city-bar-train", action: onTrain)
+                      id: "city-bar-train", badge: idleBadges.contains("train") ? "train" : nil,
+                      action: onTrain)
             barButton(theme, icon: "flag.fill", label: "March",
                       id: "city-bar-march", enabled: marchAvailable, action: onMarch)
             barButton(theme, icon: "sparkles", label: "Wardens",
@@ -391,11 +402,23 @@ struct BottomActionBar: View {
 
     private func barButton(_ theme: ThemePack, icon: String, label: String, id: String,
                            accessibilityLabel: String? = nil, enabled: Bool = true,
+                           badge: String? = nil,
                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon).font(.title3).foregroundColor(theme.primary)
                 .frame(width: 44, height: 44)
                 .opacity(enabled ? 1 : 0.45)
+                .overlay(alignment: .topTrailing) {
+                    if let badge {
+                        Circle().fill(Color.orange)
+                            .frame(width: 10, height: 10)
+                            .overlay(Circle().stroke(Color.white.opacity(0.85), lineWidth: 1.5))
+                            .offset(x: -4, y: 4)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityIdentifier("city-bar-badge-\(badge)")
+                            .accessibilityLabel("\(badge.capitalized) queue idle")
+                    }
+                }
         }
         .accessibilityIdentifier(id)
         .accessibilityLabel(accessibilityLabel ?? label)
@@ -988,28 +1011,47 @@ struct WorldMapCanvas: View {
         return chips
     }
 
+    /// Floating timer chips (kingdom slice 1, trimmed per
+    /// other-guys r2): ALL chips in ONE Canvas, hard-capped at 4,
+    /// driven by one shared 1s TimelineView clock that re-renders
+    /// only this layer — never one SwiftUI view per building, and
+    /// the scene Canvas sibling is untouched by the tick.
     private var timerChipsLayer: some View {
-        let theme = ThemePack.active
-        // Counter-scale: canvas points per screen point at this zoom.
+        let chips = Array(timerChips.prefix(4))
         let inv = 1 / max(zoomScale, 0.18)
-        return ZStack(alignment: .topLeading) {
-            ForEach(timerChips) { chip in
-                HStack(spacing: 4) {
-                    Image(systemName: chip.icon).font(.system(size: 10)).foregroundColor(theme.gold)
-                    Text(fmtCountdown(to: chip.endsAt)).font(.system(size: 11)).bold()
-                        .foregroundColor(.white).monospacedDigit()
+        return TimelineView(.periodic(from: .now, by: 1)) { _ in
+            Canvas { ctx, _ in
+                for chip in chips {
+                    let label = fmtCountdown(to: chip.endsAt)
+                    let text = ctx.resolve(
+                        Text(label).font(.system(size: 11 * inv, weight: .bold))
+                            .foregroundColor(.white))
+                    let icon = ctx.resolve(Image(systemName: chip.icon))
+                    let tw = text.measure(in: CGSize(width: 200 * inv, height: 40 * inv)).width
+                    let iw = 12 * inv
+                    let padX = 7 * inv, h = 20 * inv
+                    let w = padX * 2 + iw + 4 * inv + tw
+                    let rect = CGRect(x: chip.apex.x - w / 2,
+                                      y: chip.apex.y - 30 * inv,
+                                      width: w, height: h)
+                    let pill = Path(roundedRect: rect, cornerRadius: 8 * inv)
+                    ctx.fill(pill, with: .color(Color.black.opacity(0.72)))
+                    ctx.stroke(pill, with: .color(ThemePack.active.gold.opacity(0.7)),
+                               lineWidth: max(1, inv))
+                    ctx.draw(icon, in: CGRect(x: rect.minX + padX,
+                                              y: rect.midY - iw / 2,
+                                              width: iw, height: iw))
+                    ctx.draw(text, at: CGPoint(x: rect.minX + padX + iw + 4 * inv + tw / 2,
+                                               y: rect.midY),
+                             anchor: .center)
                 }
-                .padding(.horizontal, 7).padding(.vertical, 3)
-                .background(Color.black.opacity(0.72))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.gold.opacity(0.7), lineWidth: 1))
-                .cornerRadius(8)
-                .scaleEffect(inv, anchor: .bottom)
-                .offset(x: chip.apex.x - 34 * inv, y: chip.apex.y - 30 * inv)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("worldmap-timer-\(chip.id)")
-                .accessibilityLabel("Finishes in \(fmtCountdown(to: chip.endsAt))")
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier(chips.isEmpty ? "worldmap-timer-none"
+                                     : "worldmap-timer-\(chips[0].id)")
+        .accessibilityLabel(chips.map { "Finishes in \(fmtCountdown(to: $0.endsAt))" }
+            .joined(separator: ", "))
     }
 
     /// Gold ring + rising sparkle over a just-completed building
@@ -1900,7 +1942,7 @@ struct WorldMapCanvas: View {
 
     /// Deterministic scatter point: same index always lands in the
     /// same place, so the world does not reshuffle on every render.
-    private func scatterHash(_ i: Int, in rect: CGRect) -> CGPoint {
+    private static func scatterHash(_ i: Int, in rect: CGRect) -> CGPoint {
         var h = UInt64(i &* 2654435761) ^ 0x9E3779B97F4A7C15
         h ^= h >> 29; h &*= 0xBF58476D1CE4E5B9; h ^= h >> 32
         let fx = CGFloat(h % 1000) / 1000
@@ -1916,7 +1958,7 @@ struct WorldMapCanvas: View {
     /// hashes as before — the world does not reshuffle.
     /// Props only in the border band of the rect (middle stays clear
     /// for tappable content).
-    private func scatterRingPoints(in rect: CGRect, count: Int, kinds: [ScatterKind]) -> [(kind: ScatterKind, point: CGPoint)] {
+    private static func scatterRingPoints(in rect: CGRect, count: Int, kinds: [ScatterKind]) -> [(kind: ScatterKind, point: CGPoint)] {
         (0..<count).map { i in
             let p = scatterHash(i * 17 + 3, in: rect)
             // Keep the middle clear: push border-band points outward.
@@ -1929,7 +1971,7 @@ struct WorldMapCanvas: View {
         }
     }
 
-    private func scatterFullPoints(in rect: CGRect, count: Int, kinds: [ScatterKind]) -> [(kind: ScatterKind, point: CGPoint)] {
+    private static func scatterFullPoints(in rect: CGRect, count: Int, kinds: [ScatterKind]) -> [(kind: ScatterKind, point: CGPoint)] {
         (0..<count).map { i in
             (kinds[i % kinds.count], scatterHash(i * 29 + 11, in: rect))
         }
@@ -2695,7 +2737,11 @@ struct WorldMapCanvas: View {
         let kind: Kind
     }
 
-    private var worldObjects: [WorldObject] {
+    /// Memoized wilds scatter (other-guys r2 optimisation spike,
+    /// cheap reduction): the 340 deterministic scatter objects were
+    /// rebuilt on every body evaluation. They are pure functions of
+    /// fixed rects + hash seeds, so compute once per process.
+    private static let scatterObjects: [WorldObject] = {
         var objs: [WorldObject] = []
         // Wilds scatter (was scatterLayer): same deterministic points.
         // Follow-up: counts raised and three new rects added — the
@@ -2733,8 +2779,8 @@ struct WorldMapCanvas: View {
             (CGRect(x: 88, y: 108, width: 28, height: 20), 24, [.oak, .oak, .bush, .grass, .basalt], false),
         ]
         for (si, spec) in scatterSpecs.enumerated() {
-            let pts = spec.ring ? scatterRingPoints(in: spec.rect, count: spec.count, kinds: spec.kinds)
-                                : scatterFullPoints(in: spec.rect, count: spec.count, kinds: spec.kinds)
+            let pts = spec.ring ? Self.scatterRingPoints(in: spec.rect, count: spec.count, kinds: spec.kinds)
+                                : Self.scatterFullPoints(in: spec.rect, count: spec.count, kinds: spec.kinds)
             for (pi, pt) in pts.enumerated() {
                 let g = WorldMapGeometry.project(pt.point)
                 objs.append(WorldObject(id: "s-\(si)-\(pi)",
@@ -2742,6 +2788,11 @@ struct WorldMapCanvas: View {
                                         kind: .scatter(kind: pt.kind, point: pt.point)))
             }
         }
+        return objs
+    }()
+
+    private var worldObjects: [WorldObject] {
+        var objs = Self.scatterObjects
         // District objects (buildings + border props). Front-of-wall
         // buildings render in districtFrontObjects, after the wall,
         // so they are not drawn here.

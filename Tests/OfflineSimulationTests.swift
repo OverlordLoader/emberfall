@@ -809,6 +809,21 @@ struct OfflineSimulationTests {
         expect(awayCompletion.completions.isEmpty,
                "away completion does not replay as live FX")
 
+        // Local analytics counters (slice 1): pure value logic.
+        var analytics = LocalAnalytics()
+        analytics.recordSessionStart(now: now)
+        analytics.recordSessionStart(now: now.addingTimeInterval(3600))
+        expect(analytics.sessionCount == 2 && analytics.installAt == now,
+               "analytics counts sessions, install stamped once")
+        analytics.recordFirstAction(sessionStart: now, now: now.addingTimeInterval(42))
+        analytics.accumulateIdle(kind: "build", seconds: 90)
+        analytics.accumulateIdle(kind: "build", seconds: -5)
+        expect(analytics.lastTimeToFirstActionSeconds == 42
+               && analytics.queueIdleSeconds["build"] == 90,
+               "analytics first-action + idle accumulation")
+        expect(analytics.daysSinceInstall(now: now.addingTimeInterval(3 * 86_400)) == 3,
+               "analytics days since install")
+
         // Day-string flag: pinned Gregorian/POSIX format.
         expect(LocalSim.dayString(ISO8601.parse("2026-12-11T12:00:00Z")!).count == 10,
                "day string is yyyy-MM-dd")

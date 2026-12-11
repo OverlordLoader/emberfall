@@ -51,10 +51,14 @@ final class RetentionAcceptanceUITests: XCTestCase {
             NSPredicate(format: "label BEGINSWITH %@", "Raise a building —")).firstMatch
             .waitForExistence(timeout: 5),
             "quest pill must show the running build's countdown")
-        // Left-edge slot column: all three queues busy in the seed.
-        XCTAssertTrue(app.buttons["city-slot-build"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["city-slot-train"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["city-slot-research"].waitForExistence(timeout: 5))
+        // Slice 1 trimmed (other-guys r2): NO left-edge slot column
+        // (deferred to Henry's banner decision); idle queues badge
+        // the existing bottom-bar icons. All three queues are busy
+        // in the seed, so no badge shows.
+        XCTAssertFalse(app.buttons["city-slot-build"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["city-bar-badge-build"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["city-bar-badge-train"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["city-bar-badge-research"].exists)
         // Floating timer chip over the walls under construction.
         XCTAssertTrue(app.descendants(matching: .any)["worldmap-timer-build-acc-walls"]
             .waitForExistence(timeout: 5),
@@ -172,16 +176,42 @@ final class RetentionAcceptanceUITests: XCTestCase {
         continueAfterFailure = false
         // Kingdom slice 1: the completion lab lands the walls ~6s
         // after launch; the toast names it and the build slot flips
-        // to its amber idle nag.
+        // to its amber idle badge on the Build icon.
         let app = launchApp(["--emberfall-acceptance", "--show-completion"])
         XCTAssertTrue(app.descendants(matching: .any)["city-completion-toast"]
             .waitForExistence(timeout: 25),
             "completion toast must appear when the build lands")
         capture("completion-moment", app)
-        let buildSlot = app.buttons["city-slot-build"]
-        XCTAssertTrue(buildSlot.waitForExistence(timeout: 5))
-        XCTAssertTrue((buildSlot.label).contains("idle"),
-                      "build slot must nag idle after completion: \(buildSlot.label)")
+        // The build queue is now idle: amber badge on the Build icon.
+        XCTAssertTrue(app.descendants(matching: .any)["city-bar-badge-build"]
+            .waitForExistence(timeout: 5),
+            "idle build queue must badge the bottom-bar Build icon")
+    }
+
+    /// Pinned framings (other-guys r2): the same three captures
+    /// every round so before/after numbers stay comparable —
+    /// city-at-rest (no build mode, no toast, no sheet),
+    /// world-zoom, city-build. Plain launch, onboarding handled
+    /// the way GameFlow handles it.
+    func testPinnedFramings() {
+        continueAfterFailure = false
+        let app = launchApp([])
+        let welcome = app.buttons["Welcome back"]
+        if welcome.waitForExistence(timeout: 3) { welcome.tap() }
+        if app.buttons["Next"].waitForExistence(timeout: 5) {
+            app.buttons["Next"].tap()
+            if app.buttons["Next"].waitForExistence(timeout: 3) { app.buttons["Next"].tap() }
+            if app.buttons["Begin"].waitForExistence(timeout: 3) { app.buttons["Begin"].tap() }
+        }
+        XCTAssertTrue(app.buttons["city-bar-city"].waitForExistence(timeout: 15))
+        capture("city-at-rest", app)
+        app.buttons["city-bar-world"].tap()
+        XCTAssertTrue(app.buttons["city-bar-city"].waitForExistence(timeout: 5))
+        capture("world-zoom", app)
+        app.buttons["city-bar-city"].tap()
+        XCTAssertTrue(app.buttons["city-bar-build"].waitForExistence(timeout: 5))
+        app.buttons["city-bar-build"].tap()
+        capture("city-build", app)
     }
 
     func testMarchScreenAP() {

@@ -125,7 +125,7 @@ struct MapView: View {
             .frame(height: 36)
             VStack {
                 Spacer()
-                BottomActionBar(marchAvailable: firstUndefeatedDen != nil,
+                BottomActionBar(marchAvailable: firstUndefeatedDen != nil, idleBadges: game.idleQueueKinds,
                                 onCity: onOpenCity,
                                 onWorld: { zoomToWorld() },
                                 onBuild: { onCityAction(.build) },

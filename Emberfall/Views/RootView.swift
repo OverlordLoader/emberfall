@@ -150,7 +150,7 @@ struct RootView: View {
                         onOpenSettings: { route = .settings })
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            BottomActionBar(marchAvailable: game.nodes.contains { !$0.defeated },
+            BottomActionBar(marchAvailable: game.nodes.contains { !$0.defeated }, idleBadges: game.idleQueueKinds,
                             onCity: { goToCity() },
                             onWorld: { goToWorld() },
                             onBuild: { cityAction = .build; goToCity() },

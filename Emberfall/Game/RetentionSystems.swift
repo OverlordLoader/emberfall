@@ -907,3 +907,54 @@ enum QuestPill {
         return .allDone
     }
 }
+
+/// Local-only retention counters (kingdom slice 1, other-guys r2:
+/// "no analytics exist, so retention is unmeasurable"). Pure value
+/// type; GameState persists it to UserDefaults. NOTHING leaves the
+/// device — no network, no SDK. Read via the debug summary.
+struct LocalAnalytics: Codable, Equatable {
+    var installAt: Date?
+    var sessionCount: Int = 0
+    var totalSessionSeconds: Double = 0
+    /// Seconds each queue sat idle while the app was in use
+    /// (sampled per refresh tick, dt capped — away time excluded).
+    var queueIdleSeconds: [String: Double] = [:]
+    /// Time from session start to the player's first action,
+    /// most recent session + running average inputs.
+    var lastTimeToFirstActionSeconds: Double?
+    var firstActionSamples: Int = 0
+    var totalTimeToFirstActionSeconds: Double = 0
+    var eventCounts: [String: Int] = [:]
+
+    mutating func recordSessionStart(now: Date) {
+        if installAt == nil { installAt = now }
+        sessionCount += 1
+        eventCounts["session_start", default: 0] += 1
+    }
+
+    mutating func recordEvent(_ name: String) {
+        eventCounts[name, default: 0] += 1
+    }
+
+    mutating func recordFirstAction(sessionStart: Date, now: Date) {
+        let dt = max(0, now.timeIntervalSince(sessionStart))
+        lastTimeToFirstActionSeconds = dt
+        firstActionSamples += 1
+        totalTimeToFirstActionSeconds += dt
+    }
+
+    mutating func accumulateIdle(kind: String, seconds: Double) {
+        guard seconds > 0 else { return }
+        queueIdleSeconds[kind, default: 0] += seconds
+    }
+
+    func daysSinceInstall(now: Date) -> Int {
+        guard let installAt else { return 0 }
+        return max(0, Int(now.timeIntervalSince(installAt) / 86_400))
+    }
+
+    var averageTimeToFirstActionSeconds: Double? {
+        firstActionSamples > 0
+            ? totalTimeToFirstActionSeconds / Double(firstActionSamples) : nil
+    }
+}

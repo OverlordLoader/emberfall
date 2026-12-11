@@ -22,9 +22,9 @@ struct QueuesView: View {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 12) {
                         nudgeCard(theme)
-                        SectionTitle(text: "Build queue")
+                        SectionTitle(text: "Build queue (\(slotReadout(.build)))")
                         queueList(game.snapshot?.buildQueues ?? [], theme, empty: "Build queue is free — raise a building and it will appear here.")
-                        SectionTitle(text: "Research queue")
+                        SectionTitle(text: "Research queue (\(slotReadout(.research)))")
                         if game.mode == .offline, let q = game.local.state.researchQueue {
                             QueueRow(queue: QueueView(id: q.id, kind: "research", label: q.label,
                                                       endsAt: q.endsAt, startsAt: q.startsAt),
@@ -35,7 +35,7 @@ struct QueuesView: View {
                     }
                     .frame(maxWidth: .infinity)
                     VStack(alignment: .leading, spacing: 12) {
-                        SectionTitle(text: "Training queues")
+                        SectionTitle(text: "Training queue (\(slotReadout(.train)))")
                         queueList(game.snapshot?.trainQueues ?? [], theme, empty: "Barracks is idle — train some troops and they will appear here.")
                         SectionTitle(text: "Start something")
                         HStack(spacing: 12) {
@@ -75,6 +75,12 @@ struct QueuesView: View {
             .sheet(isPresented: $showTrain) { TrainSheet() }
             .sheet(isPresented: $showResearch) { ResearchSheet() }
         }
+    }
+
+    /// Busy/total slot readout per queue kind (slice 1: counts
+    /// live here in the sheet, not in new permanent chrome).
+    private func slotReadout(_ kind: QueueSlots.Kind) -> String {
+        game.queueSlotStates.first { $0.kind == kind }?.readout ?? "0/1"
     }
 
     /// Warm nudge, never a punishment: idle queues are an invitation.

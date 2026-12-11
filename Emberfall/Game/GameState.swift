@@ -56,6 +56,13 @@ final class GameState: ObservableObject {
     let ws = WSClient()
     let store = StoreManager.shared
 
+    /// Local-only retention counters (slice 1). Persisted to
+    /// UserDefaults; nothing leaves the device.
+    private(set) var analytics = LocalAnalytics()
+    private let sessionStart = Date()
+    private var firstActionRecorded = false
+    private var lastIdleSample = Date()
+
     private var cityId: String?
     private var worldId: Int?
     private var pollTask: Task<Void, Never>?
@@ -74,6 +81,12 @@ final class GameState: ObservableObject {
         // side panel. Runs on every launch, after the seed, so the seeded
         // realm keeps its 7-day streak.
         local.recordLoginDay()
+        if let data = UserDefaults.standard.data(forKey: "emberfall.analytics.v1"),
+           let saved = try? JSONDecoder().decode(LocalAnalytics.self, from: data) {
+            analytics = saved
+        }
+        analytics.recordSessionStart(now: sessionStart)
+        saveAnalytics()
         onboardingDone = local.state.onboardingDone
         refreshLocal()
         // Away sheet: gains since last session. Suppressed under the
@@ -168,6 +181,18 @@ final class GameState: ObservableObject {
             Haptics.success()
         }
         completions = fresh
+        // Queue-idle sampling for the local counters. dt capped so
+        // background/away gaps never inflate idle time.
+        let now = Date()
+        let dt = min(5, max(0, now.timeIntervalSince(lastIdleSample)))
+        lastIdleSample = now
+        if dt > 0 {
+            for kind in idleQueueKinds {
+                analytics.accumulateIdle(kind: kind, seconds: dt)
+            }
+            analytics.totalSessionSeconds += dt
+            saveAnalytics()
+        }
     }
 
     /// Running-work end times by kind, for the quest pill's
@@ -191,6 +216,41 @@ final class GameState: ObservableObject {
                                      claimed: $0.claimed)
             },
             runningEndsAt: runningEndsAt)
+    }
+
+    /// Queue kinds currently idle — drives the amber badges on the
+    /// existing bottom-bar icons (slice 1 trimmed; no slot column).
+    /// Slot state per queue kind — counts for the Queues sheet,
+    /// idle kinds for the bottom-bar badges.
+    var queueSlotStates: [QueueSlots.State] {
+        mode == .offline ? local.slotStates() : [
+            QueueSlots.state(kind: .build,
+                             busyEndsAt: (snapshot?.buildQueues ?? []).map(\.endsAt)),
+            QueueSlots.state(kind: .train,
+                             busyEndsAt: (snapshot?.trainQueues ?? []).map(\.endsAt)),
+            QueueSlots.state(kind: .research, busyEndsAt: []),
+        ]
+    }
+
+    var idleQueueKinds: Set<String> {
+        Set(queueSlotStates.filter(\.hasIdle).map { $0.kind.rawValue })
+    }
+
+    private func saveAnalytics() {
+        if let data = try? JSONEncoder().encode(analytics) {
+            UserDefaults.standard.set(data, forKey: "emberfall.analytics.v1")
+        }
+    }
+
+    /// Record a player action for the local counters; the first
+    /// action of the session also stamps time-to-first-action.
+    func recordAction(_ name: String) {
+        analytics.recordEvent(name)
+        if !firstActionRecorded {
+            firstActionRecorded = true
+            analytics.recordFirstAction(sessionStart: sessionStart, now: Date())
+        }
+        saveAnalytics()
     }
 
     private func itemDisplayName(_ key: String) -> String {
@@ -373,6 +433,7 @@ final class GameState: ObservableObject {
     func build(type: BuildingKey, cell: CGPoint) async -> Bool {
         if mode == .offline {
             let ok = local.build(type: type, cell: cell)
+            if ok { recordAction("build_start") }
             if !ok { lastError = "Can't build there right now." }
             refreshLocal()
             return ok
@@ -448,6 +509,7 @@ final class GameState: ObservableObject {
     func train(troops: [TroopType: Int], tier: Int) async -> Bool {
         if mode == .offline {
             let ok = local.train(troops: troops, tier: tier)
+            if ok { recordAction("train_start") }
             if !ok { lastError = "Can't train those troops yet." }
             refreshLocal()
             return ok
@@ -469,6 +531,7 @@ final class GameState: ObservableObject {
     func startResearch(key: String) async -> Bool {
         if mode == .offline {
             let ok = local.startResearch(key: key)
+            if ok { recordAction("research_start") }
             if !ok { lastError = "Research unavailable." }
             refreshLocal()
             return ok
@@ -507,6 +570,7 @@ final class GameState: ObservableObject {
     func summon(count: Int) async -> [Commander] {
         if mode == .offline {
             let got = local.summon(count: count)
+            if !got.isEmpty { recordAction("summon_pull") }
             if got.isEmpty, (1...10).contains(count) {
                 lastError = "Recruiting costs \(local.summonCostGold * count) gold — earn more from the mint, quests and frost dens."
             }
@@ -575,7 +639,10 @@ final class GameState: ObservableObject {
     }
 
     func claimQuest(id: String) async {
-        if mode == .offline { _ = local.claimQuest(id); refreshLocal(); return }
+        if mode == .offline {
+            if local.claimQuest(id) { recordAction("quest_claim") }
+            refreshLocal(); return
+        }
         do { try await api.claimQuest(id); await refreshOnline() }
         catch { lastError = (error as? APIError)?.errorDescription ?? error.localizedDescription }
     }

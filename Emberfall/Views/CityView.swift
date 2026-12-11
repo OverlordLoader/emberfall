@@ -142,14 +142,11 @@ struct CityView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
-                // Kingdom slice 1: left-edge queue slot column —
-                // idle slots nag with an amber pip, busy slots count
-                // down. Separate from the queue banner (its width is
-                // Henry's open decision; untouched here).
-                .overlay(alignment: .leading) {
-                    slotColumn(theme)
-                        .padding(.leading, 8 + geo.safeAreaInsets.leading)
-                }
+                // Kingdom slice 1 trimmed (other-guys r2): NO
+                // left-edge slot column — deferred until Henry's
+                // queue-banner decision. Idle queues nag via amber
+                // badges on the existing bottom-bar icons; slot
+                // counts live in the Queues sheet.
                 .overlay(alignment: .bottom) {
                     VStack(spacing: 8) {
                         if buildMode {
@@ -175,7 +172,7 @@ struct CityView: View {
                             }
                             .padding(.trailing, 56 + geo.safeAreaInsets.trailing)
                         }
-                        BottomActionBar(buildMode: buildMode,
+                        BottomActionBar(buildMode: buildMode, idleBadges: game.idleQueueKinds,
                                         marchAvailable: firstUndefeatedDen != nil,
                                         onCity: { zoomHome() },
                                         onWorld: onOpenWorld,
@@ -637,49 +634,7 @@ struct CityView: View {
         return "\(Int(v))"
     }
 
-    // MARK: - Queue slot column + completion toast (kingdom slice 1)
-
-    /// One chip per queue kind on the left edge: icon, busy/total
-    /// readout, and either an amber idle pip (nag) or the soonest
-    /// countdown. Tap opens the Queues sheet.
-    private func slotColumn(_ theme: ThemePack) -> some View {
-        let states = game.mode == .offline ? game.local.slotStates() : [
-            QueueSlots.state(kind: .build,
-                             busyEndsAt: (game.snapshot?.buildQueues ?? []).map(\.endsAt)),
-            QueueSlots.state(kind: .train,
-                             busyEndsAt: (game.snapshot?.trainQueues ?? []).map(\.endsAt)),
-            QueueSlots.state(kind: .research, busyEndsAt: []),
-        ]
-        return VStack(spacing: 6) {
-            ForEach(states, id: \.kind) { slot in
-                Button(action: onShowQueues) {
-                    HStack(spacing: 5) {
-                        Image(systemName: slot.kind == .build ? "hammer.fill"
-                              : slot.kind == .train ? "shield.fill" : "book.fill")
-                            .font(.caption2).foregroundColor(theme.gold)
-                        Text(slot.readout).font(.caption2).bold()
-                            .foregroundColor(theme.text).monospacedDigit()
-                        if slot.hasIdle {
-                            Circle().fill(Color.orange).frame(width: 8, height: 8)
-                        } else if let endsAt = slot.nextEndsAt {
-                            Text(fmtCountdown(to: endsAt)).font(.caption2)
-                                .foregroundColor(theme.textDim).monospacedDigit()
-                        }
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 6)
-                    .background(theme.surface.opacity(0.92))
-                    .overlay(RoundedRectangle(cornerRadius: 9)
-                        .stroke(slot.hasIdle ? Color.orange.opacity(0.8) : theme.gold.opacity(0.35),
-                                lineWidth: 1))
-                    .cornerRadius(9)
-                }
-                .accessibilityIdentifier("city-slot-\(slot.kind.rawValue)")
-                .accessibilityLabel(slot.hasIdle
-                    ? "\(slot.kind.title) queue idle, \(slot.readout) busy"
-                    : "\(slot.kind.title) queue busy, \(slot.readout)")
-            }
-        }
-    }
+    // MARK: - Completion toast (kingdom slice 1)
 
     /// Completion banner: the newest live completion, named. Ages
     /// out with GameState.completions (12s); the building itself
