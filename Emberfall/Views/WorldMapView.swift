@@ -547,6 +547,13 @@ struct TerrainDetailCanvas: View {
             // measured 63 unique colours vs the concept's 17,189).
             // Family by index: 0-35 grass tufts, 36-51 flower
             // specks, 52-69 dirt/wear patches, 70-79 rock stipple.
+            // Marks batch into compound paths by (colour, opacity
+            // step): one fill per batch instead of 80 fills per
+            // chunk. Same marks, same places — the CI simulator
+            // rasterises in software and per-mark fills taxed every
+            // camera settle (suite 25m -> 35m, march test flaked).
+            var batches: [String: Path] = [:]
+            var batchPaint: [String: Color] = [:]
             for i in 0..<80 {
                 let hx = TerrainField.variationHash(cx, cy, 300 + i * 3)
                 let hy = TerrainField.variationHash(cx, cy, 301 + i * 3)
@@ -574,8 +581,11 @@ struct TerrainDetailCanvas: View {
                     }
                 }()
                 let p = WorldMapGeometry.project(cell)
-                context.fill(Path(ellipseIn: CGRect(x: p.x - w / 2, y: p.y - h / 2, width: w, height: h)),
-                             with: .color(Color(hex: color).opacity(opacity)))
+                let step = (opacity / 0.04).rounded() * 0.04
+                let key = "\(color)-\(step)"
+                batches[key, default: Path()].addEllipse(
+                    in: CGRect(x: p.x - w / 2, y: p.y - h / 2, width: w, height: h))
+                batchPaint[key] = Color(hex: color).opacity(step)
             }
             if showDots {
                 for k in 0..<6 {
@@ -592,8 +602,15 @@ struct TerrainDetailCanvas: View {
                         case .snow: return "B9C9DB"
                         }
                     }()
-                    context.fill(Path(ellipseIn: CGRect(x: p.x - 2, y: p.y - 1, width: 4, height: 2)),
-                                 with: .color(Color(hex: dotColor).opacity(0.5)))
+                    let key = "\(dotColor)-0.5"
+                    batches[key, default: Path()].addEllipse(
+                        in: CGRect(x: p.x - 2, y: p.y - 1, width: 4, height: 2))
+                    batchPaint[key] = Color(hex: dotColor).opacity(0.5)
+                }
+            }
+            for (key, path) in batches {
+                if let paint = batchPaint[key] {
+                    context.fill(path, with: .color(paint))
                 }
             }
         }
@@ -2313,6 +2330,9 @@ struct WorldMapCanvas: View {
     private struct WorldObject: Identifiable {
         let id: String
         let groundY: CGFloat
+        /// Projected ground x (scatter culling; 0 for kinds that
+        /// always render).
+        let groundX: CGFloat
         enum Kind {
             case scatter(kind: ScatterKind, point: CGPoint)
             case district(DistrictObject)
@@ -2365,8 +2385,9 @@ struct WorldMapCanvas: View {
             let pts = spec.ring ? scatterRingPoints(in: spec.rect, count: spec.count, kinds: spec.kinds)
                                 : scatterFullPoints(in: spec.rect, count: spec.count, kinds: spec.kinds)
             for (pi, pt) in pts.enumerated() {
+                let g = WorldMapGeometry.project(pt.point)
                 objs.append(WorldObject(id: "s-\(si)-\(pi)",
-                                        groundY: WorldMapGeometry.project(pt.point).y,
+                                        groundY: g.y, groundX: g.x,
                                         kind: .scatter(kind: pt.kind, point: pt.point)))
             }
         }
@@ -2374,34 +2395,46 @@ struct WorldMapCanvas: View {
         // buildings render in districtFrontObjects, after the wall,
         // so they are not drawn here.
         for obj in districtObjects where !obj.frontOfWall {
-            objs.append(WorldObject(id: obj.id, groundY: obj.groundY, kind: .district(obj)))
+            objs.append(WorldObject(id: obj.id, groundY: obj.groundY, groundX: 0, kind: .district(obj)))
         }
         // Near-wilds resource nodes.
         for (i, node) in resourceNodes.enumerated() {
             objs.append(WorldObject(id: "r-\(i)",
                                     groundY: WorldMapGeometry.project(node.point).y,
+                                    groundX: 0,
                                     kind: .resource(index: i)))
         }
         // Frost dens nodes.
         for node in game.nodes {
             let p = WorldMapGeometry.project(densPoint(gridX: node.x, gridY: node.y))
-            objs.append(WorldObject(id: "n-\(node.id)", groundY: p.y, kind: .dens(node)))
+            objs.append(WorldObject(id: "n-\(node.id)", groundY: p.y, groundX: 0, kind: .dens(node)))
         }
         // Brazier in front of the Citadel.
-        objs.append(WorldObject(id: "brazier", groundY: brazierPoint.y, kind: .brazier))
+        objs.append(WorldObject(id: "brazier", groundY: brazierPoint.y, groundX: 0, kind: .brazier))
         // Farm crop rows, south of the farm — wired here (was dead code).
         if let g = groundPoint(for: .farm) {
-            objs.append(WorldObject(id: "crops", groundY: g.y + 60, kind: .crops))
+            objs.append(WorldObject(id: "crops", groundY: g.y + 60, groundX: 0, kind: .crops))
         }
         return objs.sorted { $0.groundY < $1.groundY }
     }
 
     private var worldObjectsLayer: some View {
-        ZStack(alignment: .topLeading) {
+        // Scatter culls to the settled visible rect + a 900pt margin
+        // (covers camera-animation travel, so no pop-in at the frame
+        // edge). 340 always-on Image layers saturated the CI
+        // simulator's software compositor — suite 25m -> 35m, march
+        // test flaked, GameFlow timed out (CI 48732215746).
+        // In-frame visuals are unchanged; only off-screen props skip
+        // rendering. District/resource/dens/brazier/crops always
+        // render (few, and receipt-relevant).
+        let cull = visibleWorldRect.insetBy(dx: -900, dy: -900)
+        return ZStack(alignment: .topLeading) {
             ForEach(worldObjects) { obj in
                 switch obj.kind {
                 case .scatter(let kind, let point):
-                    scatterProp(kind, at: point, wild: true)
+                    if cull.contains(CGPoint(x: obj.groundX, y: obj.groundY)) {
+                        scatterProp(kind, at: point, wild: true)
+                    }
                 case .district(let d):
                     if let b = d.building {
                         buildingView(b.view, ground: b.ground, size: b.size)
