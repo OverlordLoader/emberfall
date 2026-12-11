@@ -132,7 +132,12 @@ final class LocalSim: ObservableObject {
             amount = try c.decode(Int.self, forKey: .amount)
             defeated = try c.decode(Bool.self, forKey: .defeated)
             weakened = try c.decode(Bool.self, forKey: .weakened)
-            kind = try c.decodeIfPresent(FrontierEncounters.Kind.self, forKey: .kind) ?? .campaign
+            // Legacy relief packs (pre-slice-4, no kind key) are
+            // the only weakened nodes ever written — campaign
+            // dens are never weakened — so weakened identifies
+            // them and they stay out of the Frostfront gate (r6).
+            kind = try c.decodeIfPresent(FrontierEncounters.Kind.self, forKey: .kind)
+                ?? (weakened ? .relief : .campaign)
             holdingName = try c.decodeIfPresent(String.self, forKey: .holdingName)
             role = try c.decodeIfPresent(String.self, forKey: .role)
             respawnAt = try c.decodeIfPresent(Date.self, forKey: .respawnAt)
@@ -212,6 +217,118 @@ final class LocalSim: ObservableObject {
         // no purchase path writes these.
         var unlockedBanners: [String] = []
         var equippedBanner: String? = nil
+
+        enum CodingKeys: String, CodingKey {
+            case resources, buildings, buildQueues, trainQueues, researchQueue, troops, research, commanders, pity, inventory, nodes, marches, reports, quests, questDay, welcomeClaimed, welcomeStart, lossesByLevel, reliefOfferedFor, lastSeenAt, onboardingStep, onboardingDone, cityName, actionPoints, apUpdatedAt, marchPrimaryId, marchSecondaryId, streakDays, lastLoginDay, bankedResources, bankReceipt, unlockedBanners, equippedBanner
+        }
+
+        init(resources: [String: ResourceState],
+                     buildings: [BuildingRec],
+                     buildQueues: [QueueRec],
+                     trainQueues: [QueueRec],
+                     researchQueue: QueueRec?,
+                     troops: [String: [String: Int]],
+                     research: [String],
+                     commanders: [Commander],
+                     pity: Int,
+                     inventory: [String: Int],
+                     nodes: [NodeRec],
+                     marches: [MarchRec],
+                     reports: [BattleReport],
+                     quests: [QuestRec],
+                     questDay: String,
+                     welcomeClaimed: [Int],
+                     welcomeStart: Date,
+                     lossesByLevel: [String: Int],
+                     reliefOfferedFor: [String],
+                     lastSeenAt: Date,
+                     onboardingStep: Int,
+                     onboardingDone: Bool,
+                     cityName: String,
+                     actionPoints: Int = ActionPoints.cap,
+                     apUpdatedAt: Date = Date(),
+                     marchPrimaryId: String? = nil,
+                     marchSecondaryId: String? = nil,
+                     streakDays: Int = 0,
+                     lastLoginDay: String? = nil,
+                     bankedResources: [String: Double] = [:],
+                     bankReceipt: OfflineBank.Receipt? = nil,
+                     unlockedBanners: [String] = [],
+                     equippedBanner: String? = nil) {
+            self.resources = resources
+            self.buildings = buildings
+            self.buildQueues = buildQueues
+            self.trainQueues = trainQueues
+            self.researchQueue = researchQueue
+            self.troops = troops
+            self.research = research
+            self.commanders = commanders
+            self.pity = pity
+            self.inventory = inventory
+            self.nodes = nodes
+            self.marches = marches
+            self.reports = reports
+            self.quests = quests
+            self.questDay = questDay
+            self.welcomeClaimed = welcomeClaimed
+            self.welcomeStart = welcomeStart
+            self.lossesByLevel = lossesByLevel
+            self.reliefOfferedFor = reliefOfferedFor
+            self.lastSeenAt = lastSeenAt
+            self.onboardingStep = onboardingStep
+            self.onboardingDone = onboardingDone
+            self.cityName = cityName
+            self.actionPoints = actionPoints
+            self.apUpdatedAt = apUpdatedAt
+            self.marchPrimaryId = marchPrimaryId
+            self.marchSecondaryId = marchSecondaryId
+            self.streakDays = streakDays
+            self.lastLoginDay = lastLoginDay
+            self.bankedResources = bankedResources
+            self.bankReceipt = bankReceipt
+            self.unlockedBanners = unlockedBanners
+            self.equippedBanner = equippedBanner
+        }
+
+        /// Migration decode: synthesized Codable throws on
+        /// missing keys despite property defaults, so every
+        /// post-v1 field decodes via decodeIfPresent.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        resources = try c.decode([String: LocalSim.ResourceState].self, forKey: .resources)
+        buildings = try c.decode([LocalSim.BuildingRec].self, forKey: .buildings)
+        buildQueues = try c.decode([LocalSim.QueueRec].self, forKey: .buildQueues)
+        trainQueues = try c.decode([LocalSim.QueueRec].self, forKey: .trainQueues)
+        researchQueue = try c.decodeIfPresent(LocalSim.QueueRec.self, forKey: .researchQueue)
+        troops = try c.decode([String: [String: Int]].self, forKey: .troops)
+        research = try c.decode([String].self, forKey: .research)
+        commanders = try c.decode([Commander].self, forKey: .commanders)
+        pity = try c.decode(Int.self, forKey: .pity)
+        inventory = try c.decode([String: Int].self, forKey: .inventory)
+        nodes = try c.decode([LocalSim.NodeRec].self, forKey: .nodes)
+        marches = try c.decode([LocalSim.MarchRec].self, forKey: .marches)
+        reports = try c.decode([BattleReport].self, forKey: .reports)
+        quests = try c.decode([LocalSim.QuestRec].self, forKey: .quests)
+        questDay = try c.decode(String.self, forKey: .questDay)
+        welcomeClaimed = try c.decode([Int].self, forKey: .welcomeClaimed)
+        welcomeStart = try c.decode(Date.self, forKey: .welcomeStart)
+        lossesByLevel = try c.decode([String: Int].self, forKey: .lossesByLevel)
+        reliefOfferedFor = try c.decode([String].self, forKey: .reliefOfferedFor)
+        lastSeenAt = try c.decode(Date.self, forKey: .lastSeenAt)
+        onboardingStep = try c.decode(Int.self, forKey: .onboardingStep)
+        onboardingDone = try c.decode(Bool.self, forKey: .onboardingDone)
+        cityName = try c.decode(String.self, forKey: .cityName)
+        actionPoints = try c.decodeIfPresent(Int.self, forKey: .actionPoints) ?? ActionPoints.cap
+        apUpdatedAt = try c.decodeIfPresent(Date.self, forKey: .apUpdatedAt) ?? Date()
+        marchPrimaryId = try c.decodeIfPresent(String.self, forKey: .marchPrimaryId)
+        marchSecondaryId = try c.decodeIfPresent(String.self, forKey: .marchSecondaryId)
+        streakDays = try c.decodeIfPresent(Int.self, forKey: .streakDays) ?? 0
+        lastLoginDay = try c.decodeIfPresent(String.self, forKey: .lastLoginDay)
+        bankedResources = try c.decodeIfPresent([String: Double].self, forKey: .bankedResources) ?? [:]
+        bankReceipt = try c.decodeIfPresent(OfflineBank.Receipt.self, forKey: .bankReceipt)
+        unlockedBanners = try c.decodeIfPresent([String].self, forKey: .unlockedBanners) ?? []
+        equippedBanner = try c.decodeIfPresent(String.self, forKey: .equippedBanner)
+    }
     }
 
     let config = GameConfig.bundled()
@@ -1939,59 +2056,3 @@ struct SeededRNG {
 
 private func n2(_ n: Int) -> String { "\(n)" }
 
-// MARK: - State migration decode (kingdom slice 5)
-
-/// Synthesized Codable throws on missing keys despite property
-/// defaults (the NodeRec lesson), so every field added after the
-/// first save format decodes via decodeIfPresent with its
-/// default. Pre-slice-5 saves load with no banners unlocked and
-/// plain walls; nothing already earned is taken back.
-extension LocalSim.State {
-    enum CodingKeys: String, CodingKey {
-        case resources, buildings, buildQueues, trainQueues, researchQueue
-        case troops, research, commanders, pity, inventory, nodes, marches
-        case reports, quests, questDay, welcomeClaimed, welcomeStart
-        case lossesByLevel, reliefOfferedFor, lastSeenAt
-        case onboardingStep, onboardingDone, cityName
-        case actionPoints, apUpdatedAt, marchPrimaryId, marchSecondaryId
-        case streakDays, lastLoginDay, bankedResources, bankReceipt
-        case unlockedBanners, equippedBanner
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        resources = try c.decode([String: LocalSim.ResourceState].self, forKey: .resources)
-        buildings = try c.decode([LocalSim.BuildingRec].self, forKey: .buildings)
-        buildQueues = try c.decode([LocalSim.QueueRec].self, forKey: .buildQueues)
-        trainQueues = try c.decode([LocalSim.QueueRec].self, forKey: .trainQueues)
-        researchQueue = try c.decodeIfPresent(LocalSim.QueueRec.self, forKey: .researchQueue)
-        troops = try c.decode([String: [String: Int]].self, forKey: .troops)
-        research = try c.decode([String].self, forKey: .research)
-        commanders = try c.decode([Commander].self, forKey: .commanders)
-        pity = try c.decode(Int.self, forKey: .pity)
-        inventory = try c.decode([String: Int].self, forKey: .inventory)
-        nodes = try c.decode([LocalSim.NodeRec].self, forKey: .nodes)
-        marches = try c.decode([LocalSim.MarchRec].self, forKey: .marches)
-        reports = try c.decode([BattleReport].self, forKey: .reports)
-        quests = try c.decode([LocalSim.QuestRec].self, forKey: .quests)
-        questDay = try c.decode(String.self, forKey: .questDay)
-        welcomeClaimed = try c.decode([Int].self, forKey: .welcomeClaimed)
-        welcomeStart = try c.decode(Date.self, forKey: .welcomeStart)
-        lossesByLevel = try c.decode([String: Int].self, forKey: .lossesByLevel)
-        reliefOfferedFor = try c.decode([String].self, forKey: .reliefOfferedFor)
-        lastSeenAt = try c.decode(Date.self, forKey: .lastSeenAt)
-        onboardingStep = try c.decode(Int.self, forKey: .onboardingStep)
-        onboardingDone = try c.decode(Bool.self, forKey: .onboardingDone)
-        cityName = try c.decode(String.self, forKey: .cityName)
-        actionPoints = try c.decodeIfPresent(Int.self, forKey: .actionPoints) ?? ActionPoints.cap
-        apUpdatedAt = try c.decodeIfPresent(Date.self, forKey: .apUpdatedAt) ?? Date()
-        marchPrimaryId = try c.decodeIfPresent(String.self, forKey: .marchPrimaryId)
-        marchSecondaryId = try c.decodeIfPresent(String.self, forKey: .marchSecondaryId)
-        streakDays = try c.decodeIfPresent(Int.self, forKey: .streakDays) ?? 0
-        lastLoginDay = try c.decodeIfPresent(String.self, forKey: .lastLoginDay)
-        bankedResources = try c.decodeIfPresent([String: Double].self, forKey: .bankedResources) ?? [:]
-        bankReceipt = try c.decodeIfPresent(OfflineBank.Receipt.self, forKey: .bankReceipt)
-        unlockedBanners = try c.decodeIfPresent([String].self, forKey: .unlockedBanners) ?? []
-        equippedBanner = try c.decodeIfPresent(String.self, forKey: .equippedBanner)
-    }
-}

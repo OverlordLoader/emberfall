@@ -2174,32 +2174,39 @@ struct WorldMapCanvas: View {
         case .thawWar: tint = "B9C4CC"    // cold slate mist
         default: tint = "CFC8B8"          // warm alliance haze
         }
-        // Gradient stops sample the pure feather profile: radius
-        // fraction r maps to depth 1-r, so the wash is clear at
-        // the diamond's edge and fullest at its centre.
         let stops: [Gradient.Stop] = [0.0, 0.4, 0.7, 0.9, 1.0].map { r in
             Gradient.Stop(color: Color(hex: tint)
                             .opacity(FogField.washOpacity(depth: 1 - r)),
                           location: CGFloat(r))
         }
-        // ELLIPTICAL gradient (r5 N1): the projected region is a
-        // 2:1 diamond; a circular RadialGradient reaches r=1 only
-        // at the E/W vertices and leaves ~15% alpha clipped hard
-        // at N/S — a straight diagram edge. Squash the context
-        // 2:1 (the vignette's trick) so r=1 on the WHOLE boundary
-        // and washOpacity(0)=0 everywhere on the line.
+        // TRUE-ZERO boundary (r6): draw the region's actual
+        // projected quad (non-square regions like thawWar are
+        // offset from their bbox diamond), squash 2:1, and end
+        // the gradient at the edge-midpoint distance
+        // (FogField.washEndRadiusFraction) so opacity is
+        // exactly 0 on every boundary point, not 6.2% at
+        // mid-edges. Corners lie beyond the gradient's last
+        // stop (washOpacity(0) = 0).
+        let corners = [
+            WorldMapGeometry.project(CGPoint(x: rect.minX, y: rect.minY)),
+            WorldMapGeometry.project(CGPoint(x: rect.maxX, y: rect.minY)),
+            WorldMapGeometry.project(CGPoint(x: rect.maxX, y: rect.maxY)),
+            WorldMapGeometry.project(CGPoint(x: rect.minX, y: rect.maxY)),
+        ].map { CGPoint(x: $0.x - bounds.minX, y: $0.y - bounds.minY) }
         return Canvas { context, size in
             context.scaleBy(x: 1, y: 0.5)
-            var diamond = Path()
-            diamond.move(to: CGPoint(x: size.width / 2, y: 0))
-            diamond.addLine(to: CGPoint(x: size.width, y: size.height))
-            diamond.addLine(to: CGPoint(x: size.width / 2, y: size.height * 2))
-            diamond.addLine(to: CGPoint(x: 0, y: size.height))
-            diamond.closeSubpath()
-            context.fill(diamond, with: .radialGradient(
+            var quad = Path()
+            quad.move(to: CGPoint(x: corners[0].x, y: corners[0].y * 2))
+            for c in corners.dropFirst() {
+                quad.addLine(to: CGPoint(x: c.x, y: c.y * 2))
+            }
+            quad.closeSubpath()
+            context.fill(quad, with: .radialGradient(
                 Gradient(stops: stops),
                 center: CGPoint(x: size.width / 2, y: size.height),
-                startRadius: 0, endRadius: size.width / 2))
+                startRadius: 0,
+                endRadius: size.width / 2
+                    * CGFloat(FogField.washEndRadiusFraction)))
         }
         .frame(width: bounds.width, height: bounds.height)
         .offset(x: bounds.minX, y: bounds.minY)
@@ -3232,8 +3239,13 @@ struct WorldMapCanvas: View {
                            width: size, height: size)
                 .frame(width: size, height: size)
                 if let holding = node.holdingName {
+                    // Counter-scale the plate (r6): fixed canvas
+                    // points are illegible at world zoom, so the
+                    // landmark name holds ~15 screen points.
                     Text(renewing ? "\(holding) · renewing" : holding)
-                        .font(.system(size: node.kind == .landmark ? 15 : 12, weight: .bold))
+                        .font(.system(size: min(64, (node.kind == .landmark ? 15 : 12)
+                                                / max(zoomScale, 0.2)),
+                                      weight: .bold))
                         .foregroundColor(.white)
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Color(hex: "1F1812").opacity(0.82))

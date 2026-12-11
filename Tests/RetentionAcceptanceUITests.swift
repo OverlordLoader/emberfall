@@ -311,15 +311,22 @@ final class RetentionAcceptanceUITests: XCTestCase {
         // ScrollView, CI run 48362163726). Tap Increment by identifier.
         let increment = app.buttons["march-infantry-Increment"]
         XCTAssertTrue(increment.waitForExistence(timeout: 5))
-        increment.tap()
-        increment.tap()
+        // r6: one of two taps can miss on the taller composer
+        // (reward line shifted rows; "Your formation" passed at
+        // x1). Tap until the formation reads x2, bounded.
+        for _ in 0..<4 {
+            if app.staticTexts["×2 Ashguard"].exists { break }
+            increment.tap()
+            _ = app.staticTexts["Your formation"].waitForExistence(timeout: 2)
+        }
         // The formation preview appears once troops are picked: the
         // army as soldiers, with the real count label. The row's
         // identifier propagates to its children, so the row is not an
         // Other element — assert the header + count label instead
         // (CI run 48420922600).
         XCTAssertTrue(app.staticTexts["Your formation"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["×2 Ashguard"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["×2 Ashguard"].waitForExistence(timeout: 5),
+                      "formation label missing; formation header exists: \(app.staticTexts["Your formation"].exists)")
         app.buttons["march-go"].tap()
         XCTAssertFalse(app.buttons["march-go"].waitForExistence(timeout: 3))
         // AP 100 -> 90, now in the top band badge (§5.4: no AP rail).

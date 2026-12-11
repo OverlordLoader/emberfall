@@ -839,7 +839,7 @@ struct MarchSheet: View {
                             .accessibilityIdentifier("march-reward-line")
                         // MATCH 3: the counter, stated before the player commits.
                         let counter = TroopCounters.weakAgainst(dominant)
-                        Text("This den fields mostly \(theme.troop(dominant).name) — \(theme.troop(counter).name) are strong against them.")
+                        Text("This pack fields mostly \(theme.troop(dominant).name) — \(theme.troop(counter).name) are strong against them.")
                             .font(.caption).foregroundColor(theme.gold)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)

@@ -32,7 +32,8 @@ CAPTURE_NAMES = ["city-hud", "city-hud-expanded", "city-build-mode",
                  "stage-side-by-side", "terrain-ab", "troop-formation",
                  "welcome-back-bank", "city-bank-chip",
                  "city-at-rest", "world-zoom", "city-build",
-                 "frontier-landmark", "frontier-map"]
+                 "frontier-landmark", "frontier-map",
+                 "cosmetic-banners", "cosmetic-equipped", "cosmetic-walls"]
 
 
 def png_content_bbox(path):
@@ -258,13 +259,7 @@ def main():
     project = prepare_project()
     evidence = ROOT / "simulator-output"
     evidence.mkdir(exist_ok=True)
-    # Head-matched provenance (r5 N10): every retention capture
-    # set names the exact head it was taken at.
     import os
-    (evidence / "retention-evidence.json").write_text(json.dumps({
-        "revision": os.environ.get("HEAD_SHA") or os.environ.get("GITHUB_SHA", "local"),
-        "captures": CAPTURE_NAMES,
-    }, indent=2), encoding="utf-8")
     device = pick_device()
     device_id = device["udid"]
     booted_here = device["state"] != "Booted"
@@ -298,6 +293,28 @@ def main():
                 "--path", str(evidence / "RetentionAcceptance.xcresult"),
                 "--output-path", str(evidence / "retention-screenshots"),
             ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=60)
+            # Manifest AFTER export, from what actually landed
+            # (r6: the pre-suite intent list claimed captures
+            # that never existed in the run).
+            found = []
+            manifest = evidence / "retention-screenshots" / "manifest.json"
+            if manifest.exists():
+                try:
+                    for group in json.loads(manifest.read_text()):
+                        for att in group.get("attachments", []):
+                            human = att.get("suggestedHumanReadableName", "")
+                            for name in CAPTURE_NAMES:
+                                if (human == f"{name}.png" or
+                                        (human.startswith(f"{name}_0_")
+                                         and human.endswith(".png"))):
+                                    found.append(name)
+                except (ValueError, OSError):
+                    found = []
+            (evidence / "retention-evidence.json").write_text(json.dumps({
+                "revision": os.environ.get("HEAD_SHA") or os.environ.get("GITHUB_SHA", "local"),
+                "captures": sorted(set(found)),
+                "missing": [n for n in CAPTURE_NAMES if n not in found],
+            }, indent=2), encoding="utf-8")
             if result is None:
                 raise RuntimeError("retention suite timed out at 900s")
             if result.returncode == 0:

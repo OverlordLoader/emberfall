@@ -748,10 +748,14 @@ struct OfflineSimulationTests {
                "Rimehold is the frontier landmark")
         expect(FrontierEncounters.respawnSeconds(kind: .campaign, holdingId: "node-0") == nil,
                "campaign dens never respawn")
-        expect(FrontierEncounters.tomeReward(kind: .landmark, role: "combat").primary == 20,
+        expect(FrontierEncounters.tomeReward(kind: .landmark, role: "combat").primary == 6,
                "landmark pays 20 primary tomes")
-        expect(FrontierEncounters.tomeReward(kind: .renewable, role: "materials").primary == 15,
-               "materials holding pays 15 primary tomes")
+        expect(FrontierEncounters.tomeReward(kind: .renewable, role: "materials").primary == 5,
+               "materials holding pays 5 primary tomes (r6 retune)")
+        // Stated target: 295-tome tree over ~2 weeks, never a day.
+        expect(FrontierEncounters.maxDailyPrimaryTomes <= 40
+                && FrontierEncounters.maxDailyPrimaryTomes >= 30,
+               "perfect-rotation holding tomes/day is 37 (295 tree in 8+ days at ceiling)")
         expect(FrontierEncounters.resourceLoot(kind: .renewable, role: "supply", amount: 300)["food"] == 300,
                "supply holding pays double food")
         // Pre-slice-4 node JSON (no kind/respawn keys) still decodes.
@@ -786,8 +790,8 @@ struct OfflineSimulationTests {
         frontier.tick()
         var hollow = frontier.state.nodes.first { $0.id == "holding-tomekeeper" }!
         expect(frontier.state.reports[0].outcome == "victory", "materials holding falls")
-        expect(frontier.state.inventory["tome_mira"] == 15,
-               "materials holding pays 15 tomes to the lead warden")
+        expect(frontier.state.inventory["tome_mira"] == 5,
+               "materials holding pays 5 tomes to the lead warden")
         expect(hollow.defeated && hollow.respawnAt != nil,
                "defeated holding schedules its renewal")
         expect(frontier.state.reports[0].nodeId == "holding-tomekeeper"
@@ -839,6 +843,12 @@ struct OfflineSimulationTests {
                 $0.nodes[i].defeated = true
                 $0.nodes[i].campaignCleared = true
             }
+            // An undefeated relief pack stands in the fixture
+            // (r6 D16: the exclusion claim needs one present).
+            $0.nodes.append(LocalSim.NodeRec(
+                id: "relief-fixture", x: 15, y: 9, level: 1,
+                name: "Weakened pack", amount: 40,
+                defeated: false, weakened: true, kind: .relief))
         }
         let counts = gate.campaignCounts()
         expect(counts.cleared == counts.total && counts.total > 0,
@@ -1286,6 +1296,37 @@ struct OfflineSimulationTests {
                 && FogField.vignetteOpacity(radius: 1) > 0.5
                 && FogField.vignetteOpacity(radius: 0.9) > FogField.vignetteOpacity(radius: 0.75),
                "world-edge vignette clear in the middle, deep at the edge")
+
+        // Legacy relief migration (r6 D3): a pre-slice-4 node
+        // with weakened=true and no kind key decodes as relief
+        // and stays out of the Frostfront denominator.
+        var legacyNodeJSON = try JSONSerialization.jsonObject(
+            with: EmberJSON.encoder.encode(LocalSim.freshState(now: now))) as! [String: Any]
+        var legacyNodes = legacyNodeJSON["nodes"] as! [[String: Any]]
+        for i in legacyNodes.indices {
+            legacyNodes[i].removeValue(forKey: "kind")
+            legacyNodes[i].removeValue(forKey: "holdingName")
+            legacyNodes[i].removeValue(forKey: "role")
+            legacyNodes[i].removeValue(forKey: "respawnAt")
+            legacyNodes[i].removeValue(forKey: "generation")
+            legacyNodes[i].removeValue(forKey: "campaignCleared")
+        }
+        legacyNodes.append(["id": "legacy-relief", "x": 15, "y": 9, "level": 1,
+                            "name": "Weakened pack", "amount": 40,
+                            "defeated": false, "weakened": true])
+        legacyNodeJSON["nodes"] = legacyNodes
+        let legacyNodeURL = root.appendingPathComponent(UUID().uuidString + ".json")
+        try JSONSerialization.data(withJSONObject: legacyNodeJSON).write(to: legacyNodeURL)
+        let legacySim = LocalSim(saveURL: legacyNodeURL, startTimer: false, clock: { now })
+        expect(legacySim.state.nodes.first { $0.id == "legacy-relief" }?.kind == .relief,
+               "legacy weakened pack migrates as relief, not campaign")
+        let legacyCounts = legacySim.campaignCounts()
+        expect(legacyCounts.total == legacySim.state.nodes.filter { $0.kind == .campaign }.count,
+               "legacy relief excluded from Frostfront denominator")
+        // Fog boundary true zero (r6): edge midpoint depth is 0.
+        let midR = (0.5).squareRoot() / FogField.washEndRadiusFraction
+        expect(FogField.washOpacity(depth: 1 - midR) == 0,
+               "fog wash opacity is exactly zero at boundary midpoints")
 
         // Kingdom slice 5: earned banner loop. Daily milestone
         // grants, equip only when unlocked, persists relaunch,

@@ -29,6 +29,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          # Build the reviewable head tree, not refs/pull/N/merge
+          # (r6 D2): evidence revision must name the compiled tree.
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Exercise the real offline simulation
         run: bash scripts/test-offline.sh

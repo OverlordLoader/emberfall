@@ -307,16 +307,16 @@ enum FrontierEncounters {
     static let holdings: [Holding] = [
         Holding(id: "holding-rimehold", name: "Rimehold", role: "combat",
                 kind: .landmark, x: 21, y: 3, level: 5, amount: 600,
-                respawnSeconds: 4 * 3600),
+                respawnSeconds: 12 * 3600),
         Holding(id: "holding-tomekeeper", name: "Tomekeeper's Hollow", role: "materials",
                 kind: .renewable, x: 17, y: 7, level: 3, amount: 240,
-                respawnSeconds: 2 * 3600),
+                respawnSeconds: 12 * 3600),
         Holding(id: "holding-hollowmere", name: "Hollowmere Camp", role: "supply",
                 kind: .renewable, x: 13, y: 4, level: 2, amount: 300,
-                respawnSeconds: 2 * 3600),
+                respawnSeconds: 8 * 3600),
         Holding(id: "holding-galebreak", name: "Galebreak Watch", role: "combat",
                 kind: .renewable, x: 19, y: 12, level: 4, amount: 360,
-                respawnSeconds: 3 * 3600),
+                respawnSeconds: 12 * 3600),
     ]
 
     static func holding(id: String) -> Holding? {
@@ -333,19 +333,32 @@ enum FrontierEncounters {
         }
     }
 
-    /// Tome reward for a victory, by encounter kind/role. The
-    /// campaign baseline (10 primary / 5 secondary, slice 1) is
-    /// unchanged; holdings pay more because they are the
-    /// repeatable source and cost the same 10 AP. At AP regen
-    /// (12/hour, 10 per march) a materials holding sustains
-    /// ~18 primary tomes/hour — a full skill tree (295) is a
-    /// long-term goal, not a wall.
+    /// Tome reward for a victory, by encounter kind/role.
+    /// TARGET (r6 retune, stated): one full skill tree is 295
+    /// primary tomes; campaign dens pay ~120 lifetime. The
+    /// renewable source must sustain the remaining ~175 over
+    /// roughly TWO WEEKS of daily play — not maxed in a day
+    /// (r6: old rates yielded ~400/day AP-capped), not a wall.
+    /// Cooldown capacity/day: Rimehold 2x6 + Tomekeeper 2x5 +
+    /// Hollowmere 3x3 + Galebreak 2x3 = 37 primary tomes at
+    /// perfect 24h rotation; a two-session day lands ~18-22,
+    /// so the tree completes in ~9-14 days of holding play.
+    /// AP (28 marches/day max) never binds before cooldowns.
     static func tomeReward(kind: Kind, role: String?) -> (primary: Int, secondary: Int) {
         switch kind {
         case .campaign, .relief: return (10, 5)
-        case .landmark: return (20, 10)
+        case .landmark: return (6, 3)
         case .renewable:
-            return role == "materials" ? (15, 8) : (10, 5)
+            return role == "materials" ? (5, 3) : (3, 2)
+        }
+    }
+
+    /// Perfect-rotation primary tomes/day from holdings —
+    /// the falsifiable ceiling behind the target above.
+    static var maxDailyPrimaryTomes: Double {
+        holdings.reduce(0) { sum, h in
+            sum + (86400 / h.respawnSeconds)
+                * Double(tomeReward(kind: h.kind, role: h.role).primary)
         }
     }
 
@@ -358,7 +371,8 @@ enum FrontierEncounters {
         case .landmark:
             return ["wood": per, "food": per, "gold": amount / 3]
         case .renewable where role == "supply":
-            return ["wood": amount, "food": amount]
+            // 1.5x a comparable den, not 5x (r6): amount/2 each.
+            return ["wood": per, "food": per]
         default:
             return ["wood": per, "food": per]
         }
@@ -841,6 +855,15 @@ enum FogField {
     /// (0 at the boundary, 1 at the centre): zero AT the line so
     /// there is no hard diamond edge, rising smoothly inward. The
     /// renderer samples this as gradient stops.
+    /// Gradient end radius as a fraction of the diamond's
+    /// half-width (squashed space): the boundary EDGE MIDPOINT
+    /// sits at sqrt(1/2) of the vertex distance (r6 — chords,
+    /// not arcs), so ending the gradient there makes wash
+    /// opacity exactly zero on the WHOLE boundary, midpoints
+    /// included; vertices lie beyond the gradient (last stop
+    /// is washOpacity(0)=0).
+    static let washEndRadiusFraction = (0.5).squareRoot()
+
     static func washOpacity(depth: Double) -> Double {
         let d = min(1, max(0, depth))
         return 0.30 * d * d * (3 - 2 * d) // smoothstep
