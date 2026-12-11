@@ -243,7 +243,9 @@ final class RetentionAcceptanceUITests: XCTestCase {
     /// Kingdom slice 4: the frontier landmark is on the map with
     /// its name, and its composer states kind, reward and renewal
     /// before the player commits AP.
-    func testFrontierLandmark() {
+    // Sorts early with pinned framings: frontier captures must
+    // land inside the 900s budget (r5 N9 lesson applied).
+    func testAFrontierLandmark() {
         continueAfterFailure = false
         let app = launchApp(["--emberfall-acceptance", "--show-worldmap", "--show-frontier"])
         XCTAssertTrue(app.navigationBars["Attack"].waitForExistence(timeout: 15),
