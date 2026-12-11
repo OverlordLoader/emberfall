@@ -1359,14 +1359,14 @@ struct OfflineSimulationTests {
                 && relaunched.state.equippedBanner == nil,
                "plain walls equip back")
         // Migration: strip slice-5 keys from an encoded save.
-        var legacyJSON = try JSONSerialization.jsonObject(
+        var legacyCosmeticJSON = try JSONSerialization.jsonObject(
             with: EmberJSON.encoder.encode(LocalSim.freshState(now: now))) as! [String: Any]
-        legacyJSON.removeValue(forKey: "unlockedBanners")
-        legacyJSON.removeValue(forKey: "equippedBanner")
-        legacyJSON.removeValue(forKey: "bankedResources")
-        let legacyURL = root.appendingPathComponent(UUID().uuidString + ".json")
-        try JSONSerialization.data(withJSONObject: legacyJSON).write(to: legacyURL)
-        let migrated = LocalSim(saveURL: legacyURL, startTimer: false, clock: { now })
+        legacyCosmeticJSON.removeValue(forKey: "unlockedBanners")
+        legacyCosmeticJSON.removeValue(forKey: "equippedBanner")
+        legacyCosmeticJSON.removeValue(forKey: "bankedResources")
+        let legacyCosmeticURL = root.appendingPathComponent(UUID().uuidString + ".json")
+        try JSONSerialization.data(withJSONObject: legacyCosmeticJSON).write(to: legacyCosmeticURL)
+        let migrated = LocalSim(saveURL: legacyCosmeticURL, startTimer: false, clock: { now })
         expect(migrated.persistenceError == nil
                 && migrated.state.unlockedBanners.isEmpty
                 && migrated.state.equippedBanner == nil,
