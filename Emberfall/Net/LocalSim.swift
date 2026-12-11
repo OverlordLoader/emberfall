@@ -1074,6 +1074,24 @@ final class LocalSim: ObservableObject {
     /// test: busy queues, levelled commanders, troops, a march out, full AP.
     /// Only runs on a fresh realm so it never overwrites real progress.
     func seedAcceptance(completionInSeconds: Double? = nil) {
+        // Completion lab: the suite reuses one simulator, so earlier
+        // tests already seeded the realm and the fresh-realm guard
+        // below would skip re-seeding — the walls would never land
+        // during this launch (CI 48775868678/48782418863). Force
+        // just the completion queue on the existing seeded realm.
+        if let completionInSeconds,
+           state.buildings.contains(where: { $0.id == "acc-walls" }) {
+            let now = clock()
+            if let i = state.buildings.firstIndex(where: { $0.id == "acc-walls" }) {
+                state.buildings[i].state = "building"
+            }
+            state.buildQueues = [QueueRec(id: "acc-build", kind: "build", refId: "acc-walls",
+                                          label: "Stone Walls → Lv 3", extra: "walls:3",
+                                          startsAt: now,
+                                          endsAt: now.addingTimeInterval(completionInSeconds))]
+            save(); objectWillChange.send()
+            return
+        }
         guard state.commanders.isEmpty, state.buildings.count <= 1 else { return }
         let now = clock()
         for kind in ResourceKind.allCases {
