@@ -756,8 +756,8 @@ struct OfflineSimulationTests {
         expect(FrontierEncounters.maxDailyPrimaryTomes <= 40
                 && FrontierEncounters.maxDailyPrimaryTomes >= 30,
                "perfect-rotation holding tomes/day is 37 (295 tree in 8+ days at ceiling)")
-        expect(FrontierEncounters.resourceLoot(kind: .renewable, role: "supply", amount: 300)["food"] == 300,
-               "supply holding pays double food")
+        expect(FrontierEncounters.resourceLoot(kind: .renewable, role: "supply", amount: 300)["food"] == 150,
+               "supply holding pays amount/2 food (r6: was 5x a den)")
         // Pre-slice-4 node JSON (no kind/respawn keys) still decodes.
         let legacyNode = try EmberJSON.decoder.decode(
             LocalSim.NodeRec.self,
