@@ -1999,12 +1999,18 @@ struct WorldMapCanvas: View {
     /// lintel, dark doorway grounded at the gate).
     private var gatehouse: some View {
         let gate = WorldMapGeometry.project(CGPoint(x: 64, y: 72))
-        if let name = ThemePack.active.worldProp("gatehouseSouth"), UIImage(named: name) != nil {
-            Image(name).resizable()
-                .frame(width: 128, height: 96)
-                .offset(x: gate.x - 64, y: gate.y - 58)
-        } else {
-            gatehousePlaceholder
+        // Group: the two branches are different concrete View
+        // types, so a bare if/else cannot unify them under
+        // `some View` — the Group's view builder produces one
+        // _ConditionalContent type.
+        return Group {
+            if let name = ThemePack.active.worldProp("gatehouseSouth"), UIImage(named: name) != nil {
+                Image(name).resizable()
+                    .frame(width: 128, height: 96)
+                    .offset(x: gate.x - 64, y: gate.y - 58)
+            } else {
+                gatehousePlaceholder
+            }
         }
     }
 
