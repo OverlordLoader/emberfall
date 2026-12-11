@@ -148,6 +148,178 @@ private func wobbledCellEllipse(at cell: CGPoint, radiusX: CGFloat, radiusY: CGF
     return smoothClosedPath(pts)
 }
 
+/// Procedural ground grain (world-zoom lane): a seamless 1024x1024
+/// tile of fBm value noise mapped to the field's olive ramp, with
+/// per-channel grain and dirt/dark speckles, generated once at
+/// first use, repeated into a 4096x2048 canvas-aspect image with
+/// the radial fade toward the frost north-east baked into its
+/// alpha — one plain image layer, no per-frame mask or tiling.
+///
+/// Why: the measured defect was a flat field (200x200px patch:
+/// std 0.95, 63 colours vs concept 34.6 / 17,189). Tier A canvas
+/// marks (~80/chunk) only reached std ~1.2 / ~200 colours — at
+/// ~1% ground coverage they cannot texture a field, however many
+/// families they have. Shipped kingdom games texture ground with
+/// a repeating painted tile (Tiles Survive: scalloped tonal
+/// patchwork + specks); this is that tile, generated in code so
+/// it is deterministic and needs no art dependency. Prototype
+/// measured std 9-15 / 11k-15k colours per open-field patch.
+enum GroundGrain {
+    static let tileSize = 1024
+    static let image: UIImage = makeImage()
+
+    private struct SplitMix64 {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E3779B97F4A7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+            return z ^ (z >> 31)
+        }
+        mutating func unit() -> Double { Double(next() >> 11) / Double(1 << 53) }
+    }
+
+    private static func makeImage() -> UIImage {
+        let s = tileSize
+        var rng = SplitMix64(state: 61)
+        // Value-noise lattices, wrapped for seamless tiling.
+        let octaves: [(cells: Int, weight: Double)] = [(5, 0.40), (11, 0.27), (23, 0.19), (47, 0.14)]
+        var lattices: [[Double]] = []
+        for oct in octaves {
+            lattices.append((0..<(oct.cells * oct.cells)).map { _ in rng.unit() })
+        }
+        func sample(_ lattice: [Double], cells: Int, x: Double, y: Double) -> Double {
+            let gx = x / Double(s) * Double(cells)
+            let gy = y / Double(s) * Double(cells)
+            let x0 = Int(gx.rounded(.down)) % cells
+            let y0 = Int(gy.rounded(.down)) % cells
+            let x1 = (x0 + 1) % cells
+            let y1 = (y0 + 1) % cells
+            var fx = gx - gx.rounded(.down)
+            var fy = gy - gy.rounded(.down)
+            fx = fx * fx * (3 - 2 * fx)
+            fy = fy * fy * (3 - 2 * fy)
+            let top = lattice[y0 * cells + x0] * (1 - fx) + lattice[y0 * cells + x1] * fx
+            let bot = lattice[y1 * cells + x0] * (1 - fx) + lattice[y1 * cells + x1] * fx
+            return top * (1 - fy) + bot * fy
+        }
+        // Palette ramp: dark moss -> field olive -> dry light.
+        let dark = (67.0, 82.0, 47.0)
+        let mid = (114.0, 128.0, 68.0)
+        let light = (168.0, 180.0, 104.0)
+        var px = [UInt8](repeating: 255, count: s * s * 4)
+        // First pass: noise range for normalisation.
+        var noise = [Double](repeating: 0, count: s * s)
+        var lo = Double.greatestFiniteMagnitude
+        var hi = -Double.greatestFiniteMagnitude
+        for y in 0..<s {
+            for x in 0..<s {
+                var n = 0.0
+                for (i, oct) in octaves.enumerated() {
+                    n += oct.weight * sample(lattices[i], cells: oct.cells, x: Double(x), y: Double(y))
+                }
+                noise[y * s + x] = n
+                if n < lo { lo = n }
+                if n > hi { hi = n }
+            }
+        }
+        let span = max(hi - lo, 0.0001)
+        for i in 0..<(s * s) {
+            let n = (noise[i] - lo) / span
+            let r: Double, g: Double, b: Double
+            if n < 0.5 {
+                let t = n * 2
+                r = dark.0 + (mid.0 - dark.0) * t
+                g = dark.1 + (mid.1 - dark.1) * t
+                b = dark.2 + (mid.2 - dark.2) * t
+            } else {
+                let t = (n - 0.5) * 2
+                r = mid.0 + (light.0 - mid.0) * t
+                g = mid.1 + (light.1 - mid.1) * t
+                b = mid.2 + (light.2 - mid.2) * t
+            }
+            px[i * 4] = UInt8(min(255, max(0, r + (rng.unit() - 0.5) * 16)))
+            px[i * 4 + 1] = UInt8(min(255, max(0, g + (rng.unit() - 0.5) * 16)))
+            px[i * 4 + 2] = UInt8(min(255, max(0, b + (rng.unit() - 0.5) * 16)))
+            px[i * 4 + 3] = 255
+        }
+        // Dirt / dark-moss speckles, wrapped.
+        for _ in 0..<2600 {
+            let cx = Int(rng.unit() * Double(s))
+            let cy = Int(rng.unit() * Double(s))
+            let rad = 2 + Int(rng.unit() * 5)
+            let dirt = rng.unit() < 0.6
+            let c = dirt ? (169.0, 126.0, 82.0) : (94.0, 110.0, 70.0)
+            let a = 0.22 + rng.unit() * 0.3
+            for dy in -rad...rad {
+                for dx in -rad...rad where dx * dx + dy * dy <= rad * rad {
+                    let xx = (cx + dx + s) % s
+                    let yy = (cy + dy + s) % s
+                    let i = (yy * s + xx) * 4
+                    px[i] = UInt8(Double(px[i]) * (1 - a) + c.0 * a)
+                    px[i + 1] = UInt8(Double(px[i + 1]) * (1 - a) + c.1 * a)
+                    px[i + 2] = UInt8(Double(px[i + 2]) * (1 - a) + c.2 * a)
+                }
+            }
+        }
+        let tileCtx = CGContext(data: &px, width: s, height: s, bitsPerComponent: 8,
+                                bytesPerRow: s * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        guard let tile = tileCtx?.makeImage() else { return UIImage() }
+        // Repeat the tile into a canvas-aspect image (4096x2048,
+        // 2 canvas pt per pixel) and bake the radial fade: full
+        // texture across the temperate field the camera frames,
+        // fading out toward the frost north-east so olive grain
+        // never sits on snow. Centre = district (canvas 4096,2048
+        // -> image 2048,1024); fade 2232 -> 3600 canvas pt.
+        let w = 4096, h = 2048
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return UIImage(cgImage: tile, scale: 1, orientation: .up) }
+        for ty in 0..<2 {
+            for tx in 0..<4 {
+                ctx.draw(tile, in: CGRect(x: tx * s, y: ty * s, width: s, height: s))
+            }
+        }
+        ctx.setBlendMode(.destinationIn)
+        let fade = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                              colors: [UIColor.black.cgColor,
+                                       UIColor.black.cgColor,
+                                       UIColor.clear.cgColor] as CFArray,
+                              locations: [0, 0.62, 1])
+        if let fade {
+            ctx.drawRadialGradient(fade, startCenter: CGPoint(x: 2048, y: 1024), startRadius: 0,
+                                   endCenter: CGPoint(x: 2048, y: 1024), endRadius: 1800,
+                                   options: [.drawsAfterEndLocation])
+        }
+        if let cg = ctx.makeImage() {
+            return UIImage(cgImage: cg, scale: 1, orientation: .up)
+        }
+        return UIImage(cgImage: tile, scale: 1, orientation: .up)
+    }
+}
+
+/// A static subtree wrapper: SwiftUI skips re-evaluating the content
+/// while the key is unchanged. The canvas body re-evaluates on every
+/// camera-animation frame (zoomScale changes), and diffing ~500
+/// static views per frame in the simulator's software renderer
+/// stretched preset animations to seconds and failed the render
+/// gates (CI 48737659745 / 48742729132). Layers wrapped here are
+/// verified input-free (static geometry + art) or keyed on the one
+/// input they read.
+struct KeyedStaticLayer<Key: Equatable, Content: View>: View, Equatable {
+    let key: Key
+    let content: Content
+    init(key: Key, @ViewBuilder content: () -> Content) {
+        self.key = key
+        self.content = content()
+    }
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.key == rhs.key }
+    var body: some View { content }
+}
+
 /// A pending City-tab action, set by the World Map tab's bottom bar
 /// and consumed once by CityView (MAP-SPEC §5: the world map and the
 /// kingdom are two views of one game — the bar works on both).
@@ -774,22 +946,21 @@ struct WorldMapCanvas: View {
         ZStack(alignment: .topLeading) {
             // The terrain field (material, water, roads) as Path views
             // first, then the detail Canvas over it.
-            terrainFieldLayer.accessibilityHidden(true)
+            KeyedStaticLayer(key: 0) { terrainFieldLayer }.equatable().accessibilityHidden(true)
             terrainLayer.accessibilityHidden(true)
             // Art wiring (Gap 2): the north-edge backdrop — sky +
             // mountains + clouds — above the terrain, below the
             // objects, so the den outposts sit IN FRONT of the
             // mountains.
-            northBackdrop.accessibilityHidden(true)
+            KeyedStaticLayer(key: 0) { northBackdrop }.equatable().accessibilityHidden(true)
             // Round 4: the locked-region wash + outline sits UNDER
             // the world objects (it used to paint black plates OVER
             // the sprites). The region name labels are MapView
             // siblings, not canvas children.
-            regionLabelsLayer.accessibilityHidden(true)
-            districtBase.accessibilityHidden(true)
+            KeyedStaticLayer(key: 0) { regionLabelsLayer }.equatable().accessibilityHidden(true)
+            KeyedStaticLayer(key: 0) { districtBase }.equatable().accessibilityHidden(true)
             worldObjectsLayer
-            districtFront.accessibilityHidden(true)
-            // Buildings whose footprint intersects the near wall ring
+            KeyedStaticLayer(key: 0) { districtFront }.equatable().accessibilityHidden(true)            // Buildings whose footprint intersects the near wall ring
             // (goldmint, farm) render here, after the wall, so the
             // wall does not bisect them — they read as complete
             // objects against the wall's outer face.
@@ -1066,6 +1237,13 @@ struct WorldMapCanvas: View {
             ForEach(Array(Self.cachedMaterialOps.enumerated()), id: \.offset) { _, op in
                 terrainOpView(op)
             }
+            // Ground grain over the material base, under water and
+            // roads (world-zoom lane — see GroundGrain; the radial
+            // fade toward the frost is baked into the image alpha).
+            Image(uiImage: GroundGrain.image)
+                .resizable()
+                .frame(width: WorldMapGeometry.width, height: WorldMapGeometry.projectedHeight)
+                .allowsHitTesting(false)
             ForEach(Array(Self.cachedRiverOps.enumerated()), id: \.offset) { _, op in
                 terrainOpView(op)
             }
@@ -2397,24 +2575,24 @@ struct WorldMapCanvas: View {
         let scatterSpecs: [(rect: CGRect, count: Int, kinds: [ScatterKind], ring: Bool)] = [
             (WorldMapGeometry.frostDens, 12, [.pine, .snowRock], true),
             (WorldMapGeometry.frostfront, 12, [.pine, .snowRock], false),
-            (WorldMapGeometry.alliance, 22, [.oak, .blossom, .bush, .basalt], false),
+            (WorldMapGeometry.alliance, 22, [.oak, .oak, .blossom, .bush, .basalt], false),
             (WorldMapGeometry.thawWar, 12, [.burnt, .basalt], false),
             (CGRect(x: 72, y: 48, width: 8, height: 24), 22, [.bush, .grass, .basalt], false),
-            (CGRect(x: 8, y: 8, width: 40, height: 24), 24, [.oak, .bush, .basalt], false),
+            (CGRect(x: 8, y: 8, width: 40, height: 24), 24, [.oak, .oak, .bush, .basalt], false),
             // World-wide wilds scatter: the World zoom must show trees
             // in every direction, not just around the district (CI
             // 48505294011). Sparse, clear of the district and the
             // road lines.
-            (CGRect(x: 8, y: 48, width: 40, height: 48), 26, [.oak, .bush, .basalt], false),
-            (CGRect(x: 40, y: 96, width: 48, height: 24), 24, [.oak, .bush, .grass, .basalt], false),
-            (CGRect(x: 100, y: 48, width: 20, height: 40), 24, [.oak, .bush, .basalt], false),
-            (CGRect(x: 8, y: 96, width: 32, height: 32), 22, [.oak, .bush, .grass, .basalt], false),
-            (CGRect(x: 72, y: 108, width: 40, height: 20), 22, [.oak, .blossom, .bush, .basalt], false),
-            (CGRect(x: 104, y: 64, width: 24, height: 24), 22, [.oak, .bush, .grass, .basalt], false),
-            (CGRect(x: 48, y: 8, width: 52, height: 24), 24, [.oak, .bush, .basalt], false),
-            (CGRect(x: 40, y: 76, width: 16, height: 20), 24, [.oak, .bush, .basalt], false),
-            (CGRect(x: 8, y: 32, width: 32, height: 16), 24, [.oak, .bush, .basalt], false),
-            (CGRect(x: 88, y: 108, width: 28, height: 20), 24, [.oak, .bush, .grass, .basalt], false),
+            (CGRect(x: 8, y: 48, width: 40, height: 48), 26, [.oak, .oak, .bush, .basalt], false),
+            (CGRect(x: 40, y: 96, width: 48, height: 24), 24, [.oak, .oak, .bush, .grass, .basalt], false),
+            (CGRect(x: 100, y: 48, width: 20, height: 40), 24, [.oak, .oak, .bush, .basalt], false),
+            (CGRect(x: 8, y: 96, width: 32, height: 32), 22, [.oak, .oak, .bush, .grass, .basalt], false),
+            (CGRect(x: 72, y: 108, width: 40, height: 20), 22, [.oak, .oak, .blossom, .bush, .basalt], false),
+            (CGRect(x: 104, y: 64, width: 24, height: 24), 22, [.oak, .oak, .bush, .grass, .basalt], false),
+            (CGRect(x: 48, y: 8, width: 52, height: 24), 24, [.oak, .oak, .bush, .basalt], false),
+            (CGRect(x: 40, y: 76, width: 16, height: 20), 24, [.oak, .oak, .bush, .basalt], false),
+            (CGRect(x: 8, y: 32, width: 32, height: 16), 24, [.oak, .oak, .bush, .basalt], false),
+            (CGRect(x: 88, y: 108, width: 28, height: 20), 24, [.oak, .oak, .bush, .grass, .basalt], false),
         ]
         for (si, spec) in scatterSpecs.enumerated() {
             let pts = spec.ring ? scatterRingPoints(in: spec.rect, count: spec.count, kinds: spec.kinds)
@@ -2468,15 +2646,17 @@ struct WorldMapCanvas: View {
                 switch obj.kind {
                 case .scatter(let kind, let point):
                     if cull.contains(CGPoint(x: obj.groundX, y: obj.groundY)) {
-                        scatterProp(kind, at: point, wild: true)
-                            .accessibilityHidden(true)
+                        KeyedStaticLayer(key: showTerrainAccents) {
+                            scatterProp(kind, at: point, wild: true)
+                        }.equatable().accessibilityHidden(true)
                     }
                 case .district(let d):
                     if let b = d.building {
                         buildingView(b.view, ground: b.ground, size: b.size)
                     } else if let pr = d.prop {
-                        scatterProp(pr.kind, at: pr.point)
-                            .accessibilityHidden(true)
+                        KeyedStaticLayer(key: showTerrainAccents) {
+                            scatterProp(pr.kind, at: pr.point)
+                        }.equatable().accessibilityHidden(true)
                     }
                 case .resource(let i):
                     resourceNodeMarker(resourceNodes[i])
