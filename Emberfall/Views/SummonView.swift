@@ -81,15 +81,28 @@ struct SummonView: View {
     }
 
     private func summonButtons(_ theme: ThemePack) -> some View {
-        HStack(spacing: 12) {
-            ThemedButton(title: "Summon 1×") {
-                Task { await doSummon(count: 1) }
+        // Kingdom slice 1: pulls charge gold (earned in play;
+        // purchases disabled). The cost is on the button, and a
+        // pull the player can't afford says so instead of failing
+        // silently.
+        let cost = game.mode == .offline ? game.local.summonCostGold : 0
+        let gold = Int(game.snapshot?.resources[.gold]?.amount ?? 0)
+        return VStack(spacing: 6) {
+            HStack(spacing: 12) {
+                ThemedButton(title: cost > 0 ? "Summon 1× — \(cost) gold" : "Summon 1×") {
+                    Task { await doSummon(count: 1) }
+                }
+                .disabled(isSummoning)
+                ThemedButton(title: cost > 0 ? "Summon 10× — \(cost * 10) gold" : "Summon 10×") {
+                    Task { await doSummon(count: 10) }
+                }
+                .disabled(isSummoning)
             }
-            .disabled(isSummoning)
-            ThemedButton(title: "Summon 10×") {
-                Task { await doSummon(count: 10) }
+            if cost > 0 {
+                Text("You have \(gold) gold. Earn more from the mint, daily quests and frost dens.")
+                    .font(.caption).foregroundColor(theme.textDim)
+                    .accessibilityIdentifier("summon-cost-note")
             }
-            .disabled(isSummoning)
         }
     }
 
@@ -106,37 +119,75 @@ struct SummonView: View {
         }
     }
 
+    /// The full roster (kingdom slice 1): every warden in the pool,
+    /// owned in colour, unowned greyed at 0/1 — visible holes, the
+    /// Tiles Survive collection gap. Owned duplicates collapse to
+    /// the strongest instance per warden.
     private func commandersList(_ theme: ThemePack) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionTitle(text: "Your wardens (\(game.commanders.count))")
+        let rarities: [CommanderRarity] = [.epic, .rare, .common]
+        let pool: [(name: String, rarity: CommanderRarity)] = rarities.flatMap { rarity in
+            theme.commanderPool(rarity: rarity).map { (name: $0, rarity: rarity) }
+        }
+        let ownedByKey: [String: Commander] = Dictionary(
+            game.commanders.map { ($0.key, $0) },
+            uniquingKeysWith: { a, b in a.level >= b.level ? a : b })
+        return VStack(alignment: .leading, spacing: 8) {
+            SectionTitle(text: "Your wardens (\(ownedByKey.count)/\(pool.count))")
             if game.commanders.isEmpty {
                 Text("No wardens yet. Light the pyre above.").font(.caption).foregroundColor(theme.textDim)
             }
             // LANDSCAPE: wardens in two columns across the wide screen.
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                ForEach(game.commanders) { c in
-                    Button(action: { selectedCommander = c }) {
+                ForEach(pool, id: \.name) { entry in
+                    if let c = ownedByKey[entry.name] {
+                        Button(action: { selectedCommander = c }) {
+                            HStack {
+                                // Portrait hook: v2 character art drops in via theme art
+                                // names; today this renders the rarity glyph fallback.
+                                themedImage(theme.commanderPortrait(name: c.key),
+                                            systemFallback: c.rarity == "epic" ? "crown.fill" : c.rarity == "rare" ? "medal.fill" : "shield.fill",
+                                            size: 28)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                VStack(alignment: .leading) {
+                                    Text(c.key).foregroundColor(theme.text)
+                                    Text((theme.commanders.rarityFlavor[c.rarity] ?? "").capitalized + " • Lv \(c.level)")
+                                        .font(.caption).foregroundColor(theme.textDim)
+                                }
+                                Spacer()
+                                Text(String(repeating: "★", count: min(c.stars, 5)))
+                                    .font(.caption).foregroundColor(theme.gold)
+                            }
+                            .padding(8)
+                            .background(theme.surface)
+                            .cornerRadius(10)
+                        }
+                        .accessibilityIdentifier("commander-row")
+                    } else {
+                        // The hole: greyed silhouette, rarity, 0/1.
                         HStack {
-                            // Portrait hook: v2 character art drops in via theme art
-                            // names; today this renders the rarity glyph fallback.
-                            themedImage(theme.commanderPortrait(name: c.key),
-                                        systemFallback: c.rarity == "epic" ? "crown.fill" : c.rarity == "rare" ? "medal.fill" : "shield.fill",
-                                        size: 28)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                            Image(systemName: entry.rarity == .epic ? "crown.fill"
+                                  : entry.rarity == .rare ? "medal.fill" : "shield.fill")
+                                .font(.system(size: 20)).foregroundColor(theme.textDim.opacity(0.45))
+                                .frame(width: 28, height: 28)
                             VStack(alignment: .leading) {
-                                Text(c.key).foregroundColor(theme.text)
-                                Text((theme.commanders.rarityFlavor[c.rarity] ?? "").capitalized + " • Lv \(c.level)")
-                                    .font(.caption).foregroundColor(theme.textDim)
+                                Text(entry.name).foregroundColor(theme.textDim)
+                                Text((theme.commanders.rarityFlavor[entry.rarity.rawValue] ?? "").capitalized
+                                     + " • Not yet recruited")
+                                    .font(.caption).foregroundColor(theme.textDim.opacity(0.8))
                             }
                             Spacer()
-                            Text(String(repeating: "★", count: min(c.stars, 5)))
-                                .font(.caption).foregroundColor(theme.gold)
+                            Text("0/1").font(.caption).bold().foregroundColor(theme.textDim)
+                                .monospacedDigit()
                         }
                         .padding(8)
-                        .background(theme.surface)
+                        .background(theme.surface.opacity(0.55))
+                        .overlay(RoundedRectangle(cornerRadius: 10)
+                            .stroke(theme.textDim.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                         .cornerRadius(10)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("commander-hole")
+                        .accessibilityLabel("\(entry.name), not yet recruited, 0 of 1")
                     }
-                    .accessibilityIdentifier("commander-row")
                 }
             }
         }

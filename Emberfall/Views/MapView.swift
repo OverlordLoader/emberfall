@@ -500,14 +500,23 @@ struct MapView: View {
     /// No "done/count" third counter — the concept has none.
     /// Tapping it opens Quests.
     private func questChip(_ theme: ThemePack) -> some View {
-        let next = game.quests.first { !$0.claimed && $0.progress < $0.target }
+        // Kingdom slice 1: same QuestPill priority as the City strip
+        // — claimable nags, running work counts down, never frozen.
         return Button(action: onOpenQuests) {
             HStack(spacing: 6) {
                 Image(systemName: "scroll.fill").foregroundColor(theme.primary)
-                if let q = next {
+                switch game.questPillDisplay {
+                case .claim(let q):
+                    Text("Claim: \(q.title)").font(.caption).bold().foregroundColor(theme.gold).lineLimit(1)
+                    Text("\(q.progress)/\(q.target)").font(.caption2).foregroundColor(theme.gold)
+                case .inProgress(let q, let endsAt):
+                    Text("\(q.title) — \(fmtCountdown(to: endsAt))")
+                        .font(.caption).bold().foregroundColor(theme.text).lineLimit(1).monospacedDigit()
+                    Text("\(q.progress)/\(q.target)").font(.caption2).foregroundColor(theme.textDim)
+                case .next(let q):
                     Text(q.title).font(.caption).bold().foregroundColor(theme.text).lineLimit(1)
                     Text("\(q.progress)/\(q.target)").font(.caption2).foregroundColor(theme.textDim)
-                } else {
+                case .allDone:
                     Text("All quests done").font(.caption).bold().foregroundColor(theme.success)
                 }
             }
@@ -518,6 +527,15 @@ struct MapView: View {
         }
         .frame(maxWidth: 260, alignment: .leading)
         .accessibilityIdentifier("worldmap-quest-chip")
+    }
+
+    /// Loot keys read as names, not inventory ids (tome drops,
+    /// kingdom slice 1).
+    private func lootName(_ key: String) -> String {
+        if key.hasPrefix("tome_") {
+            return key.dropFirst(5).replacingOccurrences(of: "-", with: " ").capitalized + " Tome"
+        }
+        return key.capitalized
     }
 
     // Round 4: the next-unlock chip is DELETED — it duplicated the
@@ -995,7 +1013,7 @@ struct ReportsView: View {
                         if let loot = r.loot, !loot.isEmpty {
                             HStack {
                                 Image(systemName: "gift.fill").foregroundColor(theme.success)
-                                Text("Loot: " + loot.map { "\($0.key) +\($0.value)" }.joined(separator: ", "))
+                                Text("Loot: " + loot.sorted { $0.key < $1.key }.map { "\(lootName($0.key)) +\($0.value)" }.joined(separator: ", "))
                                     .font(.caption).foregroundColor(theme.success)
                             }
                         }

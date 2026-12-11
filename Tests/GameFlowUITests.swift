@@ -47,11 +47,11 @@ final class EmberfallUITests: XCTestCase {
         XCTAssertFalse(trainReward.exists)
         capture("quest-after-training", app)
         app.buttons["city-bar-wardens"].tap()
-        app.buttons["Summon 1×"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Summon 1×")).firstMatch.tap()
         XCTAssertTrue(app.buttons["Welcome them"].waitForExistence(timeout: 5))
         capture("summon-result", app)
         app.buttons["Welcome them"].tap()
-        XCTAssertTrue(app.staticTexts["Your wardens (1)"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Your wardens (1/13)"].waitForExistence(timeout: 5))
         app.terminate()
         app.launch()
         let welcome = app.buttons["Welcome back"]
@@ -60,7 +60,7 @@ final class EmberfallUITests: XCTestCase {
         // Relaunch lands on the City route, where the bar again
         // navigates — no tab strip anywhere.
         app.buttons["city-bar-wardens"].tap()
-        XCTAssertTrue(app.staticTexts["Your wardens (1)"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Your wardens (1/13)"].waitForExistence(timeout: 5))
         app.buttons["city-bar-quests"].tap()
         XCTAssertFalse(app.buttons["claim-quest-train"].exists)
         app.buttons["city-settings"].tap()

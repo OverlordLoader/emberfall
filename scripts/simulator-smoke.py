@@ -30,7 +30,7 @@ def main():
                 "xcodebuild", "-project", "Emberfall.xcodeproj", "-scheme", "Emberfall",
                 "-configuration", "Debug", "-sdk", "iphonesimulator",
                 "-destination", "generic/platform=iOS Simulator", "-derivedDataPath",
-                ".ai/tmp/simulator-build", "-jobs", "2", "CODE_SIGNING_ALLOWED=NO", "build",
+                ".ai/tmp/simulator-build", "-jobs", "3", "CODE_SIGNING_ALLOWED=NO", "build",
             ], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=1000)
         app = Path(".ai/tmp/simulator-build/Build/Products/Debug-iphonesimulator/Emberfall.app")
         with (app / "Info.plist").open("rb") as file:

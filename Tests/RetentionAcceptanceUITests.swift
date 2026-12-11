@@ -44,7 +44,21 @@ final class RetentionAcceptanceUITests: XCTestCase {
         // (The title is the quest card BUTTON's label, not a separate
         // StaticText — a bare Text as a Button label exposes only the
         // button in the AX tree, CI run 48290609287 hierarchy.)
+        // Kingdom slice 1: the seeded realm has a build running, so
+        // the pill reads the in-progress countdown, never "0/1" alone.
         XCTAssertTrue(app.buttons["city-quest-card"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Raise a building —")).firstMatch
+            .waitForExistence(timeout: 5),
+            "quest pill must show the running build's countdown")
+        // Left-edge slot column: all three queues busy in the seed.
+        XCTAssertTrue(app.buttons["city-slot-build"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-slot-train"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["city-slot-research"].waitForExistence(timeout: 5))
+        // Floating timer chip over the walls under construction.
+        XCTAssertTrue(app.descendants(matching: .any)["worldmap-timer-build-acc-walls"]
+            .waitForExistence(timeout: 5),
+            "in-world timer chip must float over the building under construction")
         // Bottom action bar (§5.4 eight) + zoom controls, on screen.
         XCTAssertTrue(app.buttons["city-bar-city"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["city-bar-world"].waitForExistence(timeout: 5))
@@ -145,7 +159,29 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["★ Primary"].waitForExistence(timeout: 5))
         capture("commander-detail-after-actions", app)
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.staticTexts["Your wardens (3)"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Your wardens (3/13)"].waitForExistence(timeout: 5))
+        // Kingdom slice 1: the other 10 wardens sit greyed as holes.
+        let holes = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == %@", "commander-hole"))
+        XCTAssertTrue(holes.firstMatch.waitForExistence(timeout: 5),
+                      "unowned wardens must show as greyed roster holes")
+        capture("roster-holes", app)
+    }
+
+    func testCompletionFX() {
+        continueAfterFailure = false
+        // Kingdom slice 1: the completion lab lands the walls ~6s
+        // after launch; the toast names it and the build slot flips
+        // to its amber idle nag.
+        let app = launchApp(["--emberfall-acceptance", "--show-completion"])
+        XCTAssertTrue(app.descendants(matching: .any)["city-completion-toast"]
+            .waitForExistence(timeout: 25),
+            "completion toast must appear when the build lands")
+        capture("completion-moment", app)
+        let buildSlot = app.buttons["city-slot-build"]
+        XCTAssertTrue(buildSlot.waitForExistence(timeout: 5))
+        XCTAssertTrue((buildSlot.label).contains("idle"),
+                      "build slot must nag idle after completion: \(buildSlot.label)")
     }
 
     func testMarchScreenAP() {

@@ -158,6 +158,17 @@ final class LocalSim: ObservableObject {
     private let clock: () -> Date
     private(set) var startupGains: [(ResourceKind, Double)] = []
     private(set) var persistenceError: String?
+    /// Kingdom slice 1: queue completions, for in-world FX. Transient
+    /// (never persisted): a completion that landed while away is
+    /// covered by the away sheet, not replayed as fireworks.
+    struct CompletionEvent: Identifiable, Equatable {
+        let id: String
+        let kind: String        // build | train | research
+        let label: String
+        let buildingId: String? // build target; train/research anchor by kind
+        let at: Date
+    }
+    private(set) var completions: [CompletionEvent] = []
     private var canSave = true
     var onTick: (() -> Void)?
     private var tickSuspended = false
@@ -318,6 +329,7 @@ final class LocalSim: ObservableObject {
                 state.researchQueue = nil
                 applyProduction()
                 bumpQuest("research")
+                recordCompletion(kind: "research", label: q.label, buildingId: nil, at: q.endsAt)
             default: break
             }
         }
@@ -443,6 +455,9 @@ final class LocalSim: ObservableObject {
             }
             applyProduction()
             bumpQuest("build")
+            recordCompletion(kind: "build",
+                             label: "\(theme.building(type).name) → Lv \(targetLevel)",
+                             buildingId: rec.id, at: now)
         } else {
             let q = QueueRec(id: UUID().uuidString, kind: "build", refId: rec.id,
                              label: "\(theme.building(type).name) → Lv \(targetLevel)",
@@ -457,6 +472,16 @@ final class LocalSim: ObservableObject {
         return true
     }
 
+    /// Record a queue completion for in-world FX (kingdom slice 1).
+    /// Only live completions count: catch-up completions from while
+    /// the player was away (endsAt far in the past) are not replayed.
+    private func recordCompletion(kind: String, label: String, buildingId: String?, at: Date) {
+        guard clock().timeIntervalSince(at) < 30 else { return }
+        completions.append(CompletionEvent(id: UUID().uuidString, kind: kind,
+                                           label: label, buildingId: buildingId, at: at))
+        completions = Array(completions.suffix(6))
+    }
+
     private func completeBuild(_ q: QueueRec) {
         let parts = q.extra.split(separator: ":")
         guard parts.count == 2, let level = Int(parts[1]) else { return }
@@ -466,6 +491,7 @@ final class LocalSim: ObservableObject {
         }
         applyProduction()
         bumpQuest("build")
+        recordCompletion(kind: "build", label: q.label, buildingId: q.refId, at: q.endsAt)
     }
 
     func cancelBuild(queueId: String) {
@@ -586,7 +612,11 @@ final class LocalSim: ObservableObject {
     /// Same day: unchanged. Yesterday: +1. A gap: back to 1.
     func recordLoginDay() {
         let today = LocalSim.dayString(clock())
-        let yesterday = LocalSim.dayString(clock().addingTimeInterval(-86400))
+        // Calendar yesterday, not -86400s: DST days are 23/25 hours,
+        // and a fixed offset lands on the wrong day twice a year.
+        let yesterdayDate = Calendar(identifier: .gregorian)
+            .date(byAdding: .day, value: -1, to: clock()) ?? clock()
+        let yesterday = LocalSim.dayString(yesterdayDate)
         state.streakDays = LoginStreak.next(current: state.streakDays,
                                             lastLoginDay: state.lastLoginDay,
                                             today: today, yesterday: yesterday)
@@ -643,6 +673,7 @@ final class LocalSim: ObservableObject {
         }
         state.troops[String(tier)] = dict
         bumpQuest("train", by: trained)
+        recordCompletion(kind: "train", label: q.label, buildingId: nil, at: q.endsAt)
     }
 
     // MARK: - Research
@@ -688,13 +719,17 @@ final class LocalSim: ObservableObject {
         guard primaryId == nil || secondaryId == nil || primaryId != secondaryId else { return false }
         if let p = primaryId, state.commanders.first(where: { $0.id == p }) == nil { return false }
         if let s = secondaryId, state.commanders.first(where: { $0.id == s }) == nil { return false }
+        // Validate the troops BEFORE charging AP (Codex flag, Dec 10:
+        // AP was deducted ahead of this guard, so a march rejected
+        // for missing troops still cost 10 AP). Counts must be
+        // positive — a negative count would have ADDED troops.
+        var dict = state.troops[String(tier)] ?? [:]
+        for (t, n) in troops {
+            guard n > 0, (dict[t.rawValue] ?? 0) >= n else { return false }
+        }
         state.actionPoints = currentAP() - ActionPoints.marchCost
         state.apUpdatedAt = clock()
         // Deduct troops from city
-        var dict = state.troops[String(tier)] ?? [:]
-        for (t, n) in troops {
-            guard (dict[t.rawValue] ?? 0) >= n, n > 0 else { return false }
-        }
         for (t, n) in troops { dict[t.rawValue] = (dict[t.rawValue] ?? 0) - n }
         state.troops[String(tier)] = dict
         let slowest = troops.keys.compactMap { config.troopStats($0)?.speedTilesPerMin }.min() ?? 6
@@ -796,6 +831,21 @@ final class LocalSim: ObservableObject {
             loot = ["wood": per, "food": per]
             grant(["wood": per, "food": per])
             bumpQuest("battle")
+            // Kingdom slice 1: tomes drop from den victories — the
+            // source that makes skill upgrades reachable in normal
+            // play. The primary warden's tomes cover a Lv 1→2 skill
+            // (10); the secondary earns half. No warden led, no tomes:
+            // recruit first, then hunt.
+            if let p = primary {
+                let key = CommanderProgression.materialKey(for: p.key)
+                state.inventory[key, default: 0] += 10
+                loot[key] = 10
+            }
+            if let s = secondary {
+                let key = CommanderProgression.materialKey(for: s.key)
+                state.inventory[key, default: 0] += 5
+                loot[key, default: 0] += 5
+            }
             // MATCH 2: commanders who led the fight learn from it.
             if let p = primary { grantCommanderXP(id: p.id, amount: CommanderProgression.victoryXP(primary: true)) }
             if let s = secondary { grantCommanderXP(id: s.id, amount: CommanderProgression.victoryXP(primary: false)) }
@@ -878,14 +928,21 @@ final class LocalSim: ObservableObject {
 
     // MARK: - Retention Package A: queue discipline (MATCH 1)
 
+    /// Slot state per queue kind (kingdom slice 1): busy/total +
+    /// soonest completion, for the left-edge slot column.
+    func slotStates() -> [QueueSlots.SlotState] {
+        [
+            QueueSlots.state(kind: .build, busyEndsAt: state.buildQueues.map(\.endsAt)),
+            QueueSlots.state(kind: .train, busyEndsAt: state.trainQueues.map(\.endsAt)),
+            QueueSlots.state(kind: .research,
+                             busyEndsAt: [state.researchQueue].compactMap { $0?.endsAt }),
+        ]
+    }
+
     /// Warm "keep every queue busy" nudge: one line per idle queue.
     /// Never a punishment visual — idle time is an invitation, not a failure.
     func idleQueueNudges() -> [String] {
-        var out: [String] = []
-        if state.buildQueues.isEmpty { out.append("Build queue is free — raise a building") }
-        if state.researchQueue == nil { out.append("Academy bench is free — start a discovery") }
-        if state.trainQueues.isEmpty { out.append("Barracks is idle — train some troops") }
-        return out
+        slotStates().filter { $0.hasIdle }.map { $0.kind.idleNudge }
     }
 
     // MARK: - Retention Package A: commander depth (MATCH 2)
@@ -1007,7 +1064,7 @@ final class LocalSim: ObservableObject {
     /// Builds a realistic mid-run realm for the retention acceptance UI
     /// test: busy queues, levelled commanders, troops, a march out, full AP.
     /// Only runs on a fresh realm so it never overwrites real progress.
-    func seedAcceptance() {
+    func seedAcceptance(completionInSeconds: Double? = nil) {
         guard state.commanders.isEmpty, state.buildings.count <= 1 else { return }
         let now = clock()
         for kind in ResourceKind.allCases {
@@ -1038,7 +1095,12 @@ final class LocalSim: ObservableObject {
         state.research = ["iron_tools", "harvest", "tier2_arms"]
         state.buildQueues = [QueueRec(id: "acc-build", kind: "build", refId: "acc-walls",
                                       label: "Stone Walls → Lv 3", extra: "walls:3",
-                                      startsAt: now, endsAt: now.addingTimeInterval(45 * 60))]
+                                      startsAt: now,
+                                      // Completion-lab variant (kingdom
+                                      // slice 1): the walls land seconds
+                                      // after launch so the completion FX
+                                      // capture is deterministic.
+                                      endsAt: now.addingTimeInterval(completionInSeconds ?? 45 * 60))]
         state.researchQueue = QueueRec(id: "acc-research", kind: "research", refId: "war_drills",
                                        label: "War Drills", extra: "war_drills",
                                        startsAt: now, endsAt: now.addingTimeInterval(30 * 60))
@@ -1112,10 +1174,21 @@ final class LocalSim: ObservableObject {
 
     // MARK: - Summon (offline gacha with pity)
 
+    /// Gold one pull costs (config; kingdom slice 1).
+    var summonCostGold: Int { config.summon.pullCostGold }
+
     func summon(count: Int) -> [Commander] {
         let theme = ThemePack.active
         var out: [Commander] = []
         guard (1...10).contains(count) else { return [] }
+        // Kingdom slice 1: summon actually charges. Gold is earned
+        // in play (mint, quests, dens); purchases stay disabled, so
+        // there is no paid shortcut around the cost. Insufficient
+        // gold: no pulls, no charge, pity untouched.
+        let cost = LevelCost(wood: 0, stone: 0, food: 0,
+                             gold: summonCostGold * count, seconds: 0)
+        guard canAfford(cost) else { return [] }
+        spend(cost)
         var rng = SeededRNG(seed: UInt64(max(0, clock().timeIntervalSince1970)) ^ 0x9E3779B9)
         for _ in 0..<count {
             state.pity -= 1
@@ -1166,8 +1239,18 @@ final class LocalSim: ObservableObject {
 
     static func dailyQuests() -> [String] { ["build", "train", "battle", "summon", "speedup", "research"] }
 
+    /// Player-local calendar day ("yyyy-MM-dd") for daily resets.
+    /// Local midnight is the genre convention (Tiles Survive/RoK
+    /// reset on the player's day); the formatter is pinned to a
+    /// Gregorian calendar + POSIX locale so a non-Gregorian device
+    /// calendar or locale digits can never corrupt the stored day
+    /// string (Codex flag, Dec 10).
     static func dayString(_ d: Date) -> String {
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f.string(from: d)
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: d)
     }
 
     func questTitle(_ id: String) -> String {

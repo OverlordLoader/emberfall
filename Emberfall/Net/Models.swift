@@ -102,6 +102,10 @@ struct TroopStats: Codable {
 struct SummonConfig: Codable {
     let pityEpic: Int
     let rates: [String: Double]
+    /// Gold per pull (kingdom slice 1: summon actually charges).
+    /// Optional so older configs decode; nil means the default.
+    let costGold: Int?
+    var pullCostGold: Int { costGold ?? 100 }
 }
 
 struct ProductionConfig: Codable {

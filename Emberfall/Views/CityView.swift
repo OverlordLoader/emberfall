@@ -138,8 +138,17 @@ struct CityView: View {
                         }
                         .padding(.leading, 10 + geo.safeAreaInsets.leading)
                         .padding(.trailing, 10 + geo.safeAreaInsets.trailing)
+                        completionToast(theme)
                     }
                     .frame(maxWidth: .infinity)
+                }
+                // Kingdom slice 1: left-edge queue slot column —
+                // idle slots nag with an amber pip, busy slots count
+                // down. Separate from the queue banner (its width is
+                // Henry's open decision; untouched here).
+                .overlay(alignment: .leading) {
+                    slotColumn(theme)
+                        .padding(.leading, 8 + geo.safeAreaInsets.leading)
                 }
                 .overlay(alignment: .bottom) {
                     VStack(spacing: 8) {
@@ -503,18 +512,37 @@ struct CityView: View {
     /// the old side panel's content, compact, in a floating card
     /// instead of a third of the screen.
     private func questStrip(_ theme: ThemePack) -> some View {
-        let next = game.quests.first { !$0.claimed && $0.progress < $0.target }
+        // Kingdom slice 1: claimable quests nag from home instead of
+        // vanishing, and a quest whose work is running shows its
+        // countdown instead of a frozen 0/1 (QuestPill priority).
+        let display = game.questPillDisplay
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "scroll.fill").foregroundColor(theme.primary)
-                if let q = next {
+                switch display {
+                case .claim(let q):
+                    Button(action: onOpenQuests) {
+                        Text("Claim: \(q.title)").font(.subheadline).bold().foregroundColor(theme.gold)
+                            .lineLimit(1)
+                    }
+                    .accessibilityIdentifier("city-quest-card")
+                    Text("\(q.progress)/\(q.target)").font(.caption2).foregroundColor(theme.gold)
+                case .inProgress(let q, let endsAt):
+                    Button(action: onOpenQuests) {
+                        Text("\(q.title) — \(fmtCountdown(to: endsAt))")
+                            .font(.subheadline).bold().foregroundColor(theme.text)
+                            .lineLimit(1).monospacedDigit()
+                    }
+                    .accessibilityIdentifier("city-quest-card")
+                    Text("\(q.progress)/\(q.target)").font(.caption2).foregroundColor(theme.textDim)
+                case .next(let q):
                     Button(action: onOpenQuests) {
                         Text(q.title).font(.subheadline).bold().foregroundColor(theme.text)
                             .lineLimit(1)
                     }
                     .accessibilityIdentifier("city-quest-card")
                     Text("\(q.progress)/\(q.target)").font(.caption2).foregroundColor(theme.textDim)
-                } else {
+                case .allDone:
                     Text("All daily quests done — nice.")
                         .font(.subheadline).foregroundColor(theme.success)
                 }
@@ -525,11 +553,11 @@ struct CityView: View {
                 }
                 .accessibilityIdentifier("city-quest-collapse")
             }
-            if let q = next, questExpanded {
-                ProgressView(value: Double(q.progress), total: Double(max(1, q.target)))
-                    .tint(theme.primary)
-                Text("\(q.progress)/\(q.target) • Reward: 150 gold, 100 wood, 1 speedup")
-                    .font(.caption2).foregroundColor(theme.textDim)
+            if questExpanded {
+                if case .claim = display {
+                    Text("Reward ready: 150 gold, 100 wood, 1 speedup")
+                        .font(.caption2).foregroundColor(theme.gold)
+                }
                 Divider()
                 unlockRow(theme)
                 streakRow(theme)
@@ -609,6 +637,69 @@ struct CityView: View {
         return "\(Int(v))"
     }
 
+    // MARK: - Queue slot column + completion toast (kingdom slice 1)
+
+    /// One chip per queue kind on the left edge: icon, busy/total
+    /// readout, and either an amber idle pip (nag) or the soonest
+    /// countdown. Tap opens the Queues sheet.
+    private func slotColumn(_ theme: ThemePack) -> some View {
+        let states = game.mode == .offline ? game.local.slotStates() : [
+            QueueSlots.state(kind: .build,
+                             busyEndsAt: (game.snapshot?.buildQueues ?? []).map(\.endsAt)),
+            QueueSlots.state(kind: .train,
+                             busyEndsAt: (game.snapshot?.trainQueues ?? []).map(\.endsAt)),
+            QueueSlots.state(kind: .research, busyEndsAt: []),
+        ]
+        return VStack(spacing: 6) {
+            ForEach(states, id: \.kind) { slot in
+                Button(action: onShowQueues) {
+                    HStack(spacing: 5) {
+                        Image(systemName: slot.kind == .build ? "hammer.fill"
+                              : slot.kind == .train ? "shield.fill" : "book.fill")
+                            .font(.caption2).foregroundColor(theme.gold)
+                        Text(slot.readout).font(.caption2).bold()
+                            .foregroundColor(theme.text).monospacedDigit()
+                        if slot.hasIdle {
+                            Circle().fill(Color.orange).frame(width: 8, height: 8)
+                        } else if let endsAt = slot.nextEndsAt {
+                            Text(fmtCountdown(to: endsAt)).font(.caption2)
+                                .foregroundColor(theme.textDim).monospacedDigit()
+                        }
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .background(theme.surface.opacity(0.92))
+                    .overlay(RoundedRectangle(cornerRadius: 9)
+                        .stroke(slot.hasIdle ? Color.orange.opacity(0.8) : theme.gold.opacity(0.35),
+                                lineWidth: 1))
+                    .cornerRadius(9)
+                }
+                .accessibilityIdentifier("city-slot-\(slot.kind.rawValue)")
+                .accessibilityLabel(slot.hasIdle
+                    ? "\(slot.kind.title) queue idle, \(slot.readout) busy"
+                    : "\(slot.kind.title) queue busy, \(slot.readout)")
+            }
+        }
+    }
+
+    /// Completion banner: the newest live completion, named. Ages
+    /// out with GameState.completions (12s); the building itself
+    /// glows in-world (WorldMapCanvas).
+    @ViewBuilder
+    private func completionToast(_ theme: ThemePack) -> some View {
+        if let done = game.completions.last {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.seal.fill").foregroundColor(theme.gold)
+                Text("\(done.label) — complete!").font(.caption).bold()
+                    .foregroundColor(theme.text).lineLimit(1)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(theme.surface.opacity(0.95))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.gold, lineWidth: 1))
+            .cornerRadius(10)
+            .accessibilityIdentifier("city-completion-toast")
+        }
+    }
+
     // MARK: - Builder status (upper-right)
 
     /// The builder status: the active build queue, or "Builder free".
@@ -683,9 +774,13 @@ struct BuildSheet: View {
                             Button(action: {
                                 Haptics.tap()
                                 Task {
-                                    await game.build(type: key, cell: cell)
-                                    SoundManager.shared.play(.build)
-                                    onDone()
+                                    // Success feedback only on success:
+                                    // a refused build keeps the sheet up
+                                    // with the error banner (Codex flag).
+                                    if await game.build(type: key, cell: cell) {
+                                        SoundManager.shared.play(.build)
+                                        onDone()
+                                    }
                                 }
                             }) {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -761,9 +856,10 @@ struct BuildingSheet: View {
                 CostLine(cost: cost)
                 ThemedButton(title: "Upgrade to Lv \(building.level + 1)") {
                     Task {
-                        await game.build(type: building.type, cell: building.cell)
-                        SoundManager.shared.play(.build)
-                        dismiss()
+                        if await game.build(type: building.type, cell: building.cell) {
+                            SoundManager.shared.play(.build)
+                            dismiss()
+                        }
                     }
                 }
             } else {
@@ -888,9 +984,10 @@ struct TrainSheet: View {
                         }
                         ThemedButton(title: "Train (\(troopCountLabel(total)))") {
                             Task {
-                                await game.train(troops: counts.filter { $0.value > 0 }, tier: tier)
-                                SoundManager.shared.play(.march)
-                                dismiss()
+                                if await game.train(troops: counts.filter { $0.value > 0 }, tier: tier) {
+                                    SoundManager.shared.play(.march)
+                                    dismiss()
+                                }
                             }
                         }
                         .disabled(total == 0)
@@ -949,8 +1046,9 @@ struct ResearchSheet: View {
                         } else if !active {
                             Button("Research") {
                                 Task {
-                                    await game.startResearch(key: def.key)
-                                    SoundManager.shared.play(.coin)
+                                    if await game.startResearch(key: def.key) {
+                                        SoundManager.shared.play(.coin)
+                                    }
                                 }
                             }
                             .font(.caption).bold()

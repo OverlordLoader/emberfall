@@ -699,6 +699,120 @@ struct OfflineSimulationTests {
         expect(DistrictGrid.pick(canvasPoint: (4034, 1945), buildings: seedBuildings, nodes: seedNodes, spriteMargin: false) == .district(cell: (59.8125, 61.75)),
                "the same tap resolves to the district cell with the sprite margin off (build mode)")
 
+        // Kingdom slice 1 (unblock + nag): tome drops, summon charge,
+        // roster-pool math inputs, quest pill priority, slot counts,
+        // completion events, and the four Codex flags.
+        // Summon charges gold; pity intact; broke = no pull, no charge.
+        let (summonCharge, _) = try fixture { $0.pity = 30 }
+        let goldBeforeSummon = summonCharge.state.resources["gold"]!.amount
+        expect(summonCharge.summonCostGold == 100, "a pull costs 100 gold")
+        expect(summonCharge.summon(count: 1).count == 1, "paid summon pulls")
+        expect(summonCharge.state.resources["gold"]!.amount == goldBeforeSummon - 100,
+               "summon charges exactly the pull cost")
+        expect(summonCharge.state.pity == 29 || summonCharge.state.pity == 30,
+               "pity still counts paid pulls")
+        let (broke, _) = try fixture {
+            $0.resources["gold"]?.amount = 50
+            $0.pity = 7
+        }
+        expect(broke.summon(count: 1).isEmpty, "summon without the gold pulls nothing")
+        expect(broke.state.resources["gold"]!.amount == 50 && broke.state.pity == 7,
+               "refused summon charges nothing and leaves pity untouched")
+        expect(broke.summon(count: 10).isEmpty, "summon 10x without 1000 gold pulls nothing")
+
+        // Den victory drops tomes for the wardens who led.
+        let (tomeDrop, _) = try fixture {
+            $0.troops["1"] = ["infantry": 100]
+            $0.commanders = [Commander(id: "cmd-t1", key: "Mira", level: 1, xp: 0, stars: 1,
+                                       rarity: CommanderRarity.common.rawValue),
+                             Commander(id: "cmd-t2", key: "Odo", level: 1, xp: 0, stars: 1,
+                                       rarity: CommanderRarity.common.rawValue)]
+            $0.marchPrimaryId = "cmd-t1"
+            $0.marchSecondaryId = "cmd-t2"
+        }
+        let tomeNode = tomeDrop.state.nodes.first { $0.level == 1 }!
+        expect(tomeDrop.launchMarch(troops: [.infantry: 100], tier: 1, nodeId: tomeNode.id),
+               "tome hunt march launches")
+        now = tomeDrop.state.marches[0].arrivesAt.addingTimeInterval(10)
+        tomeDrop.tick()
+        expect(tomeDrop.state.reports[0].outcome == "victory", "tome hunt wins")
+        expect(tomeDrop.state.inventory["tome_mira"] == 10, "primary warden earns 10 tomes from a den")
+        expect(tomeDrop.state.inventory["tome_odo"] == 5, "secondary warden earns 5 tomes from a den")
+        expect(tomeDrop.state.reports[0].loot?["tome_mira"] == 10, "tome drop shows in the battle loot")
+        expect(tomeDrop.upgradeCommanderSkill(id: "cmd-t1", slot: 0),
+               "one den victory makes a skill upgrade reachable")
+
+        // AP flag: a march rejected for missing troops costs no AP.
+        let (apGuard, _) = try fixture { $0.troops["1"] = ["infantry": 2] }
+        expect(!apGuard.launchMarch(troops: [.infantry: 5], tier: 1, nodeId: apGuard.state.nodes[0].id),
+               "march beyond the garrison is rejected")
+        expect(apGuard.currentAP() == 100, "rejected march charges no AP")
+        expect(!apGuard.launchMarch(troops: [.infantry: -3], tier: 1, nodeId: apGuard.state.nodes[0].id),
+               "negative troop march is rejected")
+        expect(apGuard.state.troops["1"]?["infantry"] == 2, "negative march adds no troops")
+
+        // Slot counts: one per kind, readout + idle detection.
+        let idleSlots = QueueSlots.state(kind: .build, busyEndsAt: [])
+        expect(idleSlots.readout == "0/1" && idleSlots.hasIdle && idleSlots.nextEndsAt == nil,
+               "idle build slot reads 0/1 with a nag pip")
+        let busySlots = QueueSlots.state(kind: .train, busyEndsAt: [now.addingTimeInterval(600)])
+        expect(busySlots.readout == "1/1" && !busySlots.hasIdle
+               && busySlots.nextEndsAt == now.addingTimeInterval(600),
+               "busy train slot reads 1/1 with its countdown")
+        let (slotSim, _) = try fixture()
+        expect(slotSim.slotStates().count == 3 && slotSim.slotStates().allSatisfy { $0.hasIdle },
+               "fresh realm: all three slots idle")
+        expect(slotSim.idleQueueNudges().count == 3, "idle slots each produce one nudge")
+
+        // Quest pill priority: claimable > in-progress > next > done.
+        func pillQuest(_ id: String, _ progress: Int, _ target: Int = 1, claimed: Bool = false)
+            -> QuestPill.QuestState {
+            QuestPill.QuestState(id: id, title: id, progress: progress, target: target, claimed: claimed)
+        }
+        let pillEnd = now.addingTimeInterval(2580)
+        expect(QuestPill.display(quests: [pillQuest("build", 0), pillQuest("train", 10, 10)],
+                                 runningEndsAt: ["build": pillEnd])
+               == .claim(pillQuest("train", 10, 10)),
+               "claimable quest outranks a running build on the pill")
+        expect(QuestPill.display(quests: [pillQuest("build", 0), pillQuest("train", 0, 10)],
+                                 runningEndsAt: ["build": pillEnd])
+               == .inProgress(pillQuest("build", 0), endsAt: pillEnd),
+               "running build shows its countdown, not a frozen 0/1")
+        expect(QuestPill.display(quests: [pillQuest("build", 0), pillQuest("train", 0, 10)],
+                                 runningEndsAt: [:])
+               == .next(pillQuest("build", 0)),
+               "nothing running: pill shows the next quest")
+        expect(QuestPill.display(quests: [pillQuest("build", 1, claimed: true)],
+                                 runningEndsAt: [:]) == .allDone,
+               "all claimed: pill reads done")
+        expect(QuestPill.runningKind(forQuest: "battle") == "march"
+               && QuestPill.runningKind(forQuest: "summon") == nil,
+               "battle tracks marches; instant quests have no running state")
+
+        // Completion events: live completions record, away catch-up
+        // completions do not replay as FX.
+        let (completion, _) = try fixture()
+        expect(completion.build(type: .farm, cell: CGPoint(x: 56, y: 56)),
+               "instant first build for the completion event")
+        expect(completion.completions.count == 1 && completion.completions[0].kind == "build",
+               "live build completion records an FX event")
+        let (awayCompletion, _) = try fixture {
+            $0.buildings.append(.init(id: "away-farm", type: "farm", level: 0,
+                                      cell: CGPoint(x: 56, y: 56), state: "building"))
+            $0.buildQueues = [.init(id: "away-build", kind: "build", refId: "away-farm",
+                                    label: "Farm", extra: "farm:1",
+                                    startsAt: now.addingTimeInterval(-7200),
+                                    endsAt: now.addingTimeInterval(-3600))]
+        }
+        expect(awayCompletion.state.buildings.first { $0.id == "away-farm" }?.level == 1,
+               "away build still completes during catch-up")
+        expect(awayCompletion.completions.isEmpty,
+               "away completion does not replay as live FX")
+
+        // Day-string flag: pinned Gregorian/POSIX format.
+        expect(LocalSim.dayString(ISO8601.parse("2026-12-11T12:00:00Z")!).count == 10,
+               "day string is yyyy-MM-dd")
+
         let corruptURL = root.appendingPathComponent(UUID().uuidString + ".json")
         let corrupt = Data("original damaged save".utf8)
         try corrupt.write(to: corruptURL)

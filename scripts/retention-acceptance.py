@@ -272,7 +272,7 @@ def main():
             result = subprocess.run([
                 "xcodebuild", "test", "-project", str(project), "-scheme", "Review",
                 "-destination", f"platform=iOS Simulator,id={device_id}",
-                "-derivedDataPath", str(OUTPUT / "build"), "-jobs", "2",
+                "-derivedDataPath", str(OUTPUT / "build"), "-jobs", "3",
                 "-parallel-testing-enabled", "NO", "CODE_SIGNING_ALLOWED=NO",
                 "-resultBundlePath", str(evidence / "RetentionAcceptance.xcresult"),
             ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=900)

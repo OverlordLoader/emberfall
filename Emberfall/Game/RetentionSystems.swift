@@ -792,3 +792,118 @@ final class WorldCameraModel: ObservableObject {
         goTo(center: center, zoom: WorldCamera.zoomed(zoom, closer: closer), mode: "Custom")
     }
 }
+
+// MARK: - Kingdom slice 1: queue slots + quest pill (unblock + nag)
+//
+// Tiles Survive's retention engine is visible queue state: slot
+// counts on the home screen, idle slots that nag, countdowns on the
+// buildings themselves. These are the pure-math halves; the views
+// render them, LocalSim enforces them.
+
+/// Queue slot counts (MATCH 1: exactly one queue of each kind).
+/// The counts live here so the slot column, the queues screen and
+/// the sim's guards can never disagree about how many slots exist.
+enum QueueSlots {
+    enum Kind: String, CaseIterable {
+        case build, train, research
+        var title: String {
+            switch self {
+            case .build: return "Build"
+            case .train: return "Train"
+            case .research: return "Research"
+            }
+        }
+        var idleNudge: String {
+            switch self {
+            case .build: return "Build queue is free — raise a building"
+            case .train: return "Barracks is idle — train some troops"
+            case .research: return "Academy bench is free — start a discovery"
+            }
+        }
+    }
+
+    /// Slots per kind. One builder, one barracks queue, one academy
+    /// bench — a second slot is a future unlock, never a silent
+    /// second queue.
+    static func slots(for kind: Kind) -> Int { 1 }
+
+    struct SlotState: Equatable {
+        let kind: Kind
+        let busy: Int
+        let total: Int
+        /// Soonest completion among busy slots, for the countdown.
+        let nextEndsAt: Date?
+        var idle: Int { max(0, total - busy) }
+        var hasIdle: Bool { idle > 0 }
+        /// "0/1" busy/total, the Tiles Survive slot readout.
+        var readout: String { "\(busy)/\(total)" }
+    }
+
+    static func state(kind: Kind, busyEndsAt: [Date]) -> SlotState {
+        SlotState(kind: kind, busy: min(busyEndsAt.count, slots(for: kind)),
+                  total: slots(for: kind), nextEndsAt: busyEndsAt.min())
+    }
+}
+
+/// What the home quest pill shows. The old pill picked the first
+/// unclaimed, incomplete quest — so a CLAIMABLE quest vanished from
+/// home the moment it completed (Codex flag, Dec 10), and a quest
+/// whose work was already running read "0/1" for the whole build
+/// (the confirmed first-session drop-off). Priority now:
+/// claimable first (nag to collect), then in-progress with its live
+/// countdown, then the next incomplete quest, then done.
+enum QuestPill {
+    struct QuestState: Equatable {
+        let id: String
+        let title: String
+        let progress: Int
+        let target: Int
+        let claimed: Bool
+        var claimable: Bool { !claimed && progress >= target }
+        var incomplete: Bool { !claimed && progress < target }
+    }
+
+    enum Display: Equatable {
+        /// A finished quest waiting to be collected.
+        case claim(QuestState)
+        /// Work for this quest is already running; endsAt is when
+        /// the running queue/march lands.
+        case inProgress(QuestState, endsAt: Date)
+        /// The next quest to start.
+        case next(QuestState)
+        case allDone
+    }
+
+    /// Which running work advances a quest, by queue kind. Battle
+    /// advances on a march arrival; summon/speedup are instant
+    /// actions with no running state.
+    static func runningKind(forQuest id: String) -> String? {
+        switch id {
+        case "build": return "build"
+        case "train": return "train"
+        case "research": return "research"
+        case "battle": return "march"
+        default: return nil
+        }
+    }
+
+    /// quests in display order; runningEndsAt maps queue kind
+    /// ("build"/"train"/"research"/"march") to its soonest end.
+    static func display(quests: [QuestState],
+                        runningEndsAt: [String: Date]) -> Display {
+        if let claim = quests.first(where: { $0.claimable }) {
+            return .claim(claim)
+        }
+        let incomplete = quests.filter { $0.incomplete }
+        // A quest already being worked on outranks an unstarted one:
+        // the pill's job mid-build is to show the build landing.
+        for q in incomplete {
+            if let kind = runningKind(forQuest: q.id),
+               let endsAt = runningEndsAt[kind] {
+                return .inProgress(q, endsAt: endsAt)
+            }
+        }
+        if let next = incomplete.first { return .next(next) }
+        return .allDone
+    }
+}

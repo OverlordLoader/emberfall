@@ -942,6 +942,112 @@ struct WorldMapCanvas: View {
         return WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: b))
     }
 
+    // MARK: - Timer chips + completion glow (kingdom slice 1)
+
+    /// One floating countdown: anchored at a building's roof apex,
+    /// counter-scaled so it reads at the same screen size at City
+    /// and World zoom, gated with the terrain dots (below 0.28 the
+    /// district is context, not a dashboard).
+    private struct TimerChip: Identifiable {
+        let id: String
+        let apex: CGPoint
+        let endsAt: Date
+        let icon: String
+    }
+
+    private var timerChips: [TimerChip] {
+        guard zoomScale >= 0.28 else { return [] }
+        var chips: [TimerChip] = []
+        // Build queues ride on their building's endsAt.
+        for b in districtBuildings where b.state == "building" {
+            guard let endsAt = b.endsAt else { continue }
+            let g = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: b))
+            let size = WorldMapGeometry.displaySize(type: b.type, level: b.level)
+            chips.append(TimerChip(id: "build-\(b.id)",
+                                   apex: roofApexPoint(for: b.type, level: b.level, ground: g, size: size),
+                                   endsAt: endsAt, icon: "hammer.fill"))
+        }
+        // Training counts down over the Barracks, research over the
+        // Academy — the buildings doing the work.
+        if let endsAt = game.snapshot?.trainQueues.map(\.endsAt).min(),
+           let barracks = districtBuildings.first(where: { $0.type == .barracks }) {
+            let g = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: barracks))
+            let size = WorldMapGeometry.displaySize(type: .barracks, level: barracks.level)
+            chips.append(TimerChip(id: "train",
+                                   apex: roofApexPoint(for: .barracks, level: barracks.level, ground: g, size: size),
+                                   endsAt: endsAt, icon: "shield.fill"))
+        }
+        if game.mode == .offline, let endsAt = game.local.state.researchQueue?.endsAt,
+           let academy = districtBuildings.first(where: { $0.type == .academy }) {
+            let g = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: academy))
+            let size = WorldMapGeometry.displaySize(type: .academy, level: academy.level)
+            chips.append(TimerChip(id: "research",
+                                   apex: roofApexPoint(for: .academy, level: academy.level, ground: g, size: size),
+                                   endsAt: endsAt, icon: "book.fill"))
+        }
+        return chips
+    }
+
+    private var timerChipsLayer: some View {
+        let theme = ThemePack.active
+        // Counter-scale: canvas points per screen point at this zoom.
+        let inv = 1 / max(zoomScale, 0.18)
+        return ZStack(alignment: .topLeading) {
+            ForEach(timerChips) { chip in
+                HStack(spacing: 4) {
+                    Image(systemName: chip.icon).font(.system(size: 10)).foregroundColor(theme.gold)
+                    Text(fmtCountdown(to: chip.endsAt)).font(.system(size: 11)).bold()
+                        .foregroundColor(.white).monospacedDigit()
+                }
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .background(Color.black.opacity(0.72))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.gold.opacity(0.7), lineWidth: 1))
+                .cornerRadius(8)
+                .scaleEffect(inv, anchor: .bottom)
+                .offset(x: chip.apex.x - 34 * inv, y: chip.apex.y - 30 * inv)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("worldmap-timer-\(chip.id)")
+                .accessibilityLabel("Finishes in \(fmtCountdown(to: chip.endsAt))")
+            }
+        }
+    }
+
+    /// Gold ring + rising sparkle over a just-completed building
+    /// (train → Barracks, research → Academy). Ages out with
+    /// GameState.completions; the toast names it.
+    private var completionGlowLayer: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(game.completions) { done in
+                if let b = completionBuilding(for: done) {
+                    let g = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: b))
+                    let size = WorldMapGeometry.displaySize(type: b.type, level: b.level)
+                    let age = max(0, Date().timeIntervalSince(done.at))
+                    let fade = max(0, 1 - age / 12)
+                    ZStack(alignment: .topLeading) {
+                        Ellipse()
+                            .stroke(Color(hex: "E9AD51").opacity(0.9 * fade), lineWidth: 5)
+                            .frame(width: size * 0.95, height: size * 0.42)
+                            .offset(x: g.x - size * 0.475, y: g.y - size * 0.21)
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 30)).foregroundColor(Color(hex: "E9AD51").opacity(fade))
+                            .offset(x: g.x - 15, y: g.y - size - 26 - CGFloat(min(age, 4)) * 7)
+                    }
+                }
+            }
+        }
+    }
+
+    private func completionBuilding(for done: LocalSim.CompletionEvent) -> BuildingView? {
+        if let id = done.buildingId {
+            return districtBuildings.first { $0.id == id }
+        }
+        switch done.kind {
+        case "train": return districtBuildings.first { $0.type == .barracks }
+        case "research": return districtBuildings.first { $0.type == .academy }
+        default: return nil
+        }
+    }
+
     var body: some View {
         // Decorative subtrees are accessibilityHidden: 340 scatter
         // images + terrain paths + backdrop panels in the AX tree
@@ -973,6 +1079,14 @@ struct WorldMapCanvas: View {
             // wall does not bisect them — they read as complete
             // objects against the wall's outer face.
             districtFrontObjects
+            // Kingdom slice 1: floating timer chips over the work
+            // itself + completion glow. Above the objects, below
+            // the tap diamond; never eat taps.
+            timerChipsLayer
+                .allowsHitTesting(false)
+            completionGlowLayer
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             if buildMode { buildGridLayer }
             // The district anchor sits above the buildings: drawn
             // below them the Citadel sprite covers its centre and it

@@ -47,6 +47,9 @@ final class GameState: ObservableObject {
     @Published var onboardingDone = false
     /// Filled when a summon-10x consumable is granted offline; SummonView presents it.
     @Published var pendingSummonResults: [Commander]?
+    /// Kingdom slice 1: recent queue completions for in-world FX
+    /// (toast + building glow). Live completions only.
+    @Published var completions: [LocalSim.CompletionEvent] = []
 
     let local = LocalSim()
     let api = APIClient.shared
@@ -62,7 +65,10 @@ final class GameState: ObservableObject {
         // Retention acceptance: a launch-arg-only seeded mid-run realm for
         // the UI test. Never runs in normal play; never overwrites progress.
         if ProcessInfo.processInfo.arguments.contains("--emberfall-acceptance") {
-            local.seedAcceptance()
+            // Completion lab: walls land ~6s after launch so the
+            // completion FX is capturable deterministically.
+            let completionSoon = ProcessInfo.processInfo.arguments.contains("--show-completion")
+            local.seedAcceptance(completionInSeconds: completionSoon ? 6 : nil)
         }
         // Landscape foundation (JOB ZERO): daily login streak for the city
         // side panel. Runs on every launch, after the seed, so the seeded
@@ -154,6 +160,37 @@ final class GameState: ObservableObject {
         apFullInSeconds = local.secondsUntilAPFull()
         marchPrimaryId = local.state.marchPrimaryId
         marchSecondaryId = local.state.marchSecondaryId
+        // Completion FX: publish new live completions with a sound +
+        // haptic hook. Old events age out of the toast on their own.
+        let fresh = local.completions.filter { Date().timeIntervalSince($0.at) < 12 }
+        if fresh.count > completions.count {
+            SoundManager.shared.play(.victory)
+            Haptics.success()
+        }
+        completions = fresh
+    }
+
+    /// Running-work end times by kind, for the quest pill's
+    /// in-progress state (kingdom slice 1).
+    var runningEndsAt: [String: Date] {
+        var out: [String: Date] = [:]
+        if let e = snapshot?.buildQueues.map(\.endsAt).min() { out["build"] = e }
+        if let e = snapshot?.trainQueues.map(\.endsAt).min() { out["train"] = e }
+        if mode == .offline, let e = local.state.researchQueue?.endsAt { out["research"] = e }
+        if let e = marches.filter({ $0.status == "marching" }).map(\.arrivesAt).min() { out["march"] = e }
+        return out
+    }
+
+    /// What the home quest pill shows (claimable > in-progress >
+    /// next > done). One source for City strip + World chip.
+    var questPillDisplay: QuestPill.Display {
+        QuestPill.display(
+            quests: quests.map {
+                QuestPill.QuestState(id: $0.id, title: $0.title,
+                                     progress: $0.progress, target: $0.target,
+                                     claimed: $0.claimed)
+            },
+            runningEndsAt: runningEndsAt)
     }
 
     private func itemDisplayName(_ key: String) -> String {
@@ -329,16 +366,21 @@ final class GameState: ObservableObject {
     /// Build or upgrade at a CELL (Claude A2.7). Offline the sim
     /// places the footprint; online the server still takes a slot,
     /// so the cell maps back to its plot for the API call.
-    func build(type: BuildingKey, cell: CGPoint) async {
+    /// Returns whether the build actually started — callers must not
+    /// play success feedback or dismiss on failure (Codex flag,
+    /// Dec 10: sheets celebrated builds that never queued).
+    @discardableResult
+    func build(type: BuildingKey, cell: CGPoint) async -> Bool {
         if mode == .offline {
-            if !local.build(type: type, cell: cell) { lastError = "Can't build there right now." }
+            let ok = local.build(type: type, cell: cell)
+            if !ok { lastError = "Can't build there right now." }
             refreshLocal()
-            return
+            return ok
         }
-        guard let cityId else { return }
+        guard let cityId else { return false }
         guard onlineConfig?.buildings[type.serverKey] != nil else {
             lastError = "This building is not available on this server."
-            return
+            return false
         }
         isBusy = true; defer { isBusy = false }
         do {
@@ -347,7 +389,11 @@ final class GameState: ObservableObject {
                                     transactionId: store.lastTransactionId)
             store.lastTransactionId = nil
             await refreshOnline()
-        } catch { lastError = (error as? APIError)?.errorDescription ?? error.localizedDescription }
+            return true
+        } catch {
+            lastError = (error as? APIError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
     }
 
     /// Can this type's footprint be placed at this cell (offline:
@@ -398,28 +444,37 @@ final class GameState: ObservableObject {
         } catch { lastError = (error as? APIError)?.errorDescription ?? error.localizedDescription }
     }
 
-    func train(troops: [TroopType: Int], tier: Int) async {
+    @discardableResult
+    func train(troops: [TroopType: Int], tier: Int) async -> Bool {
         if mode == .offline {
-            if !local.train(troops: troops, tier: tier) { lastError = "Can't train those troops yet." }
+            let ok = local.train(troops: troops, tier: tier)
+            if !ok { lastError = "Can't train those troops yet." }
             refreshLocal()
-            return
+            return ok
         }
-        guard let cityId else { return }
+        guard let cityId else { return false }
         do {
             _ = try await api.train(cityId: cityId, troops: troops, tier: tier,
                                     transactionId: store.lastTransactionId)
             store.lastTransactionId = nil
             await refreshOnline()
-        } catch { lastError = (error as? APIError)?.errorDescription ?? error.localizedDescription }
+            return true
+        } catch {
+            lastError = (error as? APIError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
     }
 
-    func startResearch(key: String) async {
+    @discardableResult
+    func startResearch(key: String) async -> Bool {
         if mode == .offline {
-            if !local.startResearch(key: key) { lastError = "Research unavailable." }
+            let ok = local.startResearch(key: key)
+            if !ok { lastError = "Research unavailable." }
             refreshLocal()
-            return
+            return ok
         }
         lastError = "Research on the server arrives with the phase-1 server build."
+        return false
     }
 
     func launchMarch(troops: [TroopType: Int], tier: Int, node: NodeView,
@@ -452,6 +507,9 @@ final class GameState: ObservableObject {
     func summon(count: Int) async -> [Commander] {
         if mode == .offline {
             let got = local.summon(count: count)
+            if got.isEmpty, (1...10).contains(count) {
+                lastError = "Recruiting costs \(local.summonCostGold * count) gold — earn more from the mint, quests and frost dens."
+            }
             refreshLocal()
             return got
         }
