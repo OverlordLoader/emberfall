@@ -221,7 +221,7 @@ struct OfflineSimulationTests {
         let balance = chronology.state.resources["food"]!.amount
         now = now.addingTimeInterval(60)
         let resumed = chronology.resume()
-        expect(abs((resumed.first { $0.0 == .food }?.1 ?? 0) - 60 * boostedRate) < 0.001, "background resume reports actual earned resources")
+        expect(resumed == nil, "short background resume accrues directly, no bank receipt")
         expect(abs(chronology.state.resources["food"]!.amount - balance - 60 * boostedRate) < 0.001, "resume credits gains once")
 
         func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
@@ -895,8 +895,8 @@ struct OfflineSimulationTests {
         legacyJSON.removeValue(forKey: "bankReceipt")
         let legacyURL = root.appendingPathComponent(UUID().uuidString + ".json")
         try JSONSerialization.data(withJSONObject: legacyJSON).write(to: legacyURL)
-        let legacy = LocalSim(saveURL: legacyURL, startTimer: false, clock: { now })
-        expect(legacy.persistenceError == nil && legacy.startupReceipt != nil,
+        let legacyBank = LocalSim(saveURL: legacyURL, startTimer: false, clock: { now })
+        expect(legacyBank.persistenceError == nil && legacyBank.startupReceipt != nil,
                "pre-bank save migrates and banks its first absence")
         // Return analytics + old counters JSON still decodes.
         var returns = LocalAnalytics()
