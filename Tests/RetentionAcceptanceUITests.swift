@@ -52,7 +52,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
             .waitForExistence(timeout: 5),
             "quest pill must show the running build's countdown")
         // Slice 1 trimmed (other-guys r2): NO left-edge slot column
-        // (deferred to Henry's banner decision); idle queues badge
+        // (slice 6 queue pill instead); idle queues badge
         // the existing bottom-bar icons. All three queues are busy
         // in the seed, so no badge shows.
         XCTAssertFalse(app.buttons["city-slot-build"].exists)
@@ -118,7 +118,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["War Drills"].waitForExistence(timeout: 5))
         capture("queues", app)
         // Every queue row has a working speedup. Take the first
-        // Hittable one: the City tab's active-queue banner also has a
+        // Hittable one: the City tab's queue pill also has a
         // "Speed up" button behind the sheet, and a bare firstMatch
         // finds that clipped one first (CI run 48302943892). Scoping
         // to app.sheets does not resolve (CI run 48310048123: the
@@ -194,7 +194,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
     /// world-zoom, city-build. Plain launch, onboarding handled
     /// the way GameFlow handles it.
     // Sorts FIRST alphabetically (r5 N9): pinned framings incl.
-    // world-zoom must land inside the 900s capture budget, not
+    // world-zoom must land inside the 1200s capture budget, not
     // 6th behind testCityHUD's 266-437s.
     func testAPinnedFramings() {
         continueAfterFailure = false
@@ -244,7 +244,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
     /// its name, and its composer states kind, reward and renewal
     /// before the player commits AP.
     // Sorts early with pinned framings: frontier captures must
-    // land inside the 900s budget (r5 N9 lesson applied).
+    // land inside the 1200s budget (r5 N9 lesson applied).
     func testAFrontierLandmark() {
         continueAfterFailure = false
         let app = launchApp(["--emberfall-acceptance", "--show-worldmap", "--show-frontier"])
@@ -271,7 +271,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
 
     /// Kingdom slice 5: earned banner preview + equip in
     /// Quests, pennants on the real walls. Sorts early (testA)
-    /// so captures land inside the 900s budget.
+    /// so captures land inside the 1200s budget.
     func testACosmeticBanner() {
         continueAfterFailure = false
         let app = launchApp(["--emberfall-acceptance", "--show-cosmetics"])
@@ -293,6 +293,47 @@ final class RetentionAcceptanceUITests: XCTestCase {
             .waitForExistence(timeout: 10),
             "equipped banner pennants must fly on the walls")
         capture("cosmetic-walls", app)
+    }
+
+    /// Kingdom slice 6 (team decision Dec 11): the active queue
+    /// is a right-edge floating pill, not a full-width banner.
+    /// Collapsed it carries label + countdown + Speed up; tapping
+    /// expands to All queues (and Cancel for build queues).
+    /// Sorts early (testA) so captures land inside the budget.
+    func testAQueuePill() {
+        continueAfterFailure = false
+        let app = launchApp(["--emberfall-acceptance"])
+        let pill = app.buttons["city-queue-pill"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 15),
+                      "queue pill must show on the city frame")
+        XCTAssertTrue(pill.isHittable, "queue pill must be tappable")
+        // Right-edge float, not a banner: the pill toggle sits in
+        // the right half and is far narrower than the frame.
+        XCTAssertGreaterThan(pill.frame.minX, app.frame.width * 0.4,
+                             "queue pill must float at the right edge, frame: \(pill.frame)")
+        XCTAssertLessThan(pill.frame.width, app.frame.width * 0.45,
+                          "queue pill must not span the frame, frame: \(pill.frame)")
+        // Speed up is reachable collapsed — no expand first.
+        let speedup = app.buttons["Speed up"].firstMatch
+        XCTAssertTrue(speedup.waitForExistence(timeout: 5))
+        XCTAssertTrue(speedup.isHittable,
+                      "Speed up must be hittable on the collapsed pill")
+        capture("queue-pill", app)
+        // Expand: All queues action appears; collapse hides it.
+        pill.tap()
+        XCTAssertTrue(app.buttons["city-queue-all"].waitForExistence(timeout: 5),
+                      "expanded pill must offer All queues")
+        capture("queue-pill-expanded", app)
+        pill.tap()
+        XCTAssertTrue(app.buttons["city-queue-all"].waitForNonExistence(timeout: 5),
+                      "collapsing must hide the expanded actions")
+        // Expand again and take All queues to the Queues sheet.
+        pill.tap()
+        XCTAssertTrue(app.buttons["city-queue-all"].waitForExistence(timeout: 5))
+        app.buttons["city-queue-all"].tap()
+        XCTAssertTrue(app.staticTexts["Keep every queue busy"].waitForExistence(timeout: 10),
+                      "All queues must open the Queues sheet")
+        capture("queue-pill-queues-sheet", app)
     }
 
     func testMarchScreenAP() {
@@ -328,7 +369,12 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["×2 Ashguard"].waitForExistence(timeout: 5),
                       "formation label missing; formation header exists: \(app.staticTexts["Your formation"].exists)")
         app.buttons["march-go"].tap()
-        XCTAssertFalse(app.buttons["march-go"].waitForExistence(timeout: 3))
+        // Dismiss stalls 1-3s+ on loaded runners (world re-render);
+        // CI 48879623981 exceeded the old 3s window with the march
+        // itself fine. 10s is the sheet-dismiss budget, not a pass
+        // for a stuck sheet.
+        XCTAssertTrue(app.buttons["march-go"].waitForNonExistence(timeout: 10),
+                      "march sheet must dismiss after March!")
         // AP 100 -> 90, now in the top band badge (§5.4: no AP rail).
         XCTAssertTrue(app.buttons["AP 90/100"].waitForExistence(timeout: 5))
         capture("wilds-after-march", app)

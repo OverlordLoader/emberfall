@@ -749,7 +749,7 @@ struct OfflineSimulationTests {
         expect(FrontierEncounters.respawnSeconds(kind: .campaign, holdingId: "node-0") == nil,
                "campaign dens never respawn")
         expect(FrontierEncounters.tomeReward(kind: .landmark, role: "combat").primary == 6,
-               "landmark pays 20 primary tomes")
+               "landmark pays 6 primary tomes (r6 retune)")
         expect(FrontierEncounters.tomeReward(kind: .renewable, role: "materials").primary == 5,
                "materials holding pays 5 primary tomes (r6 retune)")
         // Stated target: 295-tome tree over ~2 weeks, never a day.
@@ -818,7 +818,7 @@ struct OfflineSimulationTests {
                "renewed holding is marchable again")
         now = frontierRelaunch.state.marches[0].arrivesAt.addingTimeInterval(10)
         frontierRelaunch.tick()
-        expect(frontierRelaunch.state.inventory["tome_mira"] == 30,
+        expect(frontierRelaunch.state.inventory["tome_mira"] == 10,
                "second cycle pays tomes again (sustainable source)")
         expect(frontierRelaunch.state.reports[0].generation == 2,
                "second report names generation 2")

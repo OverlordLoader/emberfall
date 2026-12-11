@@ -31,6 +31,11 @@ struct CityView: View {
     /// world is the default view. Expanding shows the next unlock,
     /// streak and economy (the old side panel's content, compact).
     @State private var questExpanded = false
+    /// Queue pill (kingdom slice 6, team decision Dec 11): the
+    /// active queue floats as a right-edge pill, not a full-width
+    /// banner. Collapsed it still carries label + countdown +
+    /// Speed up; tapping expands to cancel / all-queues actions.
+    @State private var queuePillExpanded = false
     /// One deterministic camera (v2 Priority 1): centre (canvas
     /// coords) + zoom + mode, shared with the World Map tab's camera
     /// contract. The canvas is positioned by MapCamera.offset; pan
@@ -131,7 +136,7 @@ struct CityView: View {
                 .overlay(alignment: .top) { topOverlay(theme, geo: geo) }
                 // Kingdom slice 1 trimmed (other-guys r2): NO
                 // left-edge slot column — deferred until Henry's
-                // queue-banner decision. Idle queues nag via amber
+                // queue-pill decision (slice 6). Idle queues nag via amber
                 // badges on the existing bottom-bar icons; slot
                 // counts live in the Queues sheet.
                 .overlay(alignment: .bottom) { bottomOverlay(theme, geo: geo) }
@@ -233,7 +238,7 @@ struct CityView: View {
         // Full-bleed canvas (world-zoom lane, D1): the world canvas
         // runs edge to edge like the concept; the HUD keeps its
         // safe-area inset via geo.safeAreaInsets (see the zoom
-        // column and the queue banner / march strip paddings).
+        // column and the queue pill / march strip paddings).
         .ignoresSafeArea(.all, edges: .horizontal)
         .background(theme.background)
     }
@@ -612,14 +617,18 @@ struct CityView: View {
                                 .cornerRadius(8)
                                 .accessibilityIdentifier("city-build-hint")
                         }
-                        activeQueueBanner(theme)
-                            // Clear the zoom column on the right edge:
-                            // the banner's Speed up button sat under
-                            // the HOME zoom button (CI run 48302943892
-                            // city-hud). The 56pt clears the column;
-                            // the safe-area inset keeps it clear of
-                            // the sensor housing on the full-bleed canvas.
-                            .padding(.trailing, 56 + geo.safeAreaInsets.trailing)
+                        HStack {
+                            Spacer()
+                            activeQueuePill(theme)
+                        }
+                        // Clear the zoom column on the right edge:
+                        // the old banner's Speed up button sat under
+                        // the HOME zoom button (CI run 48302943892
+                        // city-hud). The 56pt clears the column;
+                        // the safe-area inset keeps it clear of
+                        // the sensor housing on the full-bleed canvas.
+                        .padding(.leading, 10 + geo.safeAreaInsets.leading)
+                        .padding(.trailing, 56 + geo.safeAreaInsets.trailing)
                         if !game.marches.isEmpty {
                             HStack {
                                 Spacer()
@@ -681,7 +690,7 @@ struct CityView: View {
 
     /// Offline-bank collect chip (kingdom slice 2): visible fill
     /// meter toward the cap + one-tap free collect. Only while a
-    /// bank is pending; the queue banner is untouched.
+    /// bank is pending.
     @ViewBuilder
     private func bankChip(_ theme: ThemePack) -> some View {
         if game.mode == .offline, game.bankReceipt != nil, !game.pendingBank.isEmpty {
@@ -734,27 +743,99 @@ struct CityView: View {
         .accessibilityIdentifier("city-builder-status")
     }
 
-    /// The most recently started active queue (train or build), as a
-    /// single compact row above the action bar, with its "Speed up"
-    /// button. The base city screen showed every queue with speedups
-    /// (420b1e7 CityView.queuesSection); the HUD rewrite dropped that
-    /// and GameFlow's "Speed up" step broke (CI run 48296964822:
-    /// GameFlow line 30). One row restores it without a panel — the
-    /// full list lives in the Queues sheet (builder status tap).
-    /// Hidden when no queue is active.
+    /// The most recently started active queue (train or build) as a
+    /// right-edge floating pill above the action bar (kingdom
+    /// slice 6, team decision Dec 11 — replaces the full-width
+    /// queue banner, which covered the district's south half and
+    /// the gatehouse). Collapsed: icon + label + countdown +
+    /// "Speed up" stay one tap away (GameFlow's Speed up step,
+    /// CI run 48296964822, must never need an expand first).
+    /// Tapping the label expands the pill in place: full label,
+    /// Cancel (build queues), and All queues (the Queues sheet,
+    /// same destination as the builder status). Every queue
+    /// action the banner carried stays reachable; the full list
+    /// still lives in the Queues sheet. Hidden when no queue is
+    /// active. A new queue taking over the pill collapses it, so
+    /// expanded actions never point at a stale queue.
     @ViewBuilder
-    private func activeQueueBanner(_ theme: ThemePack) -> some View {
+    private func activeQueuePill(_ theme: ThemePack) -> some View {
         if let snap = game.snapshot,
            let q = (snap.trainQueues + snap.buildQueues)
             .max(by: { ($0.startsAt ?? $0.endsAt) < ($1.startsAt ?? $1.endsAt) }) {
-            QueueRow(queue: q,
-                     onSpeedup: game.mode == .offline || q.kind == "build" ? {
-                        Task { await game.speedup(queueId: q.id) }
-                     } : nil,
-                     onCancel: q.kind == "build" ? {
-                        Task { await game.cancelBuild(queueId: q.id) }
-                     } : nil)
-                .padding(.horizontal, 10)
+            let canSpeedup = game.mode == .offline || q.kind == "build"
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Button(action: {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            queuePillExpanded.toggle()
+                        }
+                        Haptics.tap()
+                    }) {
+                        HStack(spacing: 6) {
+                            Image(systemName: q.kind == "build" ? "hammer.fill"
+                                  : q.kind == "train" ? "shield.fill" : "book.fill")
+                                .foregroundColor(theme.primary)
+                            Text(q.label)
+                                .font(.caption).bold().foregroundColor(theme.text)
+                                .lineLimit(queuePillExpanded ? 2 : 1)
+                                .frame(maxWidth: queuePillExpanded ? 220 : 150,
+                                       alignment: .leading)
+                            Text(fmtCountdown(to: q.endsAt))
+                                .font(.caption).foregroundColor(theme.textDim)
+                                .monospacedDigit().lineLimit(1)
+                            Image(systemName: queuePillExpanded
+                                  ? "chevron.down" : "chevron.up")
+                                .font(.caption2).foregroundColor(theme.textDim)
+                        }
+                    }
+                    .accessibilityIdentifier("city-queue-pill")
+                    .accessibilityLabel("\(q.label), \(fmtCountdown(to: q.endsAt)) left")
+                    .accessibilityHint(queuePillExpanded
+                                       ? "Collapse queue actions"
+                                       : "Expand queue actions")
+                    if canSpeedup {
+                        Button("Speed up") {
+                            Task { await game.speedup(queueId: q.id) }
+                        }
+                        .font(.caption).bold()
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(theme.primary)
+                        .foregroundColor(.white)
+                        .cornerRadius(8)
+                    }
+                }
+                if queuePillExpanded {
+                    HStack(spacing: 8) {
+                        if q.kind == "build" {
+                            Button("Cancel build") {
+                                Task { await game.cancelBuild(queueId: q.id) }
+                            }
+                            .font(.caption).bold()
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(theme.surface2)
+                            .foregroundColor(theme.text)
+                            .cornerRadius(8)
+                            .accessibilityIdentifier("city-queue-cancel")
+                        }
+                        Button("All queues", action: onShowQueues)
+                            .font(.caption).bold()
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(theme.surface2)
+                            .foregroundColor(theme.text)
+                            .cornerRadius(8)
+                            .accessibilityIdentifier("city-queue-all")
+                        Spacer()
+                    }
+                    .accessibilityIdentifier("city-queue-pill-expanded")
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(theme.surface.opacity(0.94))
+            .overlay(RoundedRectangle(cornerRadius: 16)
+                .stroke(theme.gold.opacity(0.6), lineWidth: 1))
+            .cornerRadius(16)
+            .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+            .onChange(of: q.id) { _, _ in queuePillExpanded = false }
         }
     }
 }

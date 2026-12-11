@@ -33,7 +33,9 @@ CAPTURE_NAMES = ["city-hud", "city-hud-expanded", "city-build-mode",
                  "welcome-back-bank", "city-bank-chip",
                  "city-at-rest", "world-zoom", "city-build",
                  "frontier-landmark", "frontier-map",
-                 "cosmetic-banners", "cosmetic-equipped", "cosmetic-walls"]
+                 "cosmetic-banners", "cosmetic-equipped", "cosmetic-walls",
+                 "queue-pill", "queue-pill-expanded",
+                 "queue-pill-queues-sheet"]
 
 
 def png_content_bbox(path):
@@ -282,12 +284,12 @@ def main():
                     "-derivedDataPath", str(OUTPUT / "build"), "-jobs", "3",
                     "-parallel-testing-enabled", "NO", "CODE_SIGNING_ALLOWED=NO",
                     "-resultBundlePath", str(evidence / "RetentionAcceptance.xcresult"),
-                ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=900)
+                ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=1200)
             except subprocess.TimeoutExpired:
                 # Suite timing-fails on the simulator; the captures
                 # taken before the kill are still the evidence.
                 # Export them before failing (kingdom slice 1).
-                log.write("\nretention suite timed out at 900s; exporting captures anyway\n")
+                log.write("\nretention suite timed out at 1200s; exporting captures anyway\n")
             subprocess.run([
                 "xcrun", "xcresulttool", "export", "attachments",
                 "--path", str(evidence / "RetentionAcceptance.xcresult"),
@@ -316,7 +318,7 @@ def main():
                 "missing": [n for n in CAPTURE_NAMES if n not in found],
             }, indent=2), encoding="utf-8")
             if result is None:
-                raise RuntimeError("retention suite timed out at 900s")
+                raise RuntimeError("retention suite timed out at 1200s")
             if result.returncode == 0:
                 check_landscape(evidence)
             result.check_returncode()

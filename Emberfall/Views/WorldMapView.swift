@@ -355,7 +355,7 @@ struct BottomActionBar: View {
     /// Kingdom slice 1 (trimmed per other-guys r2): amber idle
     /// badges on EXISTING bar icons — no new permanent chrome
     /// (City already ~33% vs concept 5.9%; the left-edge slot
-    /// column is deferred until Henry's queue-banner decision).
+    /// column is deferred; the queue pill landed in slice 6).
     /// Keys are QueueSlots.Kind rawValues. Research has no bar
     /// icon, so its badge rides the City icon (the Academy is
     /// in the city).
@@ -3396,16 +3396,21 @@ struct WorldMapCanvas: View {
                     let x = from.x + (to.x - from.x) * f
                     let y = from.y + (to.y - from.y) * f
                     ZStack(alignment: .topLeading) {
+                        // Pole/pennant in canvas units, sized to
+                        // the buildings (76-130): the first cut
+                        // (150 pole, 110x58 cloth) read as sails
+                        // dwarfing the district (CI 48879623981
+                        // captures, read personally).
                         Rectangle().fill(Color(hex: "4A3A28"))
-                            .frame(width: 6, height: 150)
+                            .frame(width: 4, height: 56)
                         PennantShape()
                             .fill(Color(hex: banner.clothHex))
                             .overlay(PennantShape().stroke(
-                                Color(hex: banner.trimHex), lineWidth: 4))
-                            .frame(width: 110, height: 58)
-                            .offset(x: 6, y: 4)
+                                Color(hex: banner.trimHex), lineWidth: 2))
+                            .frame(width: 44, height: 24)
+                            .offset(x: 4, y: 3)
                     }
-                    .offset(x: x - 3, y: y - 150)
+                    .offset(x: x - 2, y: y - 56)
                 }
             }
             .accessibilityElement(children: .ignore)
