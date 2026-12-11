@@ -2878,7 +2878,7 @@ struct WorldMapCanvas: View {
         // No .blossom here: pink spring on an autumn district.
         let kinds: [ScatterKind] = [.oak, .bush, .grass]
         for i in 0..<14 {
-            let p = scatterHash(i * 17 + 3, in: WorldMapGeometry.capital)
+            let p = Self.scatterHash(i * 17 + 3, in: WorldMapGeometry.capital)
             let cx = WorldMapGeometry.capital.midX, cy = WorldMapGeometry.capital.midY
             let dx = (p.x - cx) / max(1, WorldMapGeometry.capital.width / 2)
             let dy = (p.y - cy) / max(1, WorldMapGeometry.capital.height / 2)
