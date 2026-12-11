@@ -761,10 +761,10 @@ struct OfflineSimulationTests {
         expect(legacyNode.kind == .campaign && legacyNode.campaignCleared,
                "legacy defeated den migrates as a permanent campaign clear")
         // Migration: a save without holdings gains them exactly once.
-        let (migrated, migratedURL) = try fixture {
+        let (frontierMigrated, migratedURL) = try fixture {
             $0.nodes.removeAll { $0.kind == .landmark || $0.kind == .renewable }
         }
-        expect(migrated.state.nodes.filter { $0.holdingName != nil }.count == 4,
+        expect(frontierMigrated.state.nodes.filter { $0.holdingName != nil }.count == 4,
                "existing save gains the frontier holdings on load")
         let migratedAgain = LocalSim(saveURL: migratedURL, startTimer: false, clock: { now })
         expect(migratedAgain.state.nodes.filter { $0.id == "holding-rimehold" }.count == 1,
