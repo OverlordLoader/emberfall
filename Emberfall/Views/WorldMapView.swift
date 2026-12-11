@@ -763,24 +763,32 @@ struct WorldMapCanvas: View {
     }
 
     var body: some View {
+        // Decorative subtrees are accessibilityHidden: 340 scatter
+        // images + terrain paths + backdrop panels in the AX tree
+        // made every XCUITest query re-resolve ~500 elements
+        // (testWorldMap stable-frame gate failed, CI 48737659745;
+        // suite 25m -> 35m). VoiceOver should hear buildings, dens
+        // and HUD, not every bush. Interactive/labelled elements
+        // (buildings, den buttons, resource markers, tap diamond,
+        // receipt) stay exposed.
         ZStack(alignment: .topLeading) {
             // The terrain field (material, water, roads) as Path views
             // first, then the detail Canvas over it.
-            terrainFieldLayer
-            terrainLayer
+            terrainFieldLayer.accessibilityHidden(true)
+            terrainLayer.accessibilityHidden(true)
             // Art wiring (Gap 2): the north-edge backdrop — sky +
             // mountains + clouds — above the terrain, below the
             // objects, so the den outposts sit IN FRONT of the
             // mountains.
-            northBackdrop
+            northBackdrop.accessibilityHidden(true)
             // Round 4: the locked-region wash + outline sits UNDER
             // the world objects (it used to paint black plates OVER
             // the sprites). The region name labels are MapView
             // siblings, not canvas children.
-            regionLabelsLayer
-            districtBase
+            regionLabelsLayer.accessibilityHidden(true)
+            districtBase.accessibilityHidden(true)
             worldObjectsLayer
-            districtFront
+            districtFront.accessibilityHidden(true)
             // Buildings whose footprint intersects the near wall ring
             // (goldmint, farm) render here, after the wall, so the
             // wall does not bisect them — they read as complete
@@ -814,8 +822,9 @@ struct WorldMapCanvas: View {
                                  river: riverBand, pond: pondPoint)
                 }
                 .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
-            dayTint
+            dayTint.accessibilityHidden(true)
         }
         .frame(width: WorldMapGeometry.width, height: WorldMapGeometry.projectedHeight)
         // Land, not snow: the base-land tiles cover the whole world
@@ -1959,28 +1968,19 @@ struct WorldMapCanvas: View {
     /// Panel B (world-zoom lane): the backdrop covered the north-east
     /// only — the north-west edge was bare green meeting the HUD.
     /// A second panel mirrors panel A (.scaleEffect(x: -1)) so the
-    /// mountain motif does not repeat, butting panel A at x 4400
-    /// (sky) / 4600 (mountains) at full opacity — the joint is
-    /// opaque on both sides, the outer edges fade. Panel B is NOT a
+    /// mountain motif does not repeat. The panels CROSS-FADE at the
+    /// joint (panel B drawn over panel A, fading out across it):
+    /// the original butt joint at full opacity showed a visible
+    /// mist step at canvas x 4600 in the city captures — mirroring
+    /// flips the slope sign, so the mist line kinks at the joint
+    /// even though the edge columns match. Panel B is NOT a
     /// stretch of panel A (a 1.74x horizontal stretch visibly
-    /// softens it).
+    /// softens it); B is widened 13% only to carry the fade tail.
     private var northBackdrop: some View {
         ZStack(alignment: .topLeading) {
-            // Panel B (west), mirrored: sky (1000,1400) 3400x700,
-            // mountains (1600,1600) 3000x750. Fade leading (outer
-            // west edge), opaque trailing (butts panel A at 4400/4600).
-            artImage(ThemePack.active.terrain("skyBand"), fallback: Color.clear,
-                     width: 3400, height: 700)
-                .scaleEffect(x: -1, y: 1)
-                .mask(backdropEdgeFade(fadeLeading: true, fadeTrailing: false))
-                .offset(x: 1000, y: 1400)
-            artImage(ThemePack.active.terrain("mountains"), fallback: Color.clear,
-                     width: 3000, height: 750)
-                .scaleEffect(x: -1, y: 1)
-                .mask(backdropEdgeFade(fadeLeading: true, fadeTrailing: false))
-                .offset(x: 1600, y: 1600)
-            // Panel A (east): opaque leading (butts panel B), fade
-            // trailing (outer east edge).
+            // Panel A (east): opaque leading, fade trailing (outer
+            // east edge). Drawn first so panel B's fade tail blends
+            // over it at the joint.
             artImage(ThemePack.active.terrain("skyBand"), fallback: Color.clear,
                      width: 3400, height: 700)
                 .mask(backdropEdgeFade(fadeLeading: false, fadeTrailing: true))
@@ -1989,6 +1989,20 @@ struct WorldMapCanvas: View {
                      width: 3000, height: 750)
                 .mask(backdropEdgeFade(fadeLeading: false, fadeTrailing: true))
                 .offset(x: 4600, y: 1600)
+            // Panel B (west), mirrored: sky (1000,1400) 3800x700,
+            // mountains (1600,1600) 3400x750. Fades at both edges:
+            // leading into the west field, trailing across panel A
+            // (sky tail 4344-4800, mountains tail 4592-5000).
+            artImage(ThemePack.active.terrain("skyBand"), fallback: Color.clear,
+                     width: 3800, height: 700)
+                .scaleEffect(x: -1, y: 1)
+                .mask(backdropEdgeFade(fadeLeading: true, fadeTrailing: true))
+                .offset(x: 1000, y: 1400)
+            artImage(ThemePack.active.terrain("mountains"), fallback: Color.clear,
+                     width: 3400, height: 750)
+                .scaleEffect(x: -1, y: 1)
+                .mask(backdropEdgeFade(fadeLeading: true, fadeTrailing: true))
+                .offset(x: 1600, y: 1600)
             artImage(ThemePack.active.terrain("cloud01"), fallback: Color.clear,
                      width: 600, height: 300)
                 .offset(x: 4800, y: 1500)
@@ -2055,6 +2069,27 @@ struct WorldMapCanvas: View {
     private var districtBase: some View {
         let r = WorldMapGeometry.capital
         return ZStack(alignment: .topLeading) {
+            // District floor: the backdrop panels extend to canvas
+            // y 2350, south of the district north vertex (y 1824),
+            // so their mist washed over the interior — buildings
+            // floated on fog instead of ground (city captures,
+            // CI 48732215746). Repaint the interior diamond in the
+            // field's olive over the mist, under the walls; the
+            // plaza, crop rows, border props and buildings draw
+            // after and give it detail. The concept's interior is
+            // green ground, never mist.
+            Path { p in
+                p.move(to: WorldMapGeometry.project(CGPoint(x: r.minX + 1, y: r.minY + 1)))
+                p.addLine(to: WorldMapGeometry.project(CGPoint(x: r.maxX - 1, y: r.minY + 1)))
+                p.addLine(to: WorldMapGeometry.project(CGPoint(x: r.maxX - 1, y: r.maxY - 1)))
+                p.addLine(to: WorldMapGeometry.project(CGPoint(x: r.minX + 1, y: r.maxY - 1)))
+                p.closeSubpath()
+            }
+            .fill(Color(hex: "7A8448"))
+            // The stone plaza redrawn over the floor (the terrain-ops
+            // plaza sits under the backdrop mist and the floor).
+            wobbledCellEllipse(at: CGPoint(x: 63.5, y: 63.5), radiusX: 3.2, radiusY: 3.2, seed: 61)
+                .fill(Color(hex: "8A8C83").opacity(0.55))
             // North edge (u-direction), behind the buildings: 8 equal
             // butt-jointed art tiles from the NW tower to the NE
             // tower. Runs meet AT the corner towers — the old 3.6-cell
@@ -2419,7 +2454,7 @@ struct WorldMapCanvas: View {
     }
 
     private var worldObjectsLayer: some View {
-        // Scatter culls to the settled visible rect + a 900pt margin
+        // Scatter culls to the settled visible rect + a 600pt margin
         // (covers camera-animation travel, so no pop-in at the frame
         // edge). 340 always-on Image layers saturated the CI
         // simulator's software compositor — suite 25m -> 35m, march
@@ -2427,28 +2462,30 @@ struct WorldMapCanvas: View {
         // In-frame visuals are unchanged; only off-screen props skip
         // rendering. District/resource/dens/brazier/crops always
         // render (few, and receipt-relevant).
-        let cull = visibleWorldRect.insetBy(dx: -900, dy: -900)
+        let cull = visibleWorldRect.insetBy(dx: -600, dy: -600)
         return ZStack(alignment: .topLeading) {
             ForEach(worldObjects) { obj in
                 switch obj.kind {
                 case .scatter(let kind, let point):
                     if cull.contains(CGPoint(x: obj.groundX, y: obj.groundY)) {
                         scatterProp(kind, at: point, wild: true)
+                            .accessibilityHidden(true)
                     }
                 case .district(let d):
                     if let b = d.building {
                         buildingView(b.view, ground: b.ground, size: b.size)
                     } else if let pr = d.prop {
                         scatterProp(pr.kind, at: pr.point)
+                            .accessibilityHidden(true)
                     }
                 case .resource(let i):
                     resourceNodeMarker(resourceNodes[i])
                 case .dens(let node):
                     densNodeButton(node)
                 case .brazier:
-                    brazierProp
+                    brazierProp.accessibilityHidden(true)
                 case .crops:
-                    cropRows
+                    cropRows.accessibilityHidden(true)
                 }
             }
         }
