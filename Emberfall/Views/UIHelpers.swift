@@ -350,6 +350,11 @@ struct TopBandView: View {
     /// bar is hidden on the City/World tabs, so this gear is the only
     /// remaining Settings access there (v2 Priority 1).
     var onOpenSettings: (() -> Void)? = nil
+    /// Safe-area insets the caller is ignoring (full-bleed map tabs):
+    /// the scrim background runs edge to edge, the content keeps
+    /// clear of the sensor housing. Zero in safe-area contexts
+    /// (RootView's route chrome).
+    var contentInsets: EdgeInsets = EdgeInsets()
     @State private var showAP = false
     @State private var showKingdom = false
     @State private var showPowerDetail = false
@@ -374,7 +379,7 @@ struct TopBandView: View {
                 Button(action: onOpenSettings) {
                     Image(systemName: "gearshape.fill")
                         .font(.caption).bold()
-                        .frame(width: 40, height: 40)
+                        .frame(width: 32, height: 32)
                         .background(theme.surface).foregroundColor(theme.text)
                         .cornerRadius(10)
                 }
@@ -382,9 +387,17 @@ struct TopBandView: View {
                 .accessibilityLabel("Settings")
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 48)
-        .background(theme.surface.opacity(0.92))
+        .padding(.leading, 10 + contentInsets.leading)
+        .padding(.trailing, 10 + contentInsets.trailing)
+        // World-zoom lane: the band is a warm translucent scrim
+        // (was theme.surface at 0.92, an opaque dark slab that cut
+        // the sky flat — D13). The concept's band reads ~(103,95,71),
+        // a light scrim you see the world through. Height 48 -> 36
+        // (11.9% -> 9% of the 402pt frame; 8% / 32pt is not reachable
+        // without shrinking the badge below its legibility floor —
+        // the badge must never compress, CI 48505294011).
+        .frame(height: 36)
+        .background(Color(hex: "6B5B3E").opacity(0.62))
         .overlay(alignment: .topLeading) {
             kingdomPanel
         }
@@ -481,10 +494,10 @@ struct TopBandView: View {
         let citadel = game.snapshot?.buildings.first { $0.type == .citadel }?.level ?? 1
         return HStack(spacing: 6) {
             Button(action: { showKingdom.toggle(); Haptics.tap() }) {
-                themedImage("emberfall_ui_badge_shield", systemFallback: "crown.fill", size: 26)
+                themedImage("emberfall_ui_badge_shield", systemFallback: "crown.fill", size: 22)
                     .foregroundColor(theme.gold)
             }
-            .frame(width: 40, height: 40)
+            .frame(width: 32, height: 32)
             .accessibilityIdentifier("kingdom-panel-toggle")
             .accessibilityLabel("Kingdom")
             VStack(alignment: .leading, spacing: 0) {
@@ -510,7 +523,7 @@ struct TopBandView: View {
                 }
             }
         }
-        .padding(.horizontal, 8).padding(.vertical, 6)
+        .padding(.horizontal, 8).padding(.vertical, 2)
         .background(theme.surface)
         .cornerRadius(10)
         .accessibilityIdentifier("city-badge")

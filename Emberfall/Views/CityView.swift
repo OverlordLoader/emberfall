@@ -130,13 +130,14 @@ struct CityView: View {
                 .clipped()
                 .overlay(alignment: .top) {
                     VStack(spacing: 8) {
-                        topBand(theme)
+                        topBand(theme, insets: geo.safeAreaInsets)
                         HStack(alignment: .top, spacing: 8) {
                             questStrip(theme)
                             Spacer()
                             builderStatus(theme)
                         }
-                        .padding(.horizontal, 10)
+                        .padding(.leading, 10 + geo.safeAreaInsets.leading)
+                        .padding(.trailing, 10 + geo.safeAreaInsets.trailing)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -154,14 +155,16 @@ struct CityView: View {
                             // Clear the zoom column on the right edge:
                             // the banner's Speed up button sat under
                             // the HOME zoom button (CI run 48302943892
-                            // city-hud).
-                            .padding(.trailing, 56)
+                            // city-hud). The 56pt clears the column;
+                            // the safe-area inset keeps it clear of
+                            // the sensor housing on the full-bleed canvas.
+                            .padding(.trailing, 56 + geo.safeAreaInsets.trailing)
                         if !game.marches.isEmpty {
                             HStack {
                                 Spacer()
                                 MarchStripView()
                             }
-                            .padding(.trailing, 56)
+                            .padding(.trailing, 56 + geo.safeAreaInsets.trailing)
                         }
                         BottomActionBar(buildMode: buildMode,
                                         marchAvailable: firstUndefeatedDen != nil,
@@ -189,7 +192,7 @@ struct CityView: View {
                             zoomHome()
                         }
                     }
-                    .padding(.trailing, 8)
+                    .padding(.trailing, 8 + geo.safeAreaInsets.trailing)
                 }
                 // The drag must not swallow child taps: a plain
                 // .gesture() on this container competes with the
@@ -284,6 +287,11 @@ struct CityView: View {
                 }
                 .onChange(of: cityAction) { _, _ in applyCityAction() }
         }
+        // Full-bleed canvas (world-zoom lane, D1): the world canvas
+        // runs edge to edge like the concept; the HUD keeps its
+        // safe-area inset via geo.safeAreaInsets (see the zoom
+        // column and the queue banner / march strip paddings).
+        .ignoresSafeArea(.all, edges: .horizontal)
         .background(theme.background)
     }
 
@@ -476,10 +484,12 @@ struct CityView: View {
     // MARK: - Top band: badge + resources + streak + hero
 
     /// The shared §5.4 top band (TopBandView in UIHelpers): the same
-    /// 48pt band on the City and World Map tabs, with AP in the badge.
-    private func topBand(_ theme: ThemePack) -> some View {
+    /// band on the City and World Map tabs, with AP in the badge.
+    /// Full-bleed canvas: the scrim runs edge to edge, the content
+    /// keeps the safe-area inset.
+    private func topBand(_ theme: ThemePack, insets: EdgeInsets) -> some View {
         TopBandView(theme: theme, onOpenWardens: onOpenWardens,
-                    onOpenSettings: onOpenSettings)
+                    onOpenSettings: onOpenSettings, contentInsets: insets)
     }
 
     // MARK: - Quest strip (collapsible, upper-left)

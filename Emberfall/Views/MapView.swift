@@ -94,10 +94,18 @@ struct MapView: View {
         // No NavigationStack: its nav bar broke the 48pt top band.
         ZStack(alignment: .topLeading) {
             mapViewport(theme)
-            TopBandView(theme: theme, onOpenWardens: onOpenWardens,
-                        onOpenReports: { showReports = true },
-                        onOpenSettings: onOpenSettings)
-                .frame(maxWidth: .infinity)
+            // The band runs full-bleed like the canvas (and like the
+            // City tab's band — the two tabs must not show different
+            // band widths); its content keeps the safe-area inset.
+            GeometryReader { bandGeo in
+                TopBandView(theme: theme, onOpenWardens: onOpenWardens,
+                            onOpenReports: { showReports = true },
+                            onOpenSettings: onOpenSettings,
+                            contentInsets: bandGeo.safeAreaInsets)
+                    .frame(maxWidth: .infinity)
+            }
+            .ignoresSafeArea(.all, edges: .horizontal)
+            .frame(height: 36)
             VStack {
                 Spacer()
                 BottomActionBar(marchAvailable: firstUndefeatedDen != nil,
@@ -194,15 +202,21 @@ struct MapView: View {
                 // band, +/- controls at the right edge below them,
                 // region labels tracking their regions, the march
                 // toast bottom-right above the bar. Nothing over the
-                // map's middle.
+                // map's middle. The HUD keeps the safe-area inset
+                // (geo.safeAreaInsets) — the canvas is full-bleed,
+                // the controls are not under the sensor housing.
                 questChip(theme)
-                    .offset(x: 8, y: 56)
+                    .offset(x: 8 + geo.safeAreaInsets.leading, y: 56)
                 presetPills(theme)
                     .frame(width: 200, alignment: .trailing)
-                    .offset(x: geo.size.width - 208, y: 56)
+                    .offset(x: geo.size.width - 208 - geo.safeAreaInsets.trailing, y: 56)
                 cameraControls(theme)
-                    .offset(x: geo.size.width - 52, y: 140)
-                capitalPill(theme, viewport: geo.size)
+                    .offset(x: geo.size.width - 52 - geo.safeAreaInsets.trailing, y: 140)
+                // CAPITAL pill DELETED (world-zoom lane): its leader
+                // line was the thin white line on the west wall run —
+                // 52pt, 1pt thick, aimed at cell (56,64), one full
+                // cell OUTSIDE the wall ring (ring starts at 57).
+                // The district polygon is already the tap target.
                 // Frost Dens region label — the map-native way to
                 // focus the dens (v2 Priority 1: the expansion strip
                 // is gone). A SIBLING of the canvas, not a child:
@@ -218,7 +232,7 @@ struct MapView: View {
                 regionLabel(for: .thawWar, theme, viewport: geo.size)
                 if !game.marches.isEmpty {
                     MarchStripView()
-                        .padding(.trailing, 8)
+                        .padding(.trailing, 8 + geo.safeAreaInsets.trailing)
                         .padding(.bottom, 64)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 }
@@ -270,6 +284,13 @@ struct MapView: View {
             .onChange(of: camera.zoom) { _, _ in syncCameraToReceipt() }
             .onChange(of: camera.generation) { _, _ in syncCameraToReceipt() }
         }
+        // Full-bleed canvas (world-zoom lane, D1 — the highest-impact
+        // single defect): the world canvas was confined to the
+        // landscape safe area, leaving solid #141010 bars (14.2% of
+        // every frame). The GeometryReader ignores the safe area
+        // horizontally, so the canvas runs edge to edge like the
+        // concept; the HUD keeps its inset via geo.safeAreaInsets.
+        .ignoresSafeArea(.all, edges: .horizontal)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -559,40 +580,10 @@ struct MapView: View {
             .lineLimit(1)
     }
 
-    /// The small CAPITAL edge label (addendum §6(c), v2 Priority 5):
-    /// a pill at the district's west edge midpoint with a short
-    /// leader line — never over or under the Citadel sprite. Visible
-    /// only zoomed out (zoom < 0.65) and only while the edge point is
-    /// on screen. The district polygon stays the tap target. Never
-    /// eats taps (allowsHitTesting false).
-    @ViewBuilder
-    private func capitalPill(_ theme: ThemePack, viewport: CGSize) -> some View {
-        if camera.zoom < 0.65 {
-            let edge = WorldMapGeometry.project(CGPoint(x: WorldMapGeometry.capital.minX,
-                                                        y: WorldMapGeometry.capital.midY))
-            let s = MapCamera.screenPoint(world: (Double(edge.x), Double(edge.y)),
-                                          center: (Double(camera.center.x), Double(camera.center.y)),
-                                          zoom: Double(camera.zoom),
-                                          viewport: (Double(viewport.width), Double(viewport.height)))
-            let pillCenter = CGPoint(x: s.x - 90, y: s.y)
-            if pillCenter.x > 40, pillCenter.x < viewport.width - 40,
-               pillCenter.y > 12, pillCenter.y < viewport.height - 12 {
-                ZStack(alignment: .topLeading) {
-                    Path { p in
-                        p.move(to: CGPoint(x: pillCenter.x + 38, y: pillCenter.y))
-                        p.addLine(to: CGPoint(x: s.x, y: s.y))
-                    }
-                    .stroke(theme.text.opacity(0.6), lineWidth: 1)
-                    Text("CAPITAL").font(.caption2).bold().foregroundColor(theme.text)
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(theme.surface.opacity(0.94)).cornerRadius(8)
-                        .offset(x: pillCenter.x - 38, y: pillCenter.y - 11)
-                }
-                .allowsHitTesting(false)
-            }
-        }
-    }
-
+    /// (Deleted, world-zoom lane: the CAPITAL pill + leader line.
+    /// The leader was the thin white line on the west wall run,
+    /// aimed one cell outside the wall ring. The district polygon
+    /// is the tap target.)
     /// The Frost Dens region label, in viewport coordinates — the
     /// map-native way to focus the dens (v2 Priority 1: the
     /// expansion strip is gone). Positioned from the region's

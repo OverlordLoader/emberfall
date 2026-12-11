@@ -297,7 +297,16 @@ enum WorldCamera {
         return clampZoom(min(w * 0.64 / 1024, h * 0.55 / 512))
     }
     /// World preset: district and surroundings (review §3.3).
-    static let worldPreset: Double = 0.30
+    /// A FIXED constant, not derived from the district (Codex
+    /// correction, Dec 10: the brief's old "derived" claim was
+    /// wrong — City is the derived one). 0.30 -> 0.36 in the
+    /// world-zoom lane (Codex's value, parent's reconciliation):
+    /// the district lands at ~39.4% of the full frame vs the
+    /// concept's 40.8%. Claude's 0.40 is NOT used — it would sit
+    /// within 5% of the derived cityZoom 0.419, nearly collapsing
+    /// World into City, and that touches the OPEN City-preset
+    /// decision (Henry's call).
+    static let worldPreset: Double = 0.36
     /// On-screen +/− step (review §3.3: multiply/divide by 1.20).
     static let zoomStepFactor: Double = 1.20
 

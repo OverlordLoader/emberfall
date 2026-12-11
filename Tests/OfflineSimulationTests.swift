@@ -501,8 +501,8 @@ struct OfflineSimulationTests {
         expect(abs(WorldCamera.fitScale(viewportWidth: 768, viewportHeight: 360) - 0.18) < 0.001,
                "fit scale clamps to the minimum zoom on a phone viewport")
         expect(abs(WorldCamera.cityZoom(viewportWidth: 844, viewportHeight: 390) - 0.418945) < 0.001
-               && WorldCamera.worldPreset == 0.30,
-               "City zoom is derived from the district (round 4: 844x390 -> 0.419), World preset 0.30")
+               && WorldCamera.worldPreset == 0.36,
+               "City zoom is derived from the district (round 4: 844x390 -> 0.419), World preset 0.36")
         expect(WorldCamera.clampZoom(3.0) == 2.2 && WorldCamera.clampZoom(0.1) == 0.18,
                "pinch zoom clamps to 0.18-2.20")
         expect(abs(WorldCamera.zoomed(0.65, closer: true) - 0.78) < 0.001,
