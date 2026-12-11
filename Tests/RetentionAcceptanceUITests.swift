@@ -237,6 +237,33 @@ final class RetentionAcceptanceUITests: XCTestCase {
                       "collect drains the bank and removes the chip")
     }
 
+    /// Kingdom slice 4: the frontier landmark is on the map with
+    /// its name, and its composer states kind, reward and renewal
+    /// before the player commits AP.
+    func testFrontierLandmark() {
+        continueAfterFailure = false
+        let app = launchApp(["--emberfall-acceptance", "--show-worldmap", "--show-frontier"])
+        XCTAssertTrue(app.navigationBars["Attack"].waitForExistence(timeout: 15),
+                      "landmark composer must auto-open")
+        XCTAssertTrue(app.staticTexts["Rimehold"].waitForExistence(timeout: 5))
+        let kind = app.staticTexts["march-node-kind"]
+        XCTAssertTrue(kind.waitForExistence(timeout: 5))
+        XCTAssertTrue(kind.label.contains("frontier landmark"),
+                      "composer must name the landmark, got: \(kind.label)")
+        let reward = app.staticTexts["march-reward-line"]
+        XCTAssertTrue(reward.waitForExistence(timeout: 5))
+        XCTAssertTrue(reward.label.contains("tomes") && reward.label.contains("renews"),
+                      "composer must state reward + renewal, got: \(reward.label)")
+        capture("frontier-landmark", app)
+        app.buttons["Cancel"].tap()
+        let landmark = app.buttons["worldmap-node-holding-rimehold"]
+        XCTAssertTrue(landmark.waitForExistence(timeout: 5),
+                      "landmark must exist on the map")
+        XCTAssertTrue(landmark.label.contains("Rimehold"),
+                      "landmark AX label must carry its name, got: \(landmark.label)")
+        capture("frontier-map", app)
+    }
+
     func testMarchScreenAP() {
         continueAfterFailure = false
         let app = launchApp(["--emberfall-acceptance", "--show-march"])

@@ -2931,7 +2931,7 @@ struct WorldMapCanvas: View {
         // re-copy + re-sort ~380 objects when nothing structural
         // changed. Key = buildings + nodes + mode/origin.
         let key = districtBuildings.map { "\($0.id):\($0.level):\($0.state)" }.joined(separator: ",")
-            + "|" + game.nodes.map { "\($0.id):\($0.defeated)" }.joined(separator: ",")
+            + "|" + game.nodes.map { "\($0.id):\($0.defeated):\($0.kind.rawValue):\($0.generation):\($0.respawnAt?.timeIntervalSince1970 ?? 0)" }.joined(separator: ",")
             + "|\(game.mode == .offline)|\(game.mapOriginX),\(game.mapOriginY)"
         if let cache = Self.worldObjectsCache, cache.key == key { return cache.objs }
         var objs = Self.scatterObjects
@@ -3160,18 +3160,53 @@ struct WorldMapCanvas: View {
     /// pill was a labelled element on every den.
     private func densNodeButton(_ node: NodeView) -> some View {
         let point = WorldMapGeometry.project(densPoint(gridX: node.x, gridY: node.y))
+        // Kingdom slice 4: the landmark settlement reads bigger
+        // than a den and carries its name on the map (concept
+        // top-right holding); other holdings get a name plate
+        // too. Same den-outpost sprite — distinct settlement art
+        // is a later commission, named in the evidence notes.
+        let size: CGFloat = node.kind == .landmark ? 116 : 76
+        let renewing = node.defeated && node.respawnAt != nil
         return Button(action: { selectedNode = node }) {
-            worldImage(ThemePack.active.worldProp("den-outpost"),
-                       fallback: denMound(node: node),
-                       width: 76, height: 76)
-            .frame(width: 76, height: 76)
+            ZStack(alignment: .top) {
+                worldImage(ThemePack.active.worldProp("den-outpost"),
+                           fallback: denMound(node: node),
+                           width: size, height: size)
+                .frame(width: size, height: size)
+                if let holding = node.holdingName {
+                    Text(renewing ? "\(holding) · renewing" : holding)
+                        .font(.system(size: node.kind == .landmark ? 15 : 12, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Color(hex: "1F1812").opacity(0.82))
+                        .cornerRadius(7)
+                        .offset(y: -6)
+                        .fixedSize()
+                }
+            }
+            .frame(width: size, height: size)
         }
         .buttonStyle(.plain)
         .disabled(node.defeated)
         .opacity(node.defeated ? 0.5 : 1)
-        .offset(x: point.x - 38, y: point.y - 38)
+        .offset(x: point.x - size / 2, y: point.y - size / 2)
         .accessibilityIdentifier("worldmap-node-\(node.id)")
-        .accessibilityLabel("\(node.name), level \(node.level)\(node.defeated ? ", cleared" : "")")
+        .accessibilityLabel(nodeAccessibilityLabel(node))
+    }
+
+    private func nodeAccessibilityLabel(_ node: NodeView) -> String {
+        let name = node.holdingName ?? node.name
+        var label = "\(name), level \(node.level)"
+        if node.kind == .landmark { label += ", frontier landmark" }
+        if let role = node.role { label += ", \(role) holding" }
+        if node.defeated {
+            if let at = node.respawnAt {
+                label += ", renewing, back in \(fmtCountdown(to: at))"
+            } else {
+                label += ", cleared"
+            }
+        }
+        return label
     }
 
     /// Interim frost-den outpost (code-drawn, pending the
@@ -3297,7 +3332,18 @@ struct WorldMapCanvas: View {
         return game.marches.compactMap { m in
             let total = m.arrivesAt.timeIntervalSince(m.departsAt)
             guard total > 0 else { return nil }
-            let progress = min(1, max(0, now.timeIntervalSince(m.departsAt) / total))
+            // Kingdom slice 4: the return leg walks the dot home
+            // (progress 1 → 0 over arrivesAt→returnsAt) instead
+            // of parking it on the target until it vanishes.
+            let progress: Double
+            if m.status == "returning", let returnsAt = m.returnsAt,
+               returnsAt > m.arrivesAt {
+                let back = now.timeIntervalSince(m.arrivesAt)
+                    / returnsAt.timeIntervalSince(m.arrivesAt)
+                progress = min(1, max(0, 1 - back))
+            } else {
+                progress = min(1, max(0, now.timeIntervalSince(m.departsAt) / total))
+            }
             let target = WorldMapGeometry.project(densPoint(gridX: m.tx, gridY: m.ty))
             let composition = m.troops.sorted { $0.value > $1.value }.prefix(3).map { ($0.key, $0.value) }
             return (Self.densApproachCells.map { WorldMapGeometry.project($0) } + [target],

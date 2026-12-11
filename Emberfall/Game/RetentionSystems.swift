@@ -205,6 +205,106 @@ enum LoginStreak {
     }
 }
 
+/// Kingdom slice 4 — frontier landmark + renewable encounters.
+///
+/// Two lifecycles that must never be conflated (kingdom plan,
+/// Codex's catch): CAMPAIGN dens clear permanently and are the
+/// only denominator the Frostfront gate reads; RENEWABLE
+/// encounters at named NPC holdings respawn on a timer and can
+/// never relock anything. The first landmark (Rimehold, concept
+/// top-right) is a holding whose first clear is a permanent
+/// campaign milestone — after that it hosts renewable contracts
+/// like the other holdings. Renewable victories are the
+/// sustainable tome source: campaign dens alone cap out at
+/// ~140 primary tomes lifetime, one skill tree needs 295.
+enum FrontierEncounters {
+    enum Kind: String, Codable {
+        case campaign   // one-shot den; permanent clear; gate denominator
+        case landmark   // named holding; first clear permanent, then renewable
+        case renewable  // named holding contract; respawns
+        case relief     // difficulty-relief pack; neither gate nor holding
+    }
+
+    struct Holding {
+        let id: String
+        let name: String
+        /// combat | supply | materials — what the holding is for,
+        /// stated in the march composer before the player commits.
+        let role: String
+        let kind: Kind
+        /// Position on the 24-cell offline wilds grid (densPoint
+        /// maps it into the Frost Dens region; high x / low y is
+        /// the concept's top-right).
+        let x: Int
+        let y: Int
+        let level: Int
+        let amount: Int
+        let respawnSeconds: Double
+    }
+
+    /// The seeded holdings. Stable ids: existing saves gain any
+    /// missing holding on load, never duplicates.
+    static let holdings: [Holding] = [
+        Holding(id: "holding-rimehold", name: "Rimehold", role: "combat",
+                kind: .landmark, x: 21, y: 3, level: 5, amount: 600,
+                respawnSeconds: 4 * 3600),
+        Holding(id: "holding-tomekeeper", name: "Tomekeeper's Hollow", role: "materials",
+                kind: .renewable, x: 17, y: 7, level: 3, amount: 240,
+                respawnSeconds: 2 * 3600),
+        Holding(id: "holding-hollowmere", name: "Hollowmere Camp", role: "supply",
+                kind: .renewable, x: 13, y: 4, level: 2, amount: 300,
+                respawnSeconds: 2 * 3600),
+        Holding(id: "holding-galebreak", name: "Galebreak Watch", role: "combat",
+                kind: .renewable, x: 19, y: 12, level: 4, amount: 360,
+                respawnSeconds: 3 * 3600),
+    ]
+
+    static func holding(id: String) -> Holding? {
+        holdings.first { $0.id == id }
+    }
+
+    /// Respawn interval for a node kind/role. Campaign and relief
+    /// never respawn (nil).
+    static func respawnSeconds(kind: Kind, holdingId: String) -> Double? {
+        switch kind {
+        case .campaign, .relief: return nil
+        case .landmark, .renewable:
+            return holding(id: holdingId)?.respawnSeconds ?? 2 * 3600
+        }
+    }
+
+    /// Tome reward for a victory, by encounter kind/role. The
+    /// campaign baseline (10 primary / 5 secondary, slice 1) is
+    /// unchanged; holdings pay more because they are the
+    /// repeatable source and cost the same 10 AP. At AP regen
+    /// (12/hour, 10 per march) a materials holding sustains
+    /// ~18 primary tomes/hour — a full skill tree (295) is a
+    /// long-term goal, not a wall.
+    static func tomeReward(kind: Kind, role: String?) -> (primary: Int, secondary: Int) {
+        switch kind {
+        case .campaign, .relief: return (10, 5)
+        case .landmark: return (20, 10)
+        case .renewable:
+            return role == "materials" ? (15, 8) : (10, 5)
+        }
+    }
+
+    /// Resource loot for a victory. Campaign keeps the slice-1
+    /// wood/food split; supply holdings pay double food/wood,
+    /// the landmark pays gold as well.
+    static func resourceLoot(kind: Kind, role: String?, amount: Int) -> [String: Int] {
+        let per = amount / 2
+        switch kind {
+        case .landmark:
+            return ["wood": per, "food": per, "gold": amount / 3]
+        case .renewable where role == "supply":
+            return ["wood": amount, "food": amount]
+        default:
+            return ["wood": per, "food": per]
+        }
+    }
+}
+
 /// World-map expansion order (build order, Dec 9): the map grows by
 /// unlocking regions, never by cramming more into the city grid. The
 /// capital is one district of a bigger world; each later region opens
@@ -247,11 +347,15 @@ enum WorldMapExpansion {
     /// `seasonSystemsReady` are false until Package B / Package C land;
     /// they are parameters (not constants) so those unlocks wire in
     /// without changing this math.
+    /// `campaignClearedCount` / `campaignTotalCount` count ONLY
+    /// campaign dens (kingdom slice 4): renewable encounters and
+    /// relief packs are never in the denominator, so a respawn
+    /// can never relock the Frostfront.
     static func stages(citadelLevel: Int, hasBarracks: Bool,
                        allianceJoined: Bool,
-                       defeatedNodeCount: Int, totalNodeCount: Int,
+                       campaignClearedCount: Int, campaignTotalCount: Int,
                        seasonSystemsReady: Bool) -> [StageState] {
-        let frostfrontOpen = totalNodeCount > 0 && defeatedNodeCount >= totalNodeCount
+        let frostfrontOpen = campaignTotalCount > 0 && campaignClearedCount >= campaignTotalCount
         return [
             StageState(stage: .capital, unlocked: true),
             StageState(stage: .nearWilds, unlocked: citadelLevel >= 2),

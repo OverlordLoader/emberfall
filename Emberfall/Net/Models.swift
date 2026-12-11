@@ -306,6 +306,14 @@ struct BattleReport: Codable, Identifiable {
     let attackerLosses: [String: Int]?
     let defenderLosses: [String: Int]?
     let loot: [String: Int]?
+    // Kingdom slice 4: where this battle happened, so the report
+    // can lead back to its location on the map. Optional so
+    // reports written before slice 4 (and server reports) decode.
+    var nodeId: String? = nil
+    var nodeName: String? = nil
+    /// Encounter generation at resolution (renewable holdings
+    /// respawn as generation+1; the report names which one fell).
+    var generation: Int? = nil
 }
 
 // MARK: - Commanders
@@ -425,6 +433,25 @@ struct NodeView: Identifiable {
     let name: String
     let amount: Int?
     var defeated: Bool
+    // Kingdom slice 4: encounter lifecycle. Defaults keep online
+    // (server) nodes campaign-shaped until the server models it.
+    var kind: FrontierEncounters.Kind = .campaign
+    var holdingName: String? = nil
+    var role: String? = nil
+    /// When a defeated renewable/landmark encounter returns.
+    var respawnAt: Date? = nil
+    var generation: Int = 1
+    /// Permanent first clear (campaign den or landmark). A
+    /// respawn never clears this.
+    var campaignCleared: Bool = false
+
+    var isHolding: Bool { kind == .landmark || kind == .renewable }
+    /// Marchable right now: standing, or respawn already due
+    /// (the sim flips it on tick; the view never offers a
+    /// defeated-but-due node as cleared forever).
+    func isAvailable(now: Date = Date()) -> Bool {
+        !defeated || (respawnAt.map { $0 <= now } ?? false)
+    }
 }
 
 struct MarchView: Identifiable {
@@ -437,6 +464,11 @@ struct MarchView: Identifiable {
     let departsAt: Date
     let arrivesAt: Date
     var status: String
+    /// Kingdom slice 4: return leg, so the map dot walks home
+    /// instead of sitting on the target until it vanishes.
+    var returnsAt: Date? = nil
+    var nodeId: String? = nil
+    var nodeName: String? = nil
 }
 
 // MARK: - Small helpers

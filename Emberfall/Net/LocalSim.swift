@@ -91,6 +91,57 @@ final class LocalSim: ObservableObject {
         var amount: Int
         var defeated: Bool
         var weakened: Bool
+        // Kingdom slice 4: encounter lifecycle. Custom decode so
+        // saves from before slice 4 (no kind/respawn keys) load
+        // as campaign dens — synthesized Codable would throw on
+        // the missing keys despite the defaults.
+        var kind: FrontierEncounters.Kind = .campaign
+        var holdingName: String? = nil
+        var role: String? = nil
+        var respawnAt: Date? = nil
+        var generation: Int = 1
+        var campaignCleared: Bool = false
+
+        enum CodingKeys: String, CodingKey {
+            case id, x, y, level, name, amount, defeated, weakened
+            case kind, holdingName, role, respawnAt, generation, campaignCleared
+        }
+
+        init(id: String, x: Int, y: Int, level: Int, name: String,
+             amount: Int, defeated: Bool, weakened: Bool,
+             kind: FrontierEncounters.Kind = .campaign,
+             holdingName: String? = nil, role: String? = nil,
+             respawnAt: Date? = nil, generation: Int = 1,
+             campaignCleared: Bool = false) {
+            self.id = id; self.x = x; self.y = y; self.level = level
+            self.name = name; self.amount = amount
+            self.defeated = defeated; self.weakened = weakened
+            self.kind = kind; self.holdingName = holdingName
+            self.role = role; self.respawnAt = respawnAt
+            self.generation = generation
+            self.campaignCleared = campaignCleared
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            x = try c.decode(Int.self, forKey: .x)
+            y = try c.decode(Int.self, forKey: .y)
+            level = try c.decode(Int.self, forKey: .level)
+            name = try c.decode(String.self, forKey: .name)
+            amount = try c.decode(Int.self, forKey: .amount)
+            defeated = try c.decode(Bool.self, forKey: .defeated)
+            weakened = try c.decode(Bool.self, forKey: .weakened)
+            kind = try c.decodeIfPresent(FrontierEncounters.Kind.self, forKey: .kind) ?? .campaign
+            holdingName = try c.decodeIfPresent(String.self, forKey: .holdingName)
+            role = try c.decodeIfPresent(String.self, forKey: .role)
+            respawnAt = try c.decodeIfPresent(Date.self, forKey: .respawnAt)
+            generation = try c.decodeIfPresent(Int.self, forKey: .generation) ?? 1
+            // A pre-slice-4 defeated campaign den was a permanent
+            // clear; keep it counted after migration.
+            campaignCleared = try c.decodeIfPresent(Bool.self, forKey: .campaignCleared)
+                ?? (kind == .campaign && defeated)
+        }
     }
     struct MarchRec: Codable, Identifiable {
         var id: String
@@ -225,6 +276,11 @@ final class LocalSim: ObservableObject {
         } else {
             state = LocalSim.freshState(now: clock())
         }
+        // Kingdom slice 4 migration: existing saves gain any
+        // missing frontier holdings by stable id, exactly once.
+        // Runs before the catch-up tick so a respawn that came
+        // due while away resolves in the same pass.
+        ensureFrontierHoldings()
         let before = state.resources.mapValues(\.amount)
         // Bring existing storage up to the new progression floor without
         // discarding balances or changing their last accrual timestamp.
@@ -308,6 +364,10 @@ final class LocalSim: ObservableObject {
                 name: theme.enemy.nodeNames[i % theme.enemy.nodeNames.count],
                 amount: 60 * level, defeated: false, weakened: false))
         }
+        // Kingdom slice 4: named frontier holdings alongside the
+        // campaign dens — landmark top-right, renewable contracts
+        // spread through the dens region.
+        nodes.append(contentsOf: LocalSim.holdingNodes())
         return State(
             resources: resources,
             buildings: [BuildingRec(id: "citadel-0", type: "citadel", level: 1, cell: CGPoint(x: 62, y: 62), state: "active")],
@@ -324,6 +384,52 @@ final class LocalSim: ObservableObject {
             cityName: ThemePack.active.cityName,
             actionPoints: ActionPoints.cap, apUpdatedAt: now,
             marchPrimaryId: nil, marchSecondaryId: nil)
+    }
+
+    /// Frontier holding nodes from the catalog (slice 4).
+    static func holdingNodes() -> [NodeRec] {
+        FrontierEncounters.holdings.map { h in
+            NodeRec(id: h.id, x: h.x, y: h.y, level: h.level,
+                    name: h.name, amount: h.amount,
+                    defeated: false, weakened: false,
+                    kind: h.kind, holdingName: h.name, role: h.role)
+        }
+    }
+
+    /// Migration: add any catalog holding the save doesn't have
+    /// yet (by stable id). Idempotent — a second load adds none.
+    func ensureFrontierHoldings() {
+        let have = Set(state.nodes.map(\.id))
+        for node in LocalSim.holdingNodes() where !have.contains(node.id) {
+            state.nodes.append(node)
+        }
+    }
+
+    /// Campaign-den counts for the Frostfront gate: campaign
+    /// kind only. Renewable holdings and relief packs are never
+    /// in either number, so a respawn cannot relock the region.
+    func campaignCounts() -> (cleared: Int, total: Int) {
+        let campaign = state.nodes.filter { $0.kind == .campaign }
+        return (campaign.filter { $0.campaignCleared || $0.defeated }.count,
+                campaign.count)
+    }
+
+    /// Renew defeated holdings whose respawn time has come.
+    /// Deterministic from the persisted respawnAt, so relaunch
+    /// and live tick agree; generation increments each cycle so
+    /// successive encounters are distinguishable in reports.
+    func processRespawns(now: Date) {
+        for i in state.nodes.indices {
+            let n = state.nodes[i]
+            guard n.defeated, let at = n.respawnAt, at <= now else { continue }
+            state.nodes[i].defeated = false
+            state.nodes[i].weakened = false
+            state.nodes[i].respawnAt = nil
+            state.nodes[i].generation += 1
+            if inCatchUp {
+                awayCompletedLabels.append("\(n.holdingName ?? n.name) has renewed — a new contract waits")
+            }
+        }
     }
 
     func save() {
@@ -404,6 +510,8 @@ final class LocalSim: ObservableObject {
             }
         }
         state.marches.removeAll { $0.returning && ($0.returnsAt ?? .distantFuture) <= now }
+        // Kingdom slice 4: renewable encounters come back.
+        processRespawns(now: now)
         save()
         objectWillChange.send()
         onTick?()
@@ -801,6 +909,9 @@ final class LocalSim: ObservableObject {
 
     func launchMarch(troops: [TroopType: Int], tier: Int, nodeId: String,
                      primaryCommanderId: String? = nil, secondaryCommanderId: String? = nil) -> Bool {
+        // A holding whose renewal came due is marchable even if
+        // no tick has run since (clock jump / relaunch edge).
+        processRespawns(now: clock())
         guard !troops.isEmpty, (1...maxTier()).contains(tier),
               !state.marches.contains(where: { $0.nodeId == nodeId && !$0.returning }) else { return false }
         guard let node = state.nodes.first(where: { $0.id == nodeId && !$0.defeated }) else { return false }
@@ -920,26 +1031,37 @@ final class LocalSim: ObservableObject {
         if victory {
             if let i = state.nodes.firstIndex(where: { $0.id == node.id }) {
                 state.nodes[i].defeated = true
+                // Kingdom slice 4 lifecycle: campaign dens and the
+                // landmark's first clear are permanent; holdings
+                // schedule their renewal from the battle time, so
+                // a long absence renews them deterministically.
+                if node.kind == .campaign || node.kind == .landmark {
+                    state.nodes[i].campaignCleared = true
+                }
+                if let interval = FrontierEncounters.respawnSeconds(kind: node.kind, holdingId: node.id) {
+                    state.nodes[i].respawnAt = m.arrivesAt.addingTimeInterval(interval)
+                }
             }
             state.lossesByLevel[String(node.level)] = 0
-            let per = node.amount / 2
-            loot = ["wood": per, "food": per]
-            grant(["wood": per, "food": per])
+            loot = FrontierEncounters.resourceLoot(kind: node.kind, role: node.role,
+                                                   amount: node.amount)
+            grant(loot)
             bumpQuest("battle")
             // Kingdom slice 1: tomes drop from den victories — the
             // source that makes skill upgrades reachable in normal
-            // play. The primary warden's tomes cover a Lv 1→2 skill
-            // (10); the secondary earns half. No warden led, no tomes:
-            // recruit first, then hunt.
+            // play. Slice 4: holdings pay by kind/role and renew,
+            // so the source never exhausts. No warden led, no
+            // tomes: recruit first, then hunt.
+            let tomes = FrontierEncounters.tomeReward(kind: node.kind, role: node.role)
             if let p = primary {
                 let key = CommanderProgression.materialKey(for: p.key)
-                state.inventory[key, default: 0] += 10
-                loot[key] = 10
+                state.inventory[key, default: 0] += tomes.primary
+                loot[key, default: 0] += tomes.primary
             }
             if let s = secondary {
                 let key = CommanderProgression.materialKey(for: s.key)
-                state.inventory[key, default: 0] += 5
-                loot[key, default: 0] += 5
+                state.inventory[key, default: 0] += tomes.secondary
+                loot[key, default: 0] += tomes.secondary
             }
             // MATCH 2: commanders who led the fight learn from it.
             if let p = primary { grantCommanderXP(id: p.id, amount: CommanderProgression.victoryXP(primary: true)) }
@@ -956,7 +1078,9 @@ final class LocalSim: ObservableObject {
             summary: victory ? theme.enemy.victoryLine : theme.enemy.defeatLine,
             attackerLosses: atkLosses,
             defenderLosses: ["frost": Int(Double(garrison) * defLossPct)],
-            loot: loot.isEmpty ? nil : loot)
+            loot: loot.isEmpty ? nil : loot,
+            nodeId: node.id, nodeName: node.holdingName ?? node.name,
+            generation: node.generation)
         state.reports.insert(report, at: 0)
         state.reports = Array(state.reports.prefix(50))
         if inCatchUp {
@@ -991,7 +1115,8 @@ final class LocalSim: ObservableObject {
             id: UUID().uuidString,
             x: Self.cityTile.x + 3, y: Self.cityTile.y - 3,
             level: level - 1, name: theme.enemy.nodeNames.randomElement() ?? theme.enemy.fallbackNodeName,
-            amount: 40 * (level - 1), defeated: false, weakened: true))
+            amount: 40 * (level - 1), defeated: false, weakened: true,
+            kind: .relief))
     }
 
     func addSpeedups(_ n: Int) {
@@ -1519,7 +1644,13 @@ final class LocalSim: ObservableObject {
     }
 
     func nodeViews() -> [NodeView] {
-        state.nodes.map { NodeView(id: $0.id, x: $0.x, y: $0.y, level: $0.level, name: $0.name, amount: $0.amount, defeated: $0.defeated) }
+        state.nodes.map {
+            NodeView(id: $0.id, x: $0.x, y: $0.y, level: $0.level, name: $0.name,
+                     amount: $0.amount, defeated: $0.defeated, kind: $0.kind,
+                     holdingName: $0.holdingName, role: $0.role,
+                     respawnAt: $0.respawnAt, generation: $0.generation,
+                     campaignCleared: $0.campaignCleared)
+        }
     }
 
     func marchViews() -> [MarchView] {
@@ -1529,7 +1660,9 @@ final class LocalSim: ObservableObject {
             let node = state.nodes.first { $0.id == m.nodeId }
             return MarchView(id: m.id, troops: t, tier: m.tier, tx: node?.x ?? 0, ty: node?.y ?? 0,
                              purpose: "attack", departsAt: m.departsAt, arrivesAt: m.arrivesAt,
-                             status: m.returning ? "returning" : "marching")
+                             status: m.returning ? "returning" : "marching",
+                             returnsAt: m.returnsAt, nodeId: m.nodeId,
+                             nodeName: node?.holdingName ?? node?.name)
         }
     }
 

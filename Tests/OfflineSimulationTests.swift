@@ -453,8 +453,8 @@ struct OfflineSimulationTests {
         func expansion(_ citadel: Int, _ barracks: Bool, _ alliance: Bool,
                        _ defeated: Int, _ total: Int, _ season: Bool) -> [Bool] {
             WorldMapExpansion.stages(citadelLevel: citadel, hasBarracks: barracks,
-                                     allianceJoined: alliance, defeatedNodeCount: defeated,
-                                     totalNodeCount: total, seasonSystemsReady: season)
+                                     allianceJoined: alliance, campaignClearedCount: defeated,
+                                     campaignTotalCount: total, seasonSystemsReady: season)
                 .map { $0.unlocked }
         }
         expect(expansion(1, false, false, 0, 12, false) == [true, false, false, false, false, false],
@@ -741,6 +741,114 @@ struct OfflineSimulationTests {
         expect(tomeDrop.state.reports[0].loot?["tome_mira"] == 10, "tome drop shows in the battle loot")
         expect(tomeDrop.upgradeCommanderSkill(id: "cmd-t1", slot: 0),
                "one den victory makes a skill upgrade reachable")
+
+        // Kingdom slice 4: frontier landmark + renewable encounters.
+        expect(FrontierEncounters.holdings.count == 4, "four named frontier holdings seeded")
+        expect(FrontierEncounters.holding(id: "holding-rimehold")?.kind == .landmark,
+               "Rimehold is the frontier landmark")
+        expect(FrontierEncounters.respawnSeconds(kind: .campaign, holdingId: "node-0") == nil,
+               "campaign dens never respawn")
+        expect(FrontierEncounters.tomeReward(kind: .landmark, role: "combat").primary == 20,
+               "landmark pays 20 primary tomes")
+        expect(FrontierEncounters.tomeReward(kind: .renewable, role: "materials").primary == 15,
+               "materials holding pays 15 primary tomes")
+        expect(FrontierEncounters.resourceLoot(kind: .renewable, role: "supply", amount: 300)["food"] == 300,
+               "supply holding pays double food")
+        // Pre-slice-4 node JSON (no kind/respawn keys) still decodes.
+        let legacyNode = try EmberJSON.decoder.decode(
+            LocalSim.NodeRec.self,
+            from: Data(#"{"id":"node-9","x":3,"y":4,"level":2,"name":"Rime Howlers","amount":120,"defeated":true,"weakened":false}"#.utf8))
+        expect(legacyNode.kind == .campaign && legacyNode.campaignCleared,
+               "legacy defeated den migrates as a permanent campaign clear")
+        // Migration: a save without holdings gains them exactly once.
+        let (migrated, migratedURL) = try fixture {
+            $0.nodes.removeAll { $0.kind == .landmark || $0.kind == .renewable }
+        }
+        expect(migrated.state.nodes.filter { $0.holdingName != nil }.count == 4,
+               "existing save gains the frontier holdings on load")
+        let migratedAgain = LocalSim(saveURL: migratedURL, startTimer: false, clock: { now })
+        expect(migratedAgain.state.nodes.filter { $0.id == "holding-rimehold" }.count == 1,
+               "holdings are seeded once, never duplicated on relaunch")
+        // Renewable cycle: win → renewing → back as generation 2 → win again.
+        let (frontier, frontierURL) = try fixture {
+            $0.troops["1"] = ["infantry": 2000]
+            $0.commanders = [Commander(id: "cmd-f1", key: "Mira", level: 1, xp: 0, stars: 1,
+                                       rarity: CommanderRarity.common.rawValue)]
+            $0.marchPrimaryId = "cmd-f1"
+        }
+        expect(frontier.launchMarch(troops: [.infantry: 500], tier: 1,
+                                    nodeId: "holding-tomekeeper"),
+               "march on the materials holding launches")
+        expect(!frontier.launchMarch(troops: [.infantry: 500], tier: 1,
+                                     nodeId: "holding-tomekeeper"),
+               "duplicate march on the same holding rejected")
+        now = frontier.state.marches[0].arrivesAt.addingTimeInterval(10)
+        frontier.tick()
+        var hollow = frontier.state.nodes.first { $0.id == "holding-tomekeeper" }!
+        expect(frontier.state.reports[0].outcome == "victory", "materials holding falls")
+        expect(frontier.state.inventory["tome_mira"] == 15,
+               "materials holding pays 15 tomes to the lead warden")
+        expect(hollow.defeated && hollow.respawnAt != nil,
+               "defeated holding schedules its renewal")
+        expect(frontier.state.reports[0].nodeId == "holding-tomekeeper"
+               && frontier.state.reports[0].generation == 1,
+               "report links back to the holding and generation")
+        expect(!frontier.launchMarch(troops: [.infantry: 500], tier: 1,
+                                     nodeId: "holding-tomekeeper"),
+               "renewing holding cannot be marched on")
+        // Not yet due: still renewing an hour later.
+        now = now.addingTimeInterval(3600)
+        frontier.tick()
+        hollow = frontier.state.nodes.first { $0.id == "holding-tomekeeper" }!
+        expect(hollow.defeated && hollow.generation == 1,
+               "holding stays renewing before its respawn time")
+        // Due: returns as generation 2, deterministically on relaunch too.
+        now = hollow.respawnAt!.addingTimeInterval(5)
+        let frontierRelaunch = LocalSim(saveURL: frontierURL, startTimer: false, clock: { now })
+        hollow = frontierRelaunch.state.nodes.first { $0.id == "holding-tomekeeper" }!
+        expect(!hollow.defeated && hollow.generation == 2 && hollow.respawnAt == nil,
+               "holding renews as generation 2 across relaunch")
+        // Second cycle pays again — the tome source does not exhaust.
+        expect(frontierRelaunch.launchMarch(troops: [.infantry: 500], tier: 1,
+                                            nodeId: "holding-tomekeeper"),
+               "renewed holding is marchable again")
+        now = frontierRelaunch.state.marches[0].arrivesAt.addingTimeInterval(10)
+        frontierRelaunch.tick()
+        expect(frontierRelaunch.state.inventory["tome_mira"] == 30,
+               "second cycle pays tomes again (sustainable source)")
+        expect(frontierRelaunch.state.reports[0].generation == 2,
+               "second report names generation 2")
+        // Landmark: first clear permanent, then renewable contracts.
+        expect(frontierRelaunch.launchMarch(troops: [.infantry: 800], tier: 1,
+                                            nodeId: "holding-rimehold"),
+               "march on the landmark launches")
+        now = frontierRelaunch.state.marches.first { $0.nodeId == "holding-rimehold" }!
+            .arrivesAt.addingTimeInterval(10)
+        frontierRelaunch.tick()
+        var rimehold = frontierRelaunch.state.nodes.first { $0.id == "holding-rimehold" }!
+        expect(rimehold.campaignCleared && rimehold.defeated && rimehold.respawnAt != nil,
+               "landmark first clear is permanent and schedules renewal")
+        now = rimehold.respawnAt!.addingTimeInterval(5)
+        frontierRelaunch.tick()
+        rimehold = frontierRelaunch.state.nodes.first { $0.id == "holding-rimehold" }!
+        expect(!rimehold.defeated && rimehold.campaignCleared && rimehold.generation == 2,
+               "landmark renews without losing its permanent clear")
+        // Frostfront gate reads campaign dens only.
+        let (gate, _) = try fixture {
+            for i in $0.nodes.indices where $0.nodes[i].kind == .campaign {
+                $0.nodes[i].defeated = true
+                $0.nodes[i].campaignCleared = true
+            }
+        }
+        let counts = gate.campaignCounts()
+        expect(counts.cleared == counts.total && counts.total > 0,
+               "campaign counts exclude holdings and relief packs")
+        let gateStages = WorldMapExpansion.stages(
+            citadelLevel: 3, hasBarracks: true, allianceJoined: false,
+            campaignClearedCount: counts.cleared, campaignTotalCount: counts.total,
+            seasonSystemsReady: false)
+        expect(gateStages[4].unlocked,
+               "Frostfront opens on campaign clear even with holdings standing")
 
         // AP flag: a march rejected for missing troops costs no AP.
         let (apGuard, _) = try fixture { $0.troops["1"] = ["infantry": 2] }

@@ -31,7 +31,8 @@ CAPTURE_NAMES = ["city-hud", "city-hud-expanded", "city-build-mode",
                  "worldmap-animated", "worldmap-wilds",
                  "stage-side-by-side", "terrain-ab", "troop-formation",
                  "welcome-back-bank", "city-bank-chip",
-                 "city-at-rest", "world-zoom", "city-build"]
+                 "city-at-rest", "world-zoom", "city-build",
+                 "frontier-landmark", "frontier-map"]
 
 
 def png_content_bbox(path):

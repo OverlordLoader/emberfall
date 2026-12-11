@@ -161,7 +161,10 @@ struct MapView: View {
             MarchSheet(node: node)
         }
         .sheet(isPresented: $showReports) {
-            ReportsView()
+            ReportsView(onShowNode: { nodeId in
+                showReports = false
+                focusNode(id: nodeId)
+            })
         }
     }
 
@@ -480,6 +483,19 @@ struct MapView: View {
         applyCamera(center: CGPoint(x: fit.centerX, y: fit.centerY), zoom: CGFloat(fit.zoom), mode: "Frost Dens")
     }
 
+    /// Kingdom slice 4: a battle report leads back to where it
+    /// happened — camera centred on that node, receipt naming it.
+    private func focusNode(id: String) {
+        guard let node = game.nodes.first(where: { $0.id == id }) else { return }
+        let grid = game.mode == .offline ? 24 : 64
+        let ox = game.mode == .offline ? 0 : game.mapOriginX
+        let oy = game.mode == .offline ? 0 : game.mapOriginY
+        let p = WorldMapGeometry.project(WorldMapGeometry.densPoint(
+            gridX: node.x, gridY: node.y, grid: grid, originX: ox, originY: oy))
+        focusNodeIDs = [node.id]
+        applyCamera(center: p, zoom: 0.55, mode: node.holdingName ?? node.name)
+    }
+
     /// Alliance territory: its centre at 0.45.
     private func zoomToRegion() {
         focusNodeIDs = []
@@ -735,6 +751,15 @@ struct MapView: View {
     /// Acceptance auto-open, retried whenever the node/march lists settle:
     /// the first undefeated den with no march already heading to it.
     private func tryAutoOpenMarch() {
+        // Kingdom slice 4 acceptance: open the landmark composer.
+        if !autoOpened,
+           ProcessInfo.processInfo.arguments.contains("--show-frontier"),
+           selectedNode == nil,
+           let landmark = game.nodes.first(where: { $0.kind == .landmark }) {
+            autoOpened = true
+            selectedNode = landmark
+            return
+        }
         guard !autoOpened,
               ProcessInfo.processInfo.arguments.contains("--show-march"),
               selectedNode == nil,
@@ -760,6 +785,34 @@ struct MarchSheet: View {
 
     private var dominant: TroopType { TroopCounters.dominantType(nodeLevel: node.level) }
 
+    private func holdingSubtitle(_ theme: ThemePack) -> String {
+        switch node.kind {
+        case .landmark:
+            return node.campaignCleared
+                ? "Level \(node.level) frontier landmark — contract \(node.generation)"
+                : "Level \(node.level) frontier landmark — first clear is permanent"
+        case .renewable:
+            return "Level \(node.level) \(node.role ?? "frontier") holding — contract \(node.generation)"
+        case .relief:
+            return "Level \(node.level) weakened pack"
+        case .campaign:
+            return "Level \(node.level) \(theme.enemy.plural.singularized()) den"
+        }
+    }
+
+    private func rewardLine() -> String {
+        let loot = FrontierEncounters.resourceLoot(kind: node.kind, role: node.role,
+                                                   amount: node.amount ?? 0)
+        let lootText = loot.sorted { $0.key < $1.key }
+            .map { "\($0.value) \($0.key)" }.joined(separator: ", ")
+        let tomes = FrontierEncounters.tomeReward(kind: node.kind, role: node.role)
+        var line = "Victory pays \(lootText) + \(tomes.primary) tomes for the lead warden."
+        if let interval = FrontierEncounters.respawnSeconds(kind: node.kind, holdingId: node.id) {
+            line += " The holding renews \(Int(interval / 3600))h after a win."
+        }
+        return line
+    }
+
     var body: some View {
         let theme = ThemePack.active
         NavigationStack {
@@ -773,9 +826,17 @@ struct MarchSheet: View {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(spacing: 12) {
                         themedImage(theme.enemySprite(name: node.name), systemFallback: "snowflake", size: 44)
-                        Text(node.name).font(.title3).bold().foregroundColor(theme.text)
-                        Text("Level \(node.level) \(theme.enemy.plural.singularized()) den")
+                        Text(node.holdingName ?? node.name).font(.title3).bold().foregroundColor(theme.text)
+                        Text(holdingSubtitle(theme))
                             .font(.caption).foregroundColor(theme.textDim)
+                            .accessibilityIdentifier("march-node-kind")
+                        // Kingdom slice 4: what this fight pays and
+                        // whether it comes back, stated up front.
+                        Text(rewardLine())
+                            .font(.caption).foregroundColor(theme.success)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("march-reward-line")
                         // MATCH 3: the counter, stated before the player commits.
                         let counter = TroopCounters.weakAgainst(dominant)
                         Text("This den fields mostly \(theme.troop(dominant).name) — \(theme.troop(counter).name) are strong against them.")
@@ -1000,6 +1061,9 @@ struct FormationPreview: View {
 struct ReportsView: View {
     @EnvironmentObject var game: GameState
     @Environment(\.dismiss) var dismiss
+    /// Kingdom slice 4: report → map. Nil where no map is behind
+    /// the sheet; the button simply doesn't render.
+    var onShowNode: ((String) -> Void)? = nil
     var body: some View {
         let theme = ThemePack.active
         NavigationStack {
@@ -1028,6 +1092,15 @@ struct ReportsView: View {
                         if let losses = r.attackerLosses, !losses.isEmpty {
                             Text("Lost: " + losses.filter { $0.value > 0 }.map { "\($0.value)× \($0.key)" }.joined(separator: ", "))
                                 .font(.caption).foregroundColor(theme.danger)
+                        }
+                        if let nodeId = r.nodeId, let onShowNode {
+                            Button(action: { onShowNode(nodeId) }) {
+                                Label("Show \(r.nodeName ?? "on map") on map",
+                                      systemImage: "mappin.and.ellipse")
+                                    .font(.caption).bold().foregroundColor(theme.gold)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("report-show-node-\(r.id)")
                         }
                     }
                     .padding(.vertical, 4)
