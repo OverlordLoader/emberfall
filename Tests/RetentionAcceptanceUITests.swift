@@ -179,7 +179,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
         // to its amber idle badge on the Build icon.
         let app = launchApp(["--emberfall-acceptance", "--show-completion"])
         XCTAssertTrue(app.descendants(matching: .any)["city-completion-toast"]
-            .waitForExistence(timeout: 25),
+            .waitForExistence(timeout: 60),
             "completion toast must appear when the build lands")
         capture("completion-moment", app)
         // The build queue is now idle: amber badge on the Build icon.

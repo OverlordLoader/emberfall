@@ -72,10 +72,12 @@ final class GameState: ObservableObject {
         // Retention acceptance: a launch-arg-only seeded mid-run realm for
         // the UI test. Never runs in normal play; never overwrites progress.
         if ProcessInfo.processInfo.arguments.contains("--emberfall-acceptance") {
-            // Completion lab: walls land ~6s after launch so the
+            // Completion lab: walls land ~30s after launch (CI AX
+            // snapshot delays ate a 6s window + 12s toast, runs
+            // 48775868678-48788999804) so the
             // completion FX is capturable deterministically.
             let completionSoon = ProcessInfo.processInfo.arguments.contains("--show-completion")
-            local.seedAcceptance(completionInSeconds: completionSoon ? 6 : nil)
+            local.seedAcceptance(completionInSeconds: completionSoon ? 30 : nil)
         }
         // Landscape foundation (JOB ZERO): daily login streak for the city
         // side panel. Runs on every launch, after the seed, so the seeded
