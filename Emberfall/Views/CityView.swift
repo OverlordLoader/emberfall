@@ -128,78 +128,15 @@ struct CityView: View {
                 // topLeading corner, so the content must anchor there too.
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
                 .clipped()
-                .overlay(alignment: .top) {
-                    VStack(spacing: 8) {
-                        topBand(theme, insets: geo.safeAreaInsets)
-                        HStack(alignment: .top, spacing: 8) {
-                            questStrip(theme)
-                            Spacer()
-                            builderStatus(theme)
-                        }
-                        .padding(.leading, 10 + geo.safeAreaInsets.leading)
-                        .padding(.trailing, 10 + geo.safeAreaInsets.trailing)
-                        completionToast(theme)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
+                .overlay(alignment: .top) { topOverlay(theme, geo: geo) }
                 // Kingdom slice 1 trimmed (other-guys r2): NO
                 // left-edge slot column — deferred until Henry's
                 // queue-banner decision. Idle queues nag via amber
                 // badges on the existing bottom-bar icons; slot
                 // counts live in the Queues sheet.
-                .overlay(alignment: .bottom) {
-                    VStack(spacing: 8) {
-                        if buildMode {
-                            Text("Build mode — tap a cell to build, or a building to select it.")
-                                .font(.caption).bold().foregroundColor(.white)
-                                .padding(.horizontal, 10).padding(.vertical, 6)
-                                .background(Color(hex: "2E1B0E").opacity(0.85))
-                                .cornerRadius(8)
-                                .accessibilityIdentifier("city-build-hint")
-                        }
-                        activeQueueBanner(theme)
-                            // Clear the zoom column on the right edge:
-                            // the banner's Speed up button sat under
-                            // the HOME zoom button (CI run 48302943892
-                            // city-hud). The 56pt clears the column;
-                            // the safe-area inset keeps it clear of
-                            // the sensor housing on the full-bleed canvas.
-                            .padding(.trailing, 56 + geo.safeAreaInsets.trailing)
-                        if !game.marches.isEmpty {
-                            HStack {
-                                Spacer()
-                                MarchStripView()
-                            }
-                            .padding(.trailing, 56 + geo.safeAreaInsets.trailing)
-                        }
-                        BottomActionBar(buildMode: buildMode, idleBadges: game.idleQueueKinds,
-                                        marchAvailable: firstUndefeatedDen != nil,
-                                        onCity: { zoomHome() },
-                                        onWorld: onOpenWorld,
-                                        onBuild: { toggleBuildMode() },
-                                        onTrain: { showTrain = true },
-                                        onMarch: { selectedNode = firstUndefeatedDen },
-                                        onWardens: onOpenWardens,
-                                        onAlliance: { zoomToAlliance() },
-                                        onQuests: onOpenQuests)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
+                .overlay(alignment: .bottom) { bottomOverlay(theme, geo: geo) }
                 // Zoom controls on the right edge, clear of the HUD.
-                .overlay(alignment: .trailing) {
-                    VStack(spacing: 8) {
-                        zoomButton(theme, label: "+", id: "city-zoom-in") {
-                            zoomStep(closer: true)
-                        }
-                        zoomButton(theme, label: "−", id: "city-zoom-out") {
-                            zoomStep(closer: false)
-                        }
-                        zoomButton(theme, label: "HOME", id: "city-zoom-home", small: true) {
-                            zoomHome()
-                        }
-                    }
-                    .padding(.trailing, 8 + geo.safeAreaInsets.trailing)
-                }
+                .overlay(alignment: .trailing) { zoomOverlay(theme, geo: geo) }
                 // The drag must not swallow child taps: a plain
                 // .gesture() on this container competes with the
                 // canvas tap and the building Buttons below it, and a
@@ -632,6 +569,81 @@ struct CityView: View {
         if v >= 1_000_000 { return String(format: "%.1fM", v / 1_000_000) }
         if v >= 10_000 { return String(format: "%.1fK", v / 1_000) }
         return "\(Int(v))"
+    }
+
+    // MARK: - HUD overlays (extracted: body type-check timeout,
+    // CI 48771533724 CityView:69)
+
+    @ViewBuilder
+    private func topOverlay(_ theme: ThemePack, geo: GeometryProxy) -> some View {
+        VStack(spacing: 8) {
+            topBand(theme, insets: geo.safeAreaInsets)
+            HStack(alignment: .top, spacing: 8) {
+                questStrip(theme)
+                Spacer()
+                builderStatus(theme)
+            }
+            .padding(.leading, 10 + geo.safeAreaInsets.leading)
+            .padding(.trailing, 10 + geo.safeAreaInsets.trailing)
+            completionToast(theme)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private func bottomOverlay(_ theme: ThemePack, geo: GeometryProxy) -> some View {
+                    VStack(spacing: 8) {
+                        if buildMode {
+                            Text("Build mode — tap a cell to build, or a building to select it.")
+                                .font(.caption).bold().foregroundColor(.white)
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(Color(hex: "2E1B0E").opacity(0.85))
+                                .cornerRadius(8)
+                                .accessibilityIdentifier("city-build-hint")
+                        }
+                        activeQueueBanner(theme)
+                            // Clear the zoom column on the right edge:
+                            // the banner's Speed up button sat under
+                            // the HOME zoom button (CI run 48302943892
+                            // city-hud). The 56pt clears the column;
+                            // the safe-area inset keeps it clear of
+                            // the sensor housing on the full-bleed canvas.
+                            .padding(.trailing, 56 + geo.safeAreaInsets.trailing)
+                        if !game.marches.isEmpty {
+                            HStack {
+                                Spacer()
+                                MarchStripView()
+                            }
+                            .padding(.trailing, 56 + geo.safeAreaInsets.trailing)
+                        }
+                        BottomActionBar(buildMode: buildMode, idleBadges: game.idleQueueKinds,
+                                        marchAvailable: firstUndefeatedDen != nil,
+                                        onCity: { zoomHome() },
+                                        onWorld: onOpenWorld,
+                                        onBuild: { toggleBuildMode() },
+                                        onTrain: { showTrain = true },
+                                        onMarch: { selectedNode = firstUndefeatedDen },
+                                        onWardens: onOpenWardens,
+                                        onAlliance: { zoomToAlliance() },
+                                        onQuests: onOpenQuests)
+                    }
+                    .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private func zoomOverlay(_ theme: ThemePack, geo: GeometryProxy) -> some View {
+                    VStack(spacing: 8) {
+                        zoomButton(theme, label: "+", id: "city-zoom-in") {
+                            zoomStep(closer: true)
+                        }
+                        zoomButton(theme, label: "−", id: "city-zoom-out") {
+                            zoomStep(closer: false)
+                        }
+                        zoomButton(theme, label: "HOME", id: "city-zoom-home", small: true) {
+                            zoomHome()
+                        }
+                    }
+                    .padding(.trailing, 8 + geo.safeAreaInsets.trailing)
     }
 
     // MARK: - Completion toast (kingdom slice 1)
