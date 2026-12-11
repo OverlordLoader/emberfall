@@ -1789,13 +1789,26 @@ struct WorldMapCanvas: View {
     /// The first placement (mountains y 1250–2000) put the peaks
     /// above the Dens window, so the wilds capture showed only green
     /// terrain north of the dens.
+    /// Edge fade (pickup, CI 48715742547): the panorama art fades to
+    /// transparent at its BOTTOM (mist) but its LEFT/RIGHT edges are
+    /// straight cuts — at World zoom the sky/mountains panel read as
+    /// a pasted rectangle with a hard vertical edge against the green
+    /// field (canvas x≈1660 in the zoomed-out capture). The sky band
+    /// and mountains each get a horizontal alpha-gradient mask so
+    /// their side edges dissolve into the terrain instead of cutting
+    /// it; the mask is per-image (in the image's own frame) because
+    /// the children are offset outside the ZStack's bounds and a
+    /// mask on the ZStack would clip them. Clouds are soft already
+    /// and are left unmasked.
     private var northBackdrop: some View {
         ZStack(alignment: .topLeading) {
             artImage(ThemePack.active.terrain("skyBand"), fallback: Color.clear,
                      width: 3400, height: 700)
+                .mask(backdropEdgeFade)
                 .offset(x: 4400, y: 1400)
             artImage(ThemePack.active.terrain("mountains"), fallback: Color.clear,
                      width: 3000, height: 750)
+                .mask(backdropEdgeFade)
                 .offset(x: 4600, y: 1600)
             artImage(ThemePack.active.terrain("cloud01"), fallback: Color.clear,
                      width: 600, height: 300)
@@ -1808,6 +1821,21 @@ struct WorldMapCanvas: View {
                 .offset(x: 7000, y: 1480)
         }
         .allowsHitTesting(false)
+    }
+
+    /// Horizontal alpha gradient for the backdrop panels: fully
+    /// transparent at both side edges, opaque across the middle
+    /// 76%. Applied per-image (see northBackdrop). The fade is
+    /// ~400pt on a 3400pt sky band and ~360pt on the 3000pt
+    /// mountains — the panel's side cuts dissolve into the terrain
+    /// instead of reading as a pasted rectangle.
+    private var backdropEdgeFade: some View {
+        LinearGradient(stops: [
+            .init(color: .clear, location: 0),
+            .init(color: .black, location: 0.12),
+            .init(color: .black, location: 0.88),
+            .init(color: .clear, location: 1),
+        ], startPoint: .leading, endPoint: .trailing)
     }
 
     /// The stone wall ring (art wiring, Gap 1) — the commissioned
