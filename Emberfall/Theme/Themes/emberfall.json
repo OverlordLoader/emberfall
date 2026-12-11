@@ -291,7 +291,12 @@
       "wildsSnow": "emberfall_terrain_wilds_snow",
       "wildsIce": "emberfall_terrain_wilds_ice",
       "road": "emberfall_terrain_road",
-      "plaza": "emberfall_terrain_plaza"
+      "plaza": "emberfall_terrain_plaza",
+      "skyBand": "emberfall_backdrop_sky",
+      "mountains": "emberfall_backdrop_mountains",
+      "cloud01": "emberfall_backdrop_cloud1",
+      "cloud02": "emberfall_backdrop_cloud2",
+      "cloud03": "emberfall_backdrop_cloud3"
     },
     "trees": {
       "pine": "emberfall_tree_pine_frost",
@@ -306,7 +311,17 @@
       "grass": "emberfall_prop_grass_tuft",
       "brazier": "emberfall_prop_brazier",
       "fence": "emberfall_prop_fence",
-      "den-outpost": "emberfall_prop_frost_den"
+      "den-outpost": "emberfall_prop_frost_den",
+      "wallRunV": "emberfall_wall_run_v",
+      "wallRunU": "emberfall_wall_run_u",
+      "wallCornerTower": "emberfall_wall_corner_tower",
+      "wallMidrunTower": "emberfall_wall_midrun_tower",
+      "gatehouseSouth": "emberfall_gatehouse_south",
+      "bannerEmber01": "emberfall_banner_ember_01",
+      "bannerEmber02": "emberfall_banner_ember_02",
+      "bannerEmber03": "emberfall_banner_ember_03",
+      "bannerEmber04": "emberfall_banner_ember_04",
+      "wallStraightBanner": "emberfall_wall_straight_banner"
     },
     "water": {
       "river": "emberfall_water_river",

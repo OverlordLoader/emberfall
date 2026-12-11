@@ -718,6 +718,11 @@ struct WorldMapCanvas: View {
             // first, then the detail Canvas over it.
             terrainFieldLayer
             terrainLayer
+            // Art wiring (Gap 2): the north-edge backdrop — sky +
+            // mountains + clouds — above the terrain, below the
+            // objects, so the den outposts sit IN FRONT of the
+            // mountains.
+            northBackdrop
             // Round 4: the locked-region wash + outline sits UNDER
             // the world objects (it used to paint black plates OVER
             // the sprites). The region name labels are MapView
@@ -1750,15 +1755,74 @@ struct WorldMapCanvas: View {
         }
     }
 
-    /// The stone wall ring (round 4) — PLACEHOLDER GEOMETRY, NOT
-    /// MATCHED ART. The ring's geometry, placement and gate are
-    /// implemented: 19 sheared sandstone runs, 9 towers, a gatehouse
-    /// at the south gate, the east gate CLOSED (the wall runs
-    /// continuously there). But the wall itself is code-drawn flat
-    /// sandstone with crenellation notches — NOT the commissioned
-    /// tile set. The exact asset spec is in the round-4 notes
-    /// (tileable stone wall segments, corner + mid-run towers,
-    /// gatehouse with arch, banners). Do not call this matched.
+    /// An art image stretched to exactly fill its frame (no
+    /// letterbox — the frame IS the tile's box, so the art must fill
+    /// it, not fit inside it), or the fallback when the asset is
+    /// missing. `worldImage` (scaledToFit) is wrong here: a tile
+    /// whose aspect differs from its frame by 3% would letterbox a
+    /// visible gap at every joint.
+    private func artImage(_ assetName: String?, fallback: some View, width: CGFloat, height: CGFloat) -> some View {
+        Group {
+            if let name = assetName, UIImage(named: name) != nil {
+                Image(name).resizable()
+            } else {
+                fallback
+            }
+        }
+        .frame(width: width, height: height)
+    }
+
+    /// The north-edge backdrop (Gap 2, art wiring): sky band +
+    /// mountains panorama + 3 clouds, in canvas coordinates behind
+    /// the Frost Dens (north of the district), fading into the
+    /// terrain via the art's own transparent lower edges. No flat
+    /// full-screen gradient — that was explicitly ruled out. Drawn
+    /// above the terrain, below the objects, so the den outposts sit
+    /// IN FRONT of the mountains. Static positions (deterministic
+    /// captures); the life layer's drifting code clouds are separate.
+    /// Cloud 4 is NOT wired: it is a byte-identical duplicate of
+    /// cloud 3 (MD5 confirmed) — only 3 unique clouds exist.
+    private var northBackdrop: some View {
+        ZStack(alignment: .topLeading) {
+            artImage(ThemePack.active.terrain("skyBand"), fallback: Color.clear,
+                     width: 3400, height: 700)
+                .offset(x: 4400, y: 1150)
+            artImage(ThemePack.active.terrain("mountains"), fallback: Color.clear,
+                     width: 3000, height: 750)
+                .offset(x: 4600, y: 1250)
+            artImage(ThemePack.active.terrain("cloud01"), fallback: Color.clear,
+                     width: 600, height: 300)
+                .offset(x: 4800, y: 1180)
+            artImage(ThemePack.active.terrain("cloud02"), fallback: Color.clear,
+                     width: 700, height: 350)
+                .offset(x: 5900, y: 1240)
+            artImage(ThemePack.active.terrain("cloud03"), fallback: Color.clear,
+                     width: 550, height: 275)
+                .offset(x: 7000, y: 1160)
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// The stone wall ring (art wiring, Gap 1) — the commissioned
+    /// tile set, replacing the round-4 flat-sandstone placeholder.
+    /// Straight runs are the plain mid-segment crop of
+    /// wall_straight_tileable.png (x 720–1030, between the shield
+    /// piers), sheared from the art's ~0.34 slope to the game's 2:1
+    /// (0.5) slope and rendered as emberfall_wall_run_v (up-right)
+    /// / _u (down-right, flipped). The full tileable file does NOT
+    /// tile clean — towers at both ends + transparent edge gaps —
+    /// so the crop is the tile (seam proof in the art-wiring notes:
+    /// 4-tile composite, top edge continuous within 3px at 2x,
+    /// inside the merlons' natural height variation). Tiles
+    /// butt-joint (8 equal tiles per edge), so no segment overlaps
+    /// and no stub. Corner towers use wall_corner_tower.png, mid-run
+    /// towers wall_midrun_tower.png, the south gatehouse
+    /// gatehouse_south.png (open arch — the road shows through it).
+    /// The separate banner_ember_01–04 files and
+    /// wall_straight_banner_variant.png are registered in the theme
+    /// as alternates, NOT wired: the gatehouse + corner towers +
+    /// mid-run tower already carry ember-gold-on-dark-red banners
+    /// baked in, and overlaying more would double them.
     /// The FAR runs (north + east edges) draw behind the buildings;
     /// the NEAR runs (south + west edges) draw in front
     /// (districtFront), so the wall occludes correctly both sides of
@@ -1768,28 +1832,23 @@ struct WorldMapCanvas: View {
     private var districtBase: some View {
         let r = WorldMapGeometry.capital
         return ZStack(alignment: .topLeading) {
-            // North edge (u-direction), behind the buildings. Runs
-            // end AT the corner towers (clamped to r.maxX - 1): the
-            // old 3.6-cell segments ran 2 cells past each corner, so
-            // the south + east runs crossed in an X at the SE corner
-            // (follow-up capture, gate crop) — the academy sat on
-            // that crossing, not on the gate.
-            ForEach(0..<5, id: \.self) { i in
-                let x = r.minX + 1.6 + CGFloat(i) * 3.2
-                wallSegment(from: CGPoint(x: x, y: r.minY + 1),
-                            to: CGPoint(x: min(x + 3.6, r.maxX - 1), y: r.minY + 1))
-            }
+            // North edge (u-direction), behind the buildings: 8 equal
+            // butt-jointed art tiles from the NW tower to the NE
+            // tower. Runs end AT the corner towers — the old 3.6-cell
+            // segments ran 2 cells past each corner, so the south +
+            // east runs crossed in an X at the SE corner (follow-up
+            // capture, gate crop) — the academy sat on that crossing,
+            // not on the gate.
+            wallRunTiles(from: CGPoint(x: r.minX + 1.6, y: r.minY + 1),
+                         to: CGPoint(x: r.maxX - 1, y: r.minY + 1), tiles: 8)
             // East edge (v-direction), behind the buildings — NO skip:
             // the east gate is closed in round 4.
-            ForEach(0..<5, id: \.self) { i in
-                let y = r.minY + 1.6 + CGFloat(i) * 3.2
-                wallSegment(from: CGPoint(x: r.maxX - 1, y: y),
-                            to: CGPoint(x: r.maxX - 1, y: min(y + 3.6, r.maxY - 1)))
-            }
-            wallTower(at: CGPoint(x: r.minX + 1, y: r.minY + 1))
-            wallTower(at: CGPoint(x: r.maxX - 1, y: r.minY + 1))
-            wallTower(at: CGPoint(x: 64, y: r.minY + 1))
-            wallTower(at: CGPoint(x: r.maxX - 1, y: 64))
+            wallRunTiles(from: CGPoint(x: r.maxX - 1, y: r.minY + 1.6),
+                         to: CGPoint(x: r.maxX - 1, y: r.maxY - 1), tiles: 8)
+            wallTower(at: CGPoint(x: r.minX + 1, y: r.minY + 1), kind: .corner)
+            wallTower(at: CGPoint(x: r.maxX - 1, y: r.minY + 1), kind: .corner)
+            wallTower(at: CGPoint(x: 64, y: r.minY + 1), kind: .midrun)
+            wallTower(at: CGPoint(x: r.maxX - 1, y: 64), kind: .midrun)
         }
     }
 
@@ -1800,71 +1859,114 @@ struct WorldMapCanvas: View {
     private var districtFront: some View {
         let r = WorldMapGeometry.capital
         return ZStack(alignment: .topLeading) {
-            // South edge (u-direction), in front — the gate span
-            // [62, 66] stays open for the gatehouse: any segment
-            // overlapping the span is skipped, so the runs END at
-            // the gatehouse piers instead of crossing the gate road
-            // in an X (round-4 capture: the 60.8 segment ran to
-            // 64.4, through the gate). Segments end at 61.2 and
-            // resume at 67.2; the piers cover the joints. Runs also
-            // end AT the corner towers (clamped to r.maxX - 1) — see
-            // the north edge note: unclamped runs crossed at the SE
-            // corner, which is the X the follow-up capture proves.
-            ForEach(0..<5, id: \.self) { i in
-                let x = r.minX + 1.6 + CGFloat(i) * 3.2
-                if x + 3.6 <= 62 || x >= 66 {
-                    wallSegment(from: CGPoint(x: x, y: r.maxY - 1),
-                                to: CGPoint(x: min(x + 3.6, r.maxX - 1), y: r.maxY - 1))
-                }
-            }
+            // South edge (u-direction), in front — the gate stays open
+            // for the gatehouse: the runs end at the gatehouse towers
+            // (tile stops 63.0 / 65.3, from the art's brazier
+            // positions at 422/1124 of 1448 — the towers' bases span
+            // ~62.4–63.3 / 64.7–65.6), so the tile ends tuck under the
+            // towers and the road passes through the open arch. The
+            // old [62, 66] skip is gone: the art's towers sit 1.94
+            // cells apart, not 4 — keeping [62, 66] would leave a
+            // 40pt hole east of the gatehouse.
+            wallRunTiles(from: CGPoint(x: r.minX + 1.6, y: r.maxY - 1),
+                         to: CGPoint(x: 63.0, y: r.maxY - 1), tiles: 3)
+            wallRunTiles(from: CGPoint(x: 65.3, y: r.maxY - 1),
+                         to: CGPoint(x: r.maxX - 1, y: r.maxY - 1), tiles: 3)
             // West edge (v-direction), in front.
-            ForEach(0..<5, id: \.self) { i in
-                let y = r.minY + 1.6 + CGFloat(i) * 3.2
-                wallSegment(from: CGPoint(x: r.minX + 1, y: y),
-                            to: CGPoint(x: r.minX + 1, y: min(y + 3.6, r.maxY - 1)))
-            }
-            wallTower(at: CGPoint(x: r.minX + 1, y: r.maxY - 1))
-            wallTower(at: CGPoint(x: r.maxX - 1, y: r.maxY - 1))
-            wallTower(at: CGPoint(x: r.minX + 1, y: 64))
+            wallRunTiles(from: CGPoint(x: r.minX + 1, y: r.minY + 1.6),
+                         to: CGPoint(x: r.minX + 1, y: r.maxY - 1), tiles: 8)
+            wallTower(at: CGPoint(x: r.minX + 1, y: r.maxY - 1), kind: .corner)
+            wallTower(at: CGPoint(x: r.maxX - 1, y: r.maxY - 1), kind: .corner)
+            wallTower(at: CGPoint(x: r.minX + 1, y: 64), kind: .midrun)
             gatehouse
         }
     }
 
-    /// One wall run segment (PLACEHOLDER art — see districtBase): a
-    /// sheared sandstone block whose bottom edge follows the ground
-    /// slope, with crenellation notches on its top edge. The segment
-    /// spans ~3.6 cells, so 3.2-cell spacing overlaps the joints
-    /// slightly and the runs read as one continuous wall.
-    private func wallSegment(from a: CGPoint, to b: CGPoint) -> some View {
-        let pa = WorldMapGeometry.project(a), pb = WorldMapGeometry.project(b)
-        let h: CGFloat = 40
-        var block = Path()
-        block.move(to: pa)
-        block.addLine(to: pb)
-        block.addLine(to: CGPoint(x: pb.x, y: pb.y - h))
-        block.addLine(to: CGPoint(x: pa.x, y: pa.y - h))
-        block.closeSubpath()
-        var notches = Path()
-        for i in 0..<4 {
-            let f0 = CGFloat(i) / 4, f1 = (CGFloat(i) + 0.55) / 4
-            let x0 = pa.x + (pb.x - pa.x) * f0, x1 = pa.x + (pb.x - pa.x) * f1
-            let y0 = pa.y + (pb.y - pa.y) * f0 - h, y1 = pa.y + (pb.y - pa.y) * f1 - h
-            notches.addRect(CGRect(x: min(x0, x1), y: min(y0, y1) - 7,
-                                   width: abs(x1 - x0), height: 7))
-        }
-        return ZStack {
-            block.fill(Color(hex: "C9A86A"))
-            block.stroke(Color(hex: "8A6F45"), lineWidth: 2)
-            notches.fill(Color(hex: "B89762"))
+    /// Tiles along one wall edge, butt-jointed: `tiles` equal tiles
+    /// from cell `a` to cell `b` (one axis varies). The tile art is
+    /// stretched to each tile's box — the stonework scale varies by
+    /// ~12% between the 1.8-cell south tiles and the 1.675-cell
+    /// standard tiles, invisible at game scale.
+    private func wallRunTiles(from a: CGPoint, to b: CGPoint, tiles: Int) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(0..<tiles, id: \.self) { i in
+                let f0 = CGFloat(i) / CGFloat(tiles)
+                let f1 = CGFloat(i + 1) / CGFloat(tiles)
+                wallSegment(from: CGPoint(x: a.x + (b.x - a.x) * f0, y: a.y + (b.y - a.y) * f0),
+                            to: CGPoint(x: a.x + (b.x - a.x) * f1, y: a.y + (b.y - a.y) * f1))
+            }
         }
     }
 
-    /// A wall tower (PLACEHOLDER art — see districtBase): a square
-    /// sandstone pier with a crenellated cap and a darker base,
-    /// standing on the ground point.
-    private func wallTower(at cell: CGPoint) -> some View {
+    /// One wall run segment, drawn with the commissioned tile art in
+    /// the segment's bounding-box frame (the tile PNG is rendered at
+    /// exactly the tile's aspect, so it fills the frame). u-runs go
+    /// down-right (pb.x > pa.x) — the _u tile's base runs top-left
+    /// to bottom-right; v-runs go up-right — the _v tile. The wall
+    /// is 40pt tall (same as the placeholder), so the frame is
+    /// drop + 40 tall. Fallback (asset missing): the old flat
+    /// sandstone block, drawn in the frame's own coordinates.
+    private func wallSegment(from a: CGPoint, to b: CGPoint) -> some View {
+        let pa = WorldMapGeometry.project(a), pb = WorldMapGeometry.project(b)
+        let h: CGFloat = 40
+        let uRun = pb.x >= pa.x
+        let w = abs(pb.x - pa.x), drop = abs(pb.y - pa.y)
+        let frame = CGRect(x: min(pa.x, pb.x), y: min(pa.y, pb.y) - h,
+                           width: w, height: drop + h)
+        return artImage(ThemePack.active.worldProp(uRun ? "wallRunU" : "wallRunV"),
+                        fallback: wallSegmentFallback(width: w, height: frame.height, uRun: uRun),
+                        width: frame.width, height: frame.height)
+            .offset(x: frame.minX, y: frame.minY)
+    }
+
+    /// Flat-sandstone fallback for one wall segment, in the frame's
+    /// own coordinates: the base edge is the frame's bottom diagonal
+    /// (the ground line), the top edge 40pt above it.
+    private func wallSegmentFallback(width w: CGFloat, height h: CGFloat, uRun: Bool) -> some View {
+        let drop = h - 40
+        var block = Path()
+        if uRun {
+            block.move(to: CGPoint(x: 0, y: 40))
+            block.addLine(to: CGPoint(x: w, y: h))
+            block.addLine(to: CGPoint(x: w, y: drop))
+            block.addLine(to: CGPoint(x: 0, y: 0))
+        } else {
+            block.move(to: CGPoint(x: 0, y: h))
+            block.addLine(to: CGPoint(x: w, y: 40))
+            block.addLine(to: CGPoint(x: w, y: 0))
+            block.addLine(to: CGPoint(x: 0, y: drop))
+        }
+        block.closeSubpath()
+        return ZStack {
+            block.fill(Color(hex: "C9A86A"))
+            block.stroke(Color(hex: "8A6F45"), lineWidth: 2)
+        }
+    }
+
+    private enum WallTowerKind { case corner, midrun }
+
+    /// A wall tower with the commissioned art: the corner tower
+    /// (two banners, stubs both directions — it joins two runs) or
+    /// the mid-run tower (one banner). The art is stretched to fill
+    /// the 46×64 frame exactly (4% squash, invisible); the stone
+    /// base bottom is at 0.802 (corner) / 0.838 (mid-run) of the
+    /// image height, so the frame is offset to land the stone base
+    /// on the ground point (the grass tufts below it hang onto the
+    /// terrain in front — grass on grass). Fallback (asset missing):
+    /// the old flat-sandstone pier, drawn in the frame.
+    private func wallTower(at cell: CGPoint, kind: WallTowerKind) -> some View {
         let p = WorldMapGeometry.project(cell)
-        return ZStack(alignment: .topLeading) {
+        let baseFrac: CGFloat = kind == .corner ? 0.802 : 0.838
+        let yOff = p.y - 64 * baseFrac
+        return artImage(ThemePack.active.worldProp(kind == .corner ? "wallCornerTower" : "wallMidrunTower"),
+                        fallback: wallTowerFallback(),
+                        width: 46, height: 64)
+            .offset(x: p.x - 23, y: yOff)
+    }
+
+    /// Flat-sandstone fallback for a tower, in its 46×64 frame.
+    private func wallTowerFallback() -> some View {
+        ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 3).fill(Color(hex: "B89762"))
                 .frame(width: 46, height: 64)
             HStack(spacing: 4) {
@@ -1872,22 +1974,41 @@ struct WorldMapCanvas: View {
                     Rectangle().fill(Color(hex: "B89762")).frame(width: 10, height: 8)
                 }
             }
-            .offset(x: 4, y: -8)
+            .offset(x: 4, y: 0)
             Rectangle().fill(Color(hex: "8A6F45")).frame(width: 46, height: 6)
                 .offset(y: 58)
         }
-        .offset(x: p.x - 23, y: p.y - 64)
     }
 
-    /// The south gatehouse (PLACEHOLDER art — see districtBase):
-    /// two flanking towers, a lintel beam across the top and a dark
-    /// doorway the south road passes through. The lintel is a sloped
-    /// quad between the tower tops, following the ground slope like
-    /// a wall run — the old horizontal bar sat at the left tower's
-    /// height, 64pt above the right tower's top, and read as
-    /// floating. The doorway is grounded at the gate's own ground
-    /// point (64,72), so the road passes through the arch gap.
+    /// The south gatehouse with the commissioned art:
+    /// gatehouse_south.png, 128×96 — two braziers, an arched stone
+    /// gateway with a portcullis hint, ember banners. The arch
+    /// opening is TRANSPARENT below the portcullis (alpha 0 at the
+    /// arch centre from y≈600 down), so the road shows through the
+    /// open arch — the round-4 follow-up's floating dark rectangle
+    /// is gone. The stone-base bottom is at 0.855 of the image
+    /// height (y=928/1086); it is anchored at gate.y + 24, splitting
+    /// the 64pt ground drop across the 4-cell span (right tower
+    /// floats ~8pt at zoom 1, left tower's base extends below its
+    /// ground — covered below). The road passes through the arch
+    /// gap: the gatehouse is a rigid frontal image, so its towers
+    /// sit 1.94 cells apart (braziers at 422/1124 of 1448) — the
+    /// south runs end at 63.0 / 65.3 to tuck under them (see
+    /// districtFront). Fallback (asset missing): the old placeholder
+    /// gatehouse, unchanged (two towers at (62,72)/(66,72), sloped
+    /// lintel, dark doorway grounded at the gate).
     private var gatehouse: some View {
+        let gate = WorldMapGeometry.project(CGPoint(x: 64, y: 72))
+        if let name = ThemePack.active.worldProp("gatehouseSouth"), UIImage(named: name) != nil {
+            Image(name).resizable()
+                .frame(width: 128, height: 96)
+                .offset(x: gate.x - 64, y: gate.y - 58)
+        } else {
+            gatehousePlaceholder
+        }
+    }
+
+    private var gatehousePlaceholder: some View {
         let left = WorldMapGeometry.project(CGPoint(x: 62, y: 72))
         let right = WorldMapGeometry.project(CGPoint(x: 66, y: 72))
         let gate = WorldMapGeometry.project(CGPoint(x: 64, y: 72))
@@ -1898,8 +2019,8 @@ struct WorldMapCanvas: View {
         lintel.addLine(to: CGPoint(x: left.x + 23, y: left.y - 64 - 12))
         lintel.closeSubpath()
         return ZStack(alignment: .topLeading) {
-            wallTower(at: CGPoint(x: 62, y: 72))
-            wallTower(at: CGPoint(x: 66, y: 72))
+            wallTower(at: CGPoint(x: 62, y: 72), kind: .midrun)
+            wallTower(at: CGPoint(x: 66, y: 72), kind: .midrun)
             lintel.fill(Color(hex: "C9A86A"))
             Rectangle().fill(Color(hex: "2E1B0E"))
                 .frame(width: 40, height: 52)
