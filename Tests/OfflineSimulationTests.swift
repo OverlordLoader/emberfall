@@ -889,6 +889,9 @@ struct OfflineSimulationTests {
         // Migration guard: a pre-bank save (no bank keys) decodes.
         var legacyState = LocalSim.freshState(now: now)
         legacyState.lastSeenAt = now.addingTimeInterval(-3600)
+        for kind in ResourceKind.allCases {
+            legacyState.resources[kind.rawValue]?.updatedAt = legacyState.lastSeenAt
+        }
         var legacyJSON = try JSONSerialization.jsonObject(
             with: EmberJSON.encoder.encode(legacyState)) as! [String: Any]
         legacyJSON.removeValue(forKey: "bankedResources")
