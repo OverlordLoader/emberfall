@@ -1114,8 +1114,8 @@ struct OfflineSimulationTests {
                 && FogField.washOpacity(depth: 0.25) > 0,
                "fog wash feathers from clear at the frontier inward")
         expect(FogField.vignetteOpacity(radius: 0) == 0
-                && FogField.vignetteOpacity(radius: 0.62) == 0
-                && FogField.vignetteOpacity(radius: 1) > 0.3
+                && FogField.vignetteOpacity(radius: 0.55) == 0
+                && FogField.vignetteOpacity(radius: 1) > 0.5
                 && FogField.vignetteOpacity(radius: 0.9) > FogField.vignetteOpacity(radius: 0.75),
                "world-edge vignette clear in the middle, deep at the edge")
 

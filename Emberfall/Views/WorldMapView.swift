@@ -1196,7 +1196,16 @@ struct WorldMapCanvas: View {
         // Land, not snow: the base-land tiles cover the whole world
         // rect, and any sliver past the canvas edge (overscroll) reads
         // as the same grass, never pale void.
-        .background(Color(hex: "7A8F57"))
+        // Beyond the diamond the canvas backdrop is mist depth,
+        // not flat grass: a vertical fall from meadow to deep
+        // fog-slate so the south/west overscroll reads as the
+        // world dissolving, with the vignette over it. (Slice 3
+        // capture cap15: flat 7A8F57 filled half the frame with a
+        // hard horizontal matte line.)
+        .background(LinearGradient(
+            colors: [Color(hex: "66754C"), Color(hex: "7A8F57"),
+                     Color(hex: "4A5844"), Color(hex: "2E3B36")],
+            startPoint: .top, endPoint: .bottom))
         // ONE tap for the whole canvas (Claude #3): projection
         // picking, not per-building hit-testing. The location is in
         // the canvas's local 8192x4096 coords, so the pick unprojects
@@ -2201,27 +2210,30 @@ struct WorldMapCanvas: View {
     /// at every zoom and never darkens the HUD (screen-space
     /// siblings draw after the canvas).
     private var worldEdgeVignette: some View {
-        let stops: [Gradient.Stop] = [0.0, 0.62, 0.8, 0.92, 1.0].map { r in
-            Gradient.Stop(color: Color(hex: "1C2733")
-                            .opacity(FogField.vignetteOpacity(radius: r)),
-                          location: CGFloat(r))
+        // Canvas, not a scaled Rectangle: the first version's
+        // scaleEffect/offset geometry never painted over the
+        // south backdrop (capture cap15 sampled exact flat
+        // background below the diamond). Canvas fills the canvas
+        // rect in canvas coordinates — geometry cannot drift.
+        Canvas { context, size in
+            let stops: [Gradient.Stop] = [0.0, 0.55, 0.75, 0.9, 1.0].map { r in
+                Gradient.Stop(color: Color(hex: "16202B")
+                                .opacity(FogField.vignetteOpacity(radius: r)),
+                              location: CGFloat(r))
+            }
+            // Elliptical: squash the context so a circular radial
+            // gradient reaches all four diamond vertices evenly.
+            context.scaleBy(x: 1, y: 0.5)
+            context.fill(
+                Path(CGRect(x: 0, y: 0, width: size.width,
+                            height: size.height * 2)),
+                with: .radialGradient(
+                    Gradient(stops: stops),
+                    center: CGPoint(x: size.width / 2, y: size.height),
+                    startRadius: 0, endRadius: size.width / 2))
         }
-        return Rectangle()
-            .fill(RadialGradient(gradient: Gradient(stops: stops),
-                                 center: .center,
-                                 startRadius: 0,
-                                 endRadius: WorldMapGeometry.width / 2))
-            .frame(width: WorldMapGeometry.width,
-                   height: WorldMapGeometry.width)
-            // Squash the circular gradient to the diamond's 2:1
-            // aspect so the fade reaches all four vertices evenly.
-            .scaleEffect(x: 1, y: 0.5)
-            // Centre the squashed square on the canvas centre
-            // (4096, 2048): layout top-left is (0,0), squash keeps
-            // the centre at (4096, 4096), so shift up by a quarter
-            // of the canvas width. No outer frame — it would
-            // re-centre the layout box and move the gradient.
-            .offset(x: 0, y: -WorldMapGeometry.width / 4)
+        .frame(width: WorldMapGeometry.width,
+               height: WorldMapGeometry.projectedHeight)
     }
 
     // MARK: - Near-wilds resource nodes (markers, not buttons)

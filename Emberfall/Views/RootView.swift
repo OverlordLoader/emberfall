@@ -177,54 +177,73 @@ struct AwaySheet: View {
     @Environment(\.dismiss) var dismiss
     var body: some View {
         let theme = ThemePack.active
-        VStack(spacing: 14) {
-            Image(systemName: "moon.stars.fill")
-                .font(.largeTitle).foregroundColor(theme.gold)
-            Text(theme.away.title).font(.title2).bold().foregroundColor(theme.text)
-            Text(receipt.summaryLine)
-                .font(.subheadline).bold().foregroundColor(theme.text)
-                .accessibilityIdentifier("away-summary")
-            // Fill meter: banked time toward the cap, so the cap
-            // is learned, not discovered as a loss.
-            VStack(alignment: .leading, spacing: 4) {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 5)
-                            .fill(theme.surface2)
-                        RoundedRectangle(cornerRadius: 5)
-                            .fill(theme.gold)
-                            .frame(width: geo.size.width * receipt.fillFraction)
+        // Content scrolls, actions pin: in landscape the full
+        // receipt is taller than the sheet — the first version
+        // pushed "Later" below the fold and clipped Collect on
+        // the home indicator (capture cap13, CI 48828136837).
+        VStack(spacing: 10) {
+            ScrollView {
+                VStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "moon.stars.fill")
+                            .font(.title3).foregroundColor(theme.gold)
+                        Text(theme.away.title).font(.title3).bold()
+                            .foregroundColor(theme.text)
                     }
-                }
-                .frame(height: 10)
-                Text("Bank fills for \(OfflineBank.formatDuration(OfflineBank.capSeconds)) while you're away — collect any time, free.")
-                    .font(.caption2).foregroundColor(theme.textDim)
-            }
-            .padding(.horizontal, 32)
-            .accessibilityIdentifier("away-bank-meter")
-            ForEach(receipt.sortedGains, id: \.0) { kind, amount in
-                HStack {
-                    Image(systemName: kind.icon).foregroundColor(theme.gold)
-                    Text(kind.rawValue.capitalized).foregroundColor(theme.text)
-                    Spacer()
-                    Text("+\(Int(amount))").bold().foregroundColor(theme.success)
-                }
-                .padding(.horizontal, 32)
-            }
-            if !receipt.completedLabels.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Finished while you were away")
-                        .font(.caption).bold().foregroundColor(theme.textDim)
-                    ForEach(receipt.completedLabels, id: \.self) { label in
-                        HStack(spacing: 6) {
-                            Image(systemName: "checkmark.seal.fill")
-                                .foregroundColor(theme.success)
-                            Text(label).font(.subheadline).foregroundColor(theme.text)
+                    Text(receipt.summaryLine)
+                        .font(.subheadline).bold().foregroundColor(theme.text)
+                        .accessibilityIdentifier("away-summary")
+                    // Fill meter: banked time toward the cap, so
+                    // the cap is learned, not discovered as a loss.
+                    VStack(alignment: .leading, spacing: 4) {
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                RoundedRectangle(cornerRadius: 5)
+                                    .fill(theme.surface2)
+                                RoundedRectangle(cornerRadius: 5)
+                                    .fill(theme.gold)
+                                    .frame(width: geo.size.width * receipt.fillFraction)
+                            }
+                        }
+                        .frame(height: 10)
+                        Text("Bank fills for \(OfflineBank.formatDuration(OfflineBank.capSeconds)) while you're away — collect any time, free.")
+                            .font(.caption2).foregroundColor(theme.textDim)
+                    }
+                    .accessibilityIdentifier("away-bank-meter")
+                    LazyVGrid(columns: [GridItem(.flexible()),
+                                        GridItem(.flexible())],
+                              spacing: 8) {
+                        ForEach(receipt.sortedGains, id: \.0) { kind, amount in
+                            HStack {
+                                Image(systemName: kind.icon)
+                                    .foregroundColor(theme.gold)
+                                Text(kind.rawValue.capitalized)
+                                    .foregroundColor(theme.text)
+                                Spacer()
+                                Text("+\(Int(amount).formatted())").bold()
+                                    .foregroundColor(theme.success)
+                            }
                         }
                     }
+                    if !receipt.completedLabels.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Finished while you were away")
+                                .font(.caption).bold()
+                                .foregroundColor(theme.textDim)
+                            ForEach(receipt.completedLabels, id: \.self) { label in
+                                HStack(spacing: 6) {
+                                    Image(systemName: "checkmark.seal.fill")
+                                        .foregroundColor(theme.success)
+                                    Text(label).font(.subheadline)
+                                        .foregroundColor(theme.text)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 32)
+                .padding(.top, 12)
             }
             ThemedButton(title: "Collect") {
                 GameState.shared.collectBank()
@@ -238,9 +257,9 @@ struct AwaySheet: View {
             }
             .font(.subheadline).foregroundColor(theme.textDim)
             .accessibilityIdentifier("away-later")
+            .padding(.bottom, 8)
         }
-        .padding()
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
     }
 }
 

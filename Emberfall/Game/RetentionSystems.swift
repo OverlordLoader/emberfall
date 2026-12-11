@@ -630,8 +630,8 @@ enum FogField {
             u += (hash(i, 1) - 0.5) * 4
             v += (hash(i, 2) - 0.5) * 4
             out.append(Bank(u: u, v: v,
-                            widthCells: 9 + hash(i, 3) * 6,
-                            opacity: 0.34 + hash(i, 4) * 0.22,
+                            widthCells: 12 + hash(i, 3) * 8,
+                            opacity: 0.52 + hash(i, 4) * 0.22,
                             cloud: i % 3,
                             phase: hash(i, 5) * 2 * Double.pi,
                             driftCells: 0.4 + hash(i, 6) * 0.5))
@@ -647,8 +647,8 @@ enum FogField {
             let v = rect.y + 2 + hash(1000 + attempt, 8) * max(1, rect.h - 4)
             if hypot(u - cx, v - cy) < 4 { continue }
             out.append(Bank(u: u, v: v,
-                            widthCells: 10 + hash(1000 + attempt, 9) * 7,
-                            opacity: 0.28 + hash(1000 + attempt, 10) * 0.24,
+                            widthCells: 13 + hash(1000 + attempt, 9) * 8,
+                            opacity: 0.44 + hash(1000 + attempt, 10) * 0.22,
                             cloud: (placed + 1) % 3,
                             phase: hash(1000 + attempt, 11) * 2 * Double.pi,
                             driftCells: 0.4 + hash(1000 + attempt, 12) * 0.5))
@@ -681,9 +681,9 @@ enum FogField {
     /// boundary so the map ends in mist/shadow, not a matte cut.
     static func vignetteOpacity(radius: Double) -> Double {
         let r = min(1, max(0, radius))
-        guard r > 0.62 else { return 0 }
-        let t = (r - 0.62) / 0.38
-        return 0.38 * t * t * (3 - 2 * t)
+        guard r > 0.55 else { return 0 }
+        let t = (r - 0.55) / 0.45
+        return 0.55 * t * t * (3 - 2 * t)
     }
 }
 
