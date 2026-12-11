@@ -1,5 +1,22 @@
 import SwiftUI
 
+/// Loot keys read as names, not inventory ids (tome drops,
+/// kingdom slice 1). File-level: ReportsView uses it too.
+func lootName(_ key: String) -> String {
+    if key.hasPrefix("tome_") {
+        return key.dropFirst(5).replacingOccurrences(of: "-", with: " ").capitalized + " Tome"
+    }
+    return key.capitalized
+}
+
+/// One loot line, precomputed outside the view builder (the inline
+/// sorted/map/joined chain timed out the type checker).
+func lootLine(_ loot: [String: Int]) -> String {
+    let parts: [String] = loot.sorted { $0.key < $1.key }
+        .map { "\(lootName($0.key)) +\($0.value)" }
+    return "Loot: " + parts.joined(separator: ", ")
+}
+
 /// The World Map tab: the city district inside a scrollable, zoomable
 /// world — wilds beyond it (frost dens, marches), alliance territory,
 /// Frostfront, Thaw War. The camera is the point: pinch out to see the
@@ -529,15 +546,6 @@ struct MapView: View {
         .accessibilityIdentifier("worldmap-quest-chip")
     }
 
-    /// Loot keys read as names, not inventory ids (tome drops,
-    /// kingdom slice 1).
-    private func lootName(_ key: String) -> String {
-        if key.hasPrefix("tome_") {
-            return key.dropFirst(5).replacingOccurrences(of: "-", with: " ").capitalized + " Tome"
-        }
-        return key.capitalized
-    }
-
     // Round 4: the next-unlock chip is DELETED — it duplicated the
     // quest chip (both opened Quests) and the concept has one chip.
     // The next unlock still shows in the quest strip's expanded
@@ -1013,7 +1021,7 @@ struct ReportsView: View {
                         if let loot = r.loot, !loot.isEmpty {
                             HStack {
                                 Image(systemName: "gift.fill").foregroundColor(theme.success)
-                                Text("Loot: " + loot.sorted { $0.key < $1.key }.map { "\(lootName($0.key)) +\($0.value)" }.joined(separator: ", "))
+                                Text(lootLine(loot))
                                     .font(.caption).foregroundColor(theme.success)
                             }
                         }
