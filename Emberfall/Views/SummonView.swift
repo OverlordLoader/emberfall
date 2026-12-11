@@ -92,11 +92,11 @@ struct SummonView: View {
                 ThemedButton(title: cost > 0 ? "Summon 1× — \(cost) gold" : "Summon 1×") {
                     Task { await doSummon(count: 1) }
                 }
-                .disabled(isSummoning)
+                .disabled(isSummoning || (cost > 0 && gold < cost))
                 ThemedButton(title: cost > 0 ? "Summon 10× — \(cost * 10) gold" : "Summon 10×") {
                     Task { await doSummon(count: 10) }
                 }
-                .disabled(isSummoning)
+                .disabled(isSummoning || (cost > 0 && gold < cost * 10))
             }
             if cost > 0 {
                 Text("You have \(gold) gold. Earn more from the mint, daily quests and frost dens.")
@@ -128,11 +128,22 @@ struct SummonView: View {
         let pool: [(name: String, rarity: CommanderRarity)] = rarities.flatMap { rarity in
             theme.commanderPool(rarity: rarity).map { (name: $0, rarity: rarity) }
         }
+        // Strongest = level, then stars, then total skill levels (r3).
+        func strength(_ c: Commander) -> (Int, Int, Int) {
+            (c.level, c.stars, c.skills.reduce(0, +))
+        }
         let ownedByKey: [String: Commander] = Dictionary(
             game.commanders.map { ($0.key, $0) },
-            uniquingKeysWith: { a, b in a.level >= b.level ? a : b })
+            uniquingKeysWith: { a, b in strength(a) >= strength(b) ? a : b })
+        let poolNames = Set(pool.map(\.name))
+        let poolOwned = ownedByKey.keys.filter { poolNames.contains($0) }.count
+        // Every owned instance stays reachable (r3): duplicates and
+        // off-pool wardens list below the pool grid, never vanish.
+        let extras = game.commanders.filter { c in
+            !poolNames.contains(c.key) || ownedByKey[c.key]?.id != c.id
+        }
         return VStack(alignment: .leading, spacing: 8) {
-            SectionTitle(text: "Your wardens (\(ownedByKey.count)/\(pool.count))")
+            SectionTitle(text: "Your wardens (\(poolOwned)/\(pool.count))")
             if game.commanders.isEmpty {
                 Text("No wardens yet. Light the pyre above.").font(.caption).foregroundColor(theme.textDim)
             }
@@ -174,6 +185,8 @@ struct SummonView: View {
                                 Text((theme.commanders.rarityFlavor[entry.rarity.rawValue] ?? "").capitalized
                                      + " • Not yet recruited")
                                     .font(.caption).foregroundColor(theme.textDim.opacity(0.8))
+                                Text("Recruit at the pyre · tomes from frost dens")
+                                    .font(.caption2).foregroundColor(theme.textDim.opacity(0.7))
                             }
                             Spacer()
                             Text("0/1").font(.caption).bold().foregroundColor(theme.textDim)
@@ -187,6 +200,30 @@ struct SummonView: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("commander-hole")
                         .accessibilityLabel("\(entry.name), not yet recruited, 0 of 1")
+                    }
+                }
+            }
+            if !extras.isEmpty {
+                SectionTitle(text: "Also in your service")
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                    ForEach(extras) { c in
+                        Button(action: { selectedCommander = c }) {
+                            HStack {
+                                themedImage(theme.commanderPortrait(name: c.key),
+                                            systemFallback: "shield.fill", size: 28)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                VStack(alignment: .leading) {
+                                    Text(c.key).foregroundColor(theme.text)
+                                    Text("Lv \(c.level) • \(c.stars)★")
+                                        .font(.caption).foregroundColor(theme.textDim)
+                                }
+                                Spacer()
+                            }
+                            .padding(8)
+                            .background(theme.surface)
+                            .cornerRadius(10)
+                        }
+                        .accessibilityIdentifier("commander-extra-row")
                     }
                 }
             }

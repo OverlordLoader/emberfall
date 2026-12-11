@@ -1015,12 +1015,19 @@ struct WorldMapCanvas: View {
     /// other-guys r2): ALL chips in ONE Canvas, hard-capped at 4,
     /// driven by one shared 1s TimelineView clock that re-renders
     /// only this layer — never one SwiftUI view per building, and
-    /// the scene Canvas sibling is untouched by the tick.
+    /// the scene Canvas sibling is untouched by the tick. Honest
+    /// perf note (r3): GameState republishes per tick, so the
+    /// parent body re-evaluates anyway; chip cost negligible,
+    /// worldObjects signature-cached below.
     private var timerChipsLayer: some View {
         let chips = Array(timerChips.prefix(4))
         let inv = 1 / max(zoomScale, 0.18)
         return TimelineView(.periodic(from: .now, by: 1)) { _ in
             Canvas { ctx, _ in
+                // De-collision (r3): chips clustered over the Citadel
+                // overlapped each other and the brazier. Stagger any
+                // chip whose rect intersects an already-placed one.
+                var placed: [CGRect] = []
                 for chip in chips {
                     let label = fmtCountdown(to: chip.endsAt)
                     let text = ctx.resolve(
@@ -1031,9 +1038,13 @@ struct WorldMapCanvas: View {
                     let iw = 12 * inv
                     let padX = 7 * inv, h = 20 * inv
                     let w = padX * 2 + iw + 4 * inv + tw
-                    let rect = CGRect(x: chip.apex.x - w / 2,
+                    var rect = CGRect(x: chip.apex.x - w / 2,
                                       y: chip.apex.y - 30 * inv,
                                       width: w, height: h)
+                    while placed.contains(where: { $0.intersects(rect.insetBy(dx: -4 * inv, dy: -2 * inv)) }) {
+                        rect.origin.y -= 24 * inv
+                    }
+                    placed.append(rect)
                     let pill = Path(roundedRect: rect, cornerRadius: 8 * inv)
                     ctx.fill(pill, with: .color(Color.black.opacity(0.72)))
                     ctx.stroke(pill, with: .color(ThemePack.active.gold.opacity(0.7)),
@@ -1058,12 +1069,14 @@ struct WorldMapCanvas: View {
     /// (train → Barracks, research → Academy). Ages out with
     /// GameState.completions; the toast names it.
     private var completionGlowLayer: some View {
+        // Own clock (r3): fade/rise animate, not 1s tick steps.
+        TimelineView(.animation(minimumInterval: 1 / 20)) { timeline in
         ZStack(alignment: .topLeading) {
             ForEach(game.completions) { done in
                 if let b = completionBuilding(for: done) {
                     let g = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: b))
                     let size = WorldMapGeometry.displaySize(type: b.type, level: b.level)
-                    let age = max(0, Date().timeIntervalSince(done.at))
+                    let age = max(0, timeline.date.timeIntervalSince(done.at))
                     let fade = max(0, 1 - age / 12)
                     ZStack(alignment: .topLeading) {
                         Ellipse()
@@ -1076,6 +1089,7 @@ struct WorldMapCanvas: View {
                     }
                 }
             }
+        }
         }
     }
 
@@ -2791,7 +2805,16 @@ struct WorldMapCanvas: View {
         return objs
     }()
 
+    private static var worldObjectsCache: (key: String, objs: [WorldObject])?
+
     private var worldObjects: [WorldObject] {
+        // Signature cache (r3): per-second republish must not
+        // re-copy + re-sort ~380 objects when nothing structural
+        // changed. Key = buildings + nodes + mode/origin.
+        let key = districtBuildings.map { "\($0.id):\($0.level):\($0.state)" }.joined(separator: ",")
+            + "|" + game.nodes.map { "\($0.id):\($0.defeated)" }.joined(separator: ",")
+            + "|\(game.mode == .offline)|\(game.mapOriginX),\(game.mapOriginY)"
+        if let cache = Self.worldObjectsCache, cache.key == key { return cache.objs }
         var objs = Self.scatterObjects
         // District objects (buildings + border props). Front-of-wall
         // buildings render in districtFrontObjects, after the wall,
@@ -2817,7 +2840,9 @@ struct WorldMapCanvas: View {
         if let g = groundPoint(for: .farm) {
             objs.append(WorldObject(id: "crops", groundY: g.y + 60, groundX: 0, kind: .crops))
         }
-        return objs.sorted { $0.groundY < $1.groundY }
+        let sorted = objs.sorted { $0.groundY < $1.groundY }
+        Self.worldObjectsCache = (key, sorted)
+        return sorted
     }
 
     private var worldObjectsLayer: some View {

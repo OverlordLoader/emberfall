@@ -911,6 +911,57 @@ struct OfflineSimulationTests {
         expect(oldAnalytics.sessionCount == 3 && oldAnalytics.returnCount == 0,
                "old analytics JSON decodes with new counters defaulted")
 
+        // r3 blocker: background→foreground resume must not replay
+        // away completions as live FX, and catch-up is idempotent.
+        let (resumeSim, _) = try fixture {
+            $0.trainQueues = [.init(id: "resume-train", kind: "train", refId: "",
+                                    label: "Train 10 Infantry", extra: "1:infantry=10",
+                                    startsAt: now, endsAt: now.addingTimeInterval(3600))]
+        }
+        let troopsAtSuspend = resumeSim.state.troops["1"]!["infantry"]!
+        resumeSim.suspend()
+        now = now.addingTimeInterval(7200)
+        let resumeReceipt = resumeSim.resume()
+        expect(resumeSim.completions.isEmpty,
+               "resume catch-up does not replay away completion as live FX")
+        expect(resumeReceipt?.completedLabels == ["Train 10 Infantry"],
+               "resume receipt names the away completion")
+        expect(resumeSim.state.troops["1"]!["infantry"] == troopsAtSuspend + 10,
+               "away training credited exactly once on resume")
+        _ = resumeSim.resume()
+        expect(resumeSim.state.troops["1"]!["infantry"] == troopsAtSuspend + 10
+               && resumeSim.completions.isEmpty,
+               "second resume is idempotent")
+        // Live completion after resume still fires FX.
+        expect(resumeSim.train(troops: [.infantry: 10], tier: 1), "train after resume accepted")
+        now = resumeSim.state.trainQueues[0].endsAt.addingTimeInterval(1)
+        resumeSim.tick()
+        expect(resumeSim.completions.count == 1,
+               "live completion after resume records FX once")
+        resumeSim.tick()
+        expect(resumeSim.completions.count == 1,
+               "repeat tick does not duplicate completion event")
+
+        // Daily clock-roll: forward then back cannot re-farm dailies.
+        let futureDay = LocalSim.dayString(now.addingTimeInterval(2 * 86_400))
+        let (daily, _) = try fixture {
+            $0.questDay = futureDay
+            $0.quests[0].progress = 1
+        }
+        expect(daily.state.questDay == futureDay && daily.state.quests[0].progress == 1,
+               "clock behind questDay does not reset dailies")
+        now = now.addingTimeInterval(3 * 86_400)
+        daily.tick()
+        expect(daily.state.questDay > futureDay && daily.state.quests[0].progress == 0,
+               "strictly later day resets dailies once")
+        let resetDay = daily.state.questDay
+        now = now.addingTimeInterval(-86_400)
+        daily.tick()
+        now = now.addingTimeInterval(86_400)
+        daily.tick()
+        expect(daily.state.questDay == resetDay,
+               "forward-back-forward does not re-roll the same day")
+
         let corruptURL = root.appendingPathComponent(UUID().uuidString + ".json")
         let corrupt = Data("original damaged save".utf8)
         try corrupt.write(to: corruptURL)

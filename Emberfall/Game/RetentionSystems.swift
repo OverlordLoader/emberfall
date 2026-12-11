@@ -957,6 +957,7 @@ struct LocalAnalytics: Codable, Equatable {
     mutating func recordReturn(awaySeconds: Double, capped: Bool) {
         guard awaySeconds >= OfflineBank.thresholdSeconds else { return }
         returnCount += 1
+        sessionCount += 1 // a real return is a new session
         totalAwaySeconds += awaySeconds
         lastAwaySeconds = awaySeconds
         if capped { cappedReturnCount += 1 }
@@ -974,8 +975,8 @@ struct LocalAnalytics: Codable, Equatable {
         eventCounts["session_start", default: 0] += 1
     }
 
-    mutating func recordEvent(_ name: String) {
-        eventCounts[name, default: 0] += 1
+    mutating func recordEvent(_ name: String, count: Int = 1) {
+        eventCounts[name, default: 0] += max(0, count)
     }
 
     mutating func recordFirstAction(sessionStart: Date, now: Date) {

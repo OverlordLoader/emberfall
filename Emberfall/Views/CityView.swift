@@ -488,9 +488,17 @@ struct CityView: View {
                 .accessibilityIdentifier("city-quest-collapse")
             }
             if questExpanded {
-                if case .claim = display {
-                    Text("Reward ready: 150 gold, 100 wood, 1 speedup")
+                // Progress + reward in every state (r3 regression:
+                // expanded card lost both outside .claim).
+                switch display {
+                case .claim(let q), .inProgress(let q, _), .next(let q):
+                    ProgressView(value: Double(min(q.progress, q.target)),
+                                 total: Double(max(q.target, 1)))
+                        .tint(theme.gold)
+                    Text("Reward: 150 gold, 100 wood, 1 speedup")
                         .font(.caption2).foregroundColor(theme.gold)
+                case .allDone:
+                    EmptyView()
                 }
                 Divider()
                 unlockRow(theme)

@@ -183,9 +183,15 @@ final class LocalSim: ObservableObject {
         let at: Date
     }
     private(set) var completions: [CompletionEvent] = []
-    /// When this session started: a queue ending at/after this
-    /// completed LIVE (FX), before it completed while away.
-    private let sessionStart: Date
+    /// Foreground boundary (r3 blocker): a queue ending at/after
+    /// this completed LIVE (FX). Advanced on every resume AFTER
+    /// catch-up, so background→foreground completions are away
+    /// work (receipt), never replayed fireworks. Process launch
+    /// alone is not presence.
+    private var liveSince: Date
+    /// Completion event identities already recorded — catch-up is
+    /// idempotent even if a tick replays a queue.
+    private var recordedCompletionIds: Set<String> = []
     private var canSave = true
     var onTick: (() -> Void)?
     private var tickSuspended = false
@@ -198,7 +204,7 @@ final class LocalSim: ObservableObject {
     init(saveURL overrideURL: URL? = nil, startTimer: Bool = true,
          clock: @escaping () -> Date = Date.init) {
         self.clock = clock
-        self.sessionStart = clock()
+        self.liveSince = clock()
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         saveURL = overrideURL ?? dir.appendingPathComponent("emberfall_local.json")
@@ -357,7 +363,9 @@ final class LocalSim: ObservableObject {
         let now = clock()
         regenerateAP(now: now)
         // Reset before awarding completions so today's completed work counts.
-        if state.questDay != LocalSim.dayString(now) {
+        // Monotonic: only a strictly later day re-rolls dailies.
+        // Rolling the clock forward then back cannot re-farm them.
+        if LocalSim.dayString(now) > state.questDay {
             state.questDay = LocalSim.dayString(now)
             state.quests = LocalSim.dailyQuests().map { QuestRec(id: $0, progress: 0, claimed: false) }
         }
@@ -376,7 +384,7 @@ final class LocalSim: ObservableObject {
                 state.researchQueue = nil
                 applyProduction()
                 bumpQuest("research")
-                recordCompletion(kind: "research", label: q.label, buildingId: nil, at: q.endsAt)
+                recordCompletion(kind: "research", label: q.label, buildingId: nil, at: q.endsAt, eventId: "queue-\(q.id)")
             default: break
             }
         }
@@ -463,7 +471,7 @@ final class LocalSim: ObservableObject {
     private func spend(_ cost: LevelCost) {
         let now = clock()
         for (k, v) in [("wood", cost.wood), ("stone", cost.stone), ("food", cost.food), ("gold", cost.gold)] {
-            if var r = state.resources[k] { r.amount = max(0, r.amount - Double(v)); r.updatedAt = now; state.resources[k] = r }
+            if var r = state.resources[k] { r.amount = max(0, r.amount - Double(v)); r.updatedAt = max(r.updatedAt, now); state.resources[k] = r }
         }
     }
 
@@ -545,16 +553,19 @@ final class LocalSim: ObservableObject {
     }
 
     /// Record a queue completion for in-world FX (kingdom slice 1).
-    /// Only live completions count: a queue that ended before this
-    /// session started completed while away (away sheet covers it,
+    /// Only live completions count: a queue that ended before the
+    /// current foreground stretch completed while away (away sheet covers it,
     /// no replayed fireworks). Session-based, not tick-delay-based:
     /// a slow first tick after launch must not swallow a completion
     /// the player was present for (CI 48775868678 completion lab).
     /// Event time is recording time so the toast ages from when it
     /// is shown, not from endsAt.
-    private func recordCompletion(kind: String, label: String, buildingId: String?, at: Date) {
-        guard at >= sessionStart else { return }
-        completions.append(CompletionEvent(id: UUID().uuidString, kind: kind,
+    private func recordCompletion(kind: String, label: String, buildingId: String?, at: Date,
+                                  eventId: String? = nil) {
+        guard at >= liveSince else { return }
+        let id = eventId ?? "\(kind)-\(buildingId ?? label)-\(at.timeIntervalSince1970)"
+        guard recordedCompletionIds.insert(id).inserted else { return }
+        completions.append(CompletionEvent(id: id, kind: kind,
                                            label: label, buildingId: buildingId, at: clock()))
         completions = Array(completions.suffix(6))
     }
@@ -568,7 +579,7 @@ final class LocalSim: ObservableObject {
         }
         applyProduction()
         bumpQuest("build")
-        recordCompletion(kind: "build", label: q.label, buildingId: q.refId, at: q.endsAt)
+        recordCompletion(kind: "build", label: q.label, buildingId: q.refId, at: q.endsAt, eventId: "queue-\(q.id)")
     }
 
     func cancelBuild(queueId: String) {
@@ -592,7 +603,7 @@ final class LocalSim: ObservableObject {
     private func refund(_ cost: LevelCost) {
         let now = clock()
         for (k, v) in [("wood", cost.wood), ("stone", cost.stone), ("food", cost.food), ("gold", cost.gold)] {
-            if var r = state.resources[k] { r.amount = min(r.cap, r.amount + Double(v)); r.updatedAt = now; state.resources[k] = r }
+            if var r = state.resources[k] { r.amount = min(r.cap, r.amount + Double(v)); r.updatedAt = max(r.updatedAt, now); state.resources[k] = r }
         }
     }
 
@@ -750,7 +761,7 @@ final class LocalSim: ObservableObject {
         }
         state.troops[String(tier)] = dict
         bumpQuest("train", by: trained)
-        recordCompletion(kind: "train", label: q.label, buildingId: nil, at: q.endsAt)
+        recordCompletion(kind: "train", label: q.label, buildingId: nil, at: q.endsAt, eventId: "queue-\(q.id)")
     }
 
     // MARK: - Research
@@ -975,7 +986,7 @@ final class LocalSim: ObservableObject {
     func grant(_ amounts: [String: Int]) {
         let now = clock()
         for (k, v) in amounts {
-            if var r = state.resources[k] { r.amount = min(r.cap, r.amount + Double(v)); r.updatedAt = now; state.resources[k] = r }
+            if var r = state.resources[k] { r.amount = min(r.cap, r.amount + Double(v)); r.updatedAt = max(r.updatedAt, now); state.resources[k] = r }
         }
     }
 
@@ -1498,6 +1509,9 @@ final class LocalSim: ObservableObject {
     func suspend() {
         tick()
         tickSuspended = true
+        // Presence ends here: anything landing after this is away
+        // work until resume() advances liveSince past catch-up.
+        liveSince = .distantFuture
     }
 
     /// Foreground return: same capped bank as launch. Returns the
@@ -1529,6 +1543,7 @@ final class LocalSim: ObservableObject {
             tick()
         }
         tickSuspended = false
+        liveSince = clock()
         return receipt
     }
 

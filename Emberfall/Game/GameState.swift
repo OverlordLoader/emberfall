@@ -65,6 +65,9 @@ final class GameState: ObservableObject {
     private let sessionStart = Date()
     private var firstActionRecorded = false
     private var lastIdleSample = Date()
+    private var previousIdleKinds: Set<String>?
+    private var foregroundSeconds: Double = 0
+    private var lastAnalyticsSave = Date.distantPast
 
     private var cityId: String?
     private var worldId: Int?
@@ -190,25 +193,33 @@ final class GameState: ObservableObject {
         // Completion FX: publish new live completions with a sound +
         // haptic hook. Old events age out of the toast on their own.
         let fresh = local.completions.filter { Date().timeIntervalSince($0.at) < 12 }
-        if fresh.count > completions.count {
+        // Identity, not count: a new completion landing as an old
+        // one ages out must still sound (r3).
+        if fresh.contains(where: { f in !completions.contains { $0.id == f.id } }) {
             SoundManager.shared.play(.victory)
             Haptics.success()
         }
         completions = fresh
         bankReceipt = local.state.bankReceipt
         pendingBank = local.pendingBank
-        // Queue-idle sampling for the local counters. dt capped so
-        // background/away gaps never inflate idle time.
+        // Queue-idle sampling (r3-corrected): the interval belongs
+        // to the PREVIOUS sample's idle set; away time contributes
+        // zero (sample clock resets on foreground return); saves
+        // throttled, not per-second.
         let now = Date()
         let dt = min(5, max(0, now.timeIntervalSince(lastIdleSample)))
         lastIdleSample = now
         if dt > 0 {
-            for kind in idleQueueKinds {
-                analytics.accumulateIdle(kind: kind, seconds: dt)
+            if let previousIdleKinds {
+                for kind in previousIdleKinds {
+                    analytics.accumulateIdle(kind: kind, seconds: dt)
+                }
             }
             analytics.totalSessionSeconds += dt
+            foregroundSeconds += dt
             saveAnalytics()
         }
+        previousIdleKinds = idleQueueKinds
     }
 
     /// Running-work end times by kind, for the quest pill's
@@ -244,15 +255,33 @@ final class GameState: ObservableObject {
                              busyEndsAt: (snapshot?.buildQueues ?? []).map(\.endsAt)),
             QueueSlots.state(kind: .train,
                              busyEndsAt: (snapshot?.trainQueues ?? []).map(\.endsAt)),
-            QueueSlots.state(kind: .research, busyEndsAt: []),
+            // Research is unavailable online — never badge it (r3:
+            // permanent unresolvable nag). Busy-forever = no idle.
+            QueueSlots.state(kind: .research, busyEndsAt: [.distantFuture]),
         ]
     }
 
     var idleQueueKinds: Set<String> {
-        Set(queueSlotStates.filter(\.hasIdle).map { $0.kind.rawValue })
+        // Only badge work the player can actually start (r3):
+        // training needs a Barracks, research an Academy.
+        let buildingTypes: Set<String> = mode == .offline
+            ? Set(local.state.buildings.filter { $0.level >= 1 }.map(\.type))
+            : Set((snapshot?.buildings ?? []).map { $0.type.rawValue })
+        return Set(queueSlotStates.filter(\.hasIdle).map { $0.kind.rawValue }.filter { kind in
+            switch kind {
+            case "train": return buildingTypes.contains("barracks")
+            case "research": return mode == .offline && buildingTypes.contains("academy")
+            default: return true
+            }
+        })
     }
 
-    private func saveAnalytics() {
+    private func saveAnalytics(force: Bool = false) {
+        // Throttled (r3): sampling calls this every tick; the
+        // encode+write happens at most every 30s, forced on
+        // actions and backgrounding.
+        guard force || Date().timeIntervalSince(lastAnalyticsSave) >= 30 else { return }
+        lastAnalyticsSave = Date()
         if let data = try? JSONEncoder().encode(analytics) {
             UserDefaults.standard.set(data, forKey: "emberfall.analytics.v1")
         }
@@ -260,13 +289,17 @@ final class GameState: ObservableObject {
 
     /// Record a player action for the local counters; the first
     /// action of the session also stamps time-to-first-action.
-    func recordAction(_ name: String) {
-        analytics.recordEvent(name)
+    func recordAction(_ name: String, quantity: Int = 1) {
+        analytics.recordEvent(name, count: quantity)
         if !firstActionRecorded {
             firstActionRecorded = true
-            analytics.recordFirstAction(sessionStart: sessionStart, now: Date())
+            // Foreground seconds only — background absence never
+            // inflates time-to-first-action (r3).
+            analytics.lastTimeToFirstActionSeconds = foregroundSeconds
+            analytics.firstActionSamples += 1
+            analytics.totalTimeToFirstActionSeconds += foregroundSeconds
         }
-        saveAnalytics()
+        saveAnalytics(force: true)
     }
 
     private func itemDisplayName(_ key: String) -> String {
@@ -586,7 +619,7 @@ final class GameState: ObservableObject {
     func summon(count: Int) async -> [Commander] {
         if mode == .offline {
             let got = local.summon(count: count)
-            if !got.isEmpty { recordAction("summon_pull") }
+            if !got.isEmpty { recordAction("summon_pull", quantity: got.count) }
             if got.isEmpty, (1...10).contains(count) {
                 lastError = "Recruiting costs \(local.summonCostGold * count) gold — earn more from the mint, quests and frost dens."
             }
@@ -748,9 +781,12 @@ final class GameState: ObservableObject {
     func sceneChanged(_ phase: ScenePhase) {
         if phase == .background {
             wasBackgrounded = true
+            saveAnalytics(force: true)
             local.suspend()
         } else if phase == .active, wasBackgrounded {
             wasBackgrounded = false
+            lastIdleSample = Date()
+            previousIdleKinds = nil
             let receipt = local.resume()
             if mode == .offline, let receipt {
                 analytics.recordReturn(awaySeconds: receipt.awaySeconds, capped: receipt.capped)
