@@ -210,9 +210,9 @@ enum GroundGrain {
             return top * (1 - fy) + bot * fy
         }
         // Palette ramp: dark moss -> field olive -> dry light.
-        let dark = (67.0, 82.0, 47.0)
-        let mid = (114.0, 128.0, 68.0)
-        let light = (168.0, 180.0, 104.0)
+        let dark = (52.0, 66.0, 36.0)
+        let mid = (112.0, 126.0, 66.0)
+        let light = (176.0, 188.0, 112.0)
         var px = [UInt8](repeating: 255, count: s * s * 4)
         // First pass: noise range for normalisation.
         var noise = [Double](repeating: 0, count: s * s)
@@ -250,13 +250,16 @@ enum GroundGrain {
             px[i * 4 + 3] = 255
         }
         // Dirt / dark-moss speckles, wrapped.
-        for _ in 0..<2600 {
+        // Speckles stay small and soft: at display scale one tile
+        // pixel is ~2.2 screen px, and the first version's r2-7
+        // alpha-0.5 discs read as brown polka dots (CI 48748655341).
+        for _ in 0..<1800 {
             let cx = Int(rng.unit() * Double(s))
             let cy = Int(rng.unit() * Double(s))
-            let rad = 2 + Int(rng.unit() * 5)
+            let rad = 1 + Int(rng.unit() * 3)
             let dirt = rng.unit() < 0.6
-            let c = dirt ? (169.0, 126.0, 82.0) : (94.0, 110.0, 70.0)
-            let a = 0.22 + rng.unit() * 0.3
+            let c = dirt ? (150.0, 118.0, 80.0) : (84.0, 100.0, 60.0)
+            let a = 0.10 + rng.unit() * 0.16
             for dy in -rad...rad {
                 for dx in -rad...rad where dx * dx + dy * dy <= rad * rad {
                     let xx = (cx + dx + s) % s
@@ -2270,6 +2273,21 @@ struct WorldMapCanvas: View {
                 p.closeSubpath()
             }
             .fill(Color(hex: "7A8448"))
+            // Same ground grain as the field, clipped to the floor
+            // diamond, so the interior is textured ground and not a
+            // flat plate against the grained field outside.
+            Image(uiImage: GroundGrain.image)
+                .resizable()
+                .frame(width: WorldMapGeometry.width, height: WorldMapGeometry.projectedHeight)
+                .mask(Path { p in
+                    p.move(to: WorldMapGeometry.project(CGPoint(x: r.minX + 1, y: r.minY + 1)))
+                    p.addLine(to: WorldMapGeometry.project(CGPoint(x: r.maxX - 1, y: r.minY + 1)))
+                    p.addLine(to: WorldMapGeometry.project(CGPoint(x: r.maxX - 1, y: r.maxY - 1)))
+                    p.addLine(to: WorldMapGeometry.project(CGPoint(x: r.minX + 1, y: r.maxY - 1)))
+                    p.closeSubpath()
+                }.fill(Color.black))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             // The stone plaza redrawn over the floor (the terrain-ops
             // plaza sits under the backdrop mist and the floor).
             wobbledCellEllipse(at: CGPoint(x: 63.5, y: 63.5), radiusX: 3.2, radiusY: 3.2, seed: 61)
