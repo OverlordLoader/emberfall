@@ -342,7 +342,7 @@ enum CityAction: Equatable {
 /// Academy selection and Build detail. Build reads "Done" while build
 /// mode is on. March is disabled, with a reason, when no den is left
 /// to march on.
-/// Round 4: a slim floating PILL, icon-only, centred — not a
+/// Round 4: a slim floating PILL, icon+label (slice 11), centred — not a
 /// full-width labelled bar. The labels live on as accessibility
 /// labels (the GameFlow journey taps a "Train" button by label, CI
 /// run 48290609287, and every bar button keeps its id), so the bar
@@ -407,7 +407,7 @@ struct BottomActionBar: View {
         Button(action: action) {
             VStack(spacing: 0) {
                 Image(systemName: icon).font(.body).foregroundColor(theme.primary)
-                Text(label).font(.system(size: 8, weight: .bold)).foregroundColor(theme.text)
+                Text(label).font(.caption2).bold().minimumScaleFactor(0.7).foregroundColor(theme.text)
                     .lineLimit(1)
             }
                 .frame(width: 48, height: 44)
@@ -548,8 +548,8 @@ enum WorldMapGeometry {
     /// are visible, not just a number (MAP-SPEC §3). The sprite is
     /// drawn at this size, its bottom at the ground point.
     /// Slice 7 density: 76/130 read sparse inside the 16-cell wall
-    /// (district mostly empty grass in captures); 100/160 keeps
-    /// the mock hierarchy (~1.5x) and fills the plots. Existing
+    /// (district mostly empty grass in captures); 118/196 keeps
+    /// the mock hierarchy (~1.66x, slice 11) and fills the plots. Existing
     /// reviewed in-game sprites only — no unreviewed capitals.
     static func displaySize(type: BuildingKey, level: Int) -> CGFloat {
         let base: CGFloat = type == .citadel ? 196 : 118

@@ -481,7 +481,7 @@ enum WorldCamera {
     /// world-zoom lane (Codex's value, parent's reconciliation):
     /// the district lands at ~39.4% of the full frame vs the
     /// concept's 40.8%. Claude's 0.40 is NOT used — it would sit
-    /// within 5% of the derived cityZoom 0.419, nearly collapsing
+    /// near the then-derived cityZoom, nearly collapsing
     /// World into City, and that touches the OPEN City-preset
     /// decision (Henry's call).
     static let worldPreset: Double = 0.36
