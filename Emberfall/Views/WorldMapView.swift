@@ -3013,9 +3013,16 @@ struct WorldMapCanvas: View {
         // Signature cache (r3): per-second republish must not
         // re-copy + re-sort ~380 objects when nothing structural
         // changed. Key = buildings + nodes + mode/origin.
-        let key = districtBuildings.map { "\($0.id):\($0.level):\($0.state)" }.joined(separator: ",")
+        // Slice 9 r10 fix: key must cover everything districtObjects
+        // reads — the grass accent gate (zoom) and building geometry
+        // (interior-prop footprint yield), not just id/level/state.
+        // Without them a cache built zoomed-out permanently omitted
+        // grass props after zooming in.
+        let key = districtBuildings.map {
+                "\($0.id):\($0.level):\($0.state):\($0.cell.x),\($0.cell.y):\($0.footprint.width)x\($0.footprint.height)"
+            }.joined(separator: ",")
             + "|" + game.nodes.map { "\($0.id):\($0.defeated):\($0.kind.rawValue):\($0.generation):\($0.respawnAt?.timeIntervalSince1970 ?? 0)" }.joined(separator: ",")
-            + "|\(game.mode == .offline)|\(game.mapOriginX),\(game.mapOriginY)"
+            + "|\(game.mode == .offline)|\(game.mapOriginX),\(game.mapOriginY)|\(showTerrainAccents)"
         if let cache = Self.worldObjectsCache, cache.key == key { return cache.objs }
         var objs = Self.scatterObjects
         // District objects (buildings + border props). Front-of-wall

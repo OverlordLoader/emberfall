@@ -866,6 +866,14 @@ struct OfflineSimulationTests {
         let (legacyName, legacyNameURL) = try fixture { $0.cityName = "Emberhold" }
         expect(legacyName.state.cityName == "Emberfall",
                "legacy Emberhold save migrates to Emberfall on load")
+        expect(legacyName.persistenceError == nil,
+               "legacy save decodes, not a fresh-realm fallback")
+        expect(legacyName.state.resources["wood"]?.amount == 50_000,
+               "migration preserves saved progress")
+        let storedLegacy = try String(contentsOf: legacyNameURL, encoding: .utf8)
+        expect(storedLegacy.contains("\"city_name\":\"Emberfall\"")
+               && !storedLegacy.contains("Emberhold"),
+               "migrated name is written back to the save file")
         let legacyNameReload = LocalSim(saveURL: legacyNameURL, startTimer: false, clock: { now })
         expect(legacyNameReload.state.cityName == "Emberfall",
                "migrated name survives relaunch")
