@@ -51,7 +51,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
         // the pill reads the in-progress countdown, never "0/1" alone.
         XCTAssertTrue(app.buttons["city-quest-card"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons.matching(
-            NSPredicate(format: "label CONTAINS %@ AND label MATCHES %@", "Raise a building", ".*[0-9]+:[0-9][0-9].*")).firstMatch // slice11 countdown-first
+            NSPredicate(format: "label CONTAINS %@ AND label MATCHES %@", "Raise a building", ".*[0-9]+m [0-9]+s.*")).firstMatch // slice11 countdown-first
             .waitForExistence(timeout: 5),
             "quest pill must show the running build's countdown")
         // Slice 1 trimmed (other-guys r2): NO left-edge slot column
