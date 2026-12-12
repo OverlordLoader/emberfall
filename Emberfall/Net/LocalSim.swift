@@ -138,7 +138,7 @@ final class LocalSim: ObservableObject {
             // them and they stay out of the Frostfront gate (r6).
             // r7: also repair saves the earlier decoder already
             // rewrote with explicit kind=campaign + weakened.
-            let decodedKind = try c.decodeIfPresent(FrontierEncounters.Kind.self, forKey: .kind)
+            let decodedKind = try? c.decodeIfPresent(FrontierEncounters.Kind.self, forKey: .kind)
             kind = (weakened && (decodedKind == nil || decodedKind == .campaign))
                 ? .relief : (decodedKind ?? .campaign)
             holdingName = try c.decodeIfPresent(String.self, forKey: .holdingName)
@@ -331,6 +331,7 @@ final class LocalSim: ObservableObject {
         bankReceipt = try c.decodeIfPresent(OfflineBank.Receipt.self, forKey: .bankReceipt)
         unlockedBanners = try c.decodeIfPresent([String].self, forKey: .unlockedBanners) ?? []
         equippedBanner = try c.decodeIfPresent(String.self, forKey: .equippedBanner)
+        if let e = equippedBanner, !unlockedBanners.contains(e) { equippedBanner = nil }
     }
     }
 
@@ -1596,24 +1597,18 @@ final class LocalSim: ObservableObject {
         state.inventory["speedup_15m"] = 2
         state.actionPoints = ActionPoints.cap
         state.apUpdatedAt = now
-        state.streakDays = 7
+        state.streakDays = 3 // r7: Dawnkeeper stays locked-with-requirement in captures
         state.lastLoginDay = LocalSim.dayString(now)
         if let node = state.nodes.first(where: { !$0.defeated }) {
             state.marches = [MarchRec(id: "acc-march", troops: ["infantry": 15, "archers": 5],
                                       tier: 2, nodeId: node.id,
-                                      // Arrives +600s, not +120s: the
-                                      // suite takes ~8 minutes, and a
-                                      // +120s arrival resolves DURING the
-                                      // commander test — Pyra gains +100
-                                      // victory XP (40 -> 140) mid-wait
-                                      // and the exact-XP assertions fail
-                                      // (CI run 48296964822). The march
-                                      // stays in flight for the whole
-                                      // suite; the march test launches its
-                                      // own march and does not need this
-                                      // one to resolve.
+                                      // Arrives +4h (r7): suite now
+                                      // runs 20-30 min on slow runners;
+                                      // +600s resolved mid-suite and
+                                      // granted Pyra +100 XP/+10 tomes,
+                                      // breaking commander assertions.
                                       departsAt: now.addingTimeInterval(-60),
-                                      arrivesAt: now.addingTimeInterval(600),
+                                      arrivesAt: now.addingTimeInterval(4 * 3600),
                                       returning: false, returnsAt: nil,
                                       primaryCommanderId: "acc-pyra",
                                       secondaryCommanderId: "acc-kaelis")]

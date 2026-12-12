@@ -112,7 +112,7 @@ def main():
             "-resultBundlePath", str(evidence / "GameFlow.xcresult"),
         ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=700)
         subprocess.run([
-            "xcrun", "xcresulttool", "export", "attachments",
+            "xcrun", "xcresulttool", "export", "attachments", "--legacy",
             "--path", str(evidence / "GameFlow.xcresult"),
             "--output-path", str(evidence / "ui-screenshots"),
         ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=60)

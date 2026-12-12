@@ -373,10 +373,7 @@ enum FrontierEncounters {
         switch kind {
         case .landmark:
             return ["wood": per, "food": per, "gold": amount / 3]
-        case .renewable where role == "supply":
-            // 1.5x a comparable den, not 5x (r6): amount/2 each.
-            return ["wood": per, "food": per]
-        default:
+        default: // supply holdings: 2.5x a comparable den (r7 math)
             return ["wood": per, "food": per]
         }
     }

@@ -291,7 +291,7 @@ def main():
                 # Export them before failing (kingdom slice 1).
                 log.write("\nretention suite timed out at 1800s; exporting captures anyway\n")
             subprocess.run([
-                "xcrun", "xcresulttool", "export", "attachments",
+                "xcrun", "xcresulttool", "export", "attachments", "--legacy",
                 "--path", str(evidence / "RetentionAcceptance.xcresult"),
                 "--output-path", str(evidence / "retention-screenshots"),
             ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=60)
@@ -319,7 +319,9 @@ def main():
             }, indent=2), encoding="utf-8")
             if result is None:
                 raise RuntimeError("retention suite timed out at 1800s")
-            if result.returncode == 0:
+            # r7: capture gate runs whenever captures landed, not
+            # only on a green suite.
+            if found:
                 check_landscape(evidence)
             result.check_returncode()
     finally:
