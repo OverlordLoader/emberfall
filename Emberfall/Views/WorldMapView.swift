@@ -3275,7 +3275,7 @@ struct WorldMapCanvas: View {
             }
             return !onBuilding && !onPlaza && !onRoad
         }
-        let interiorKinds: [ScatterKind] = [.pine, .bush, .grass, .pine, .bush, .oak, .grass] // slice15 snow-pine interior, oak accent 1/7 (mock)
+        let interiorKinds: [ScatterKind] = [.bush, .grass, .oak, .bush, .grass] // r16: mock interior is orange oak/shrub; snow pines stay border/outside
         // r11: positions reserve gate-independently — grass is
         // filtered only at emit, so crossing zoom 0.28 never
         // reshuffles bush/oak or drops a bush companion whose
@@ -3291,7 +3291,7 @@ struct WorldMapCanvas: View {
             primaries.append(q)
             if kind != .grass || showTerrainAccents {
                 // Slice 13: +~15% interior scale, same count.
-                let scale = ((kind == .oak || kind == .pine) ? 0.94 : 0.8) + CGFloat((i * 29) % 34) / 100
+                let scale = (kind == .oak ? 0.94 : 0.8) + CGFloat((i * 29) % 34) / 100
                 objs.append(DistrictObject(id: "ip-\(i)", groundY: WorldMapGeometry.project(q).y,
                                            building: nil, prop: (kind, q, scale), frontOfWall: false))
             }

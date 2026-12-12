@@ -425,7 +425,7 @@ struct CityView: View {
                 .frame(width: 44, height: 44)
                 .background(Color(hex: "10243E").opacity(0.94)) // slice15 mock navy zoom cards
                 .foregroundColor(theme.text)
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.gold.opacity(0.55), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(theme.gold.opacity(0.55), lineWidth: 1)) // r16
                 .cornerRadius(10)
         }
         .accessibilityIdentifier(id)
@@ -768,6 +768,7 @@ struct CityView: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
             .background(Color(hex: "10243E").opacity(0.94))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(theme.gold.opacity(0.55), lineWidth: 1))
             .cornerRadius(10)
         }
         .accessibilityIdentifier("city-builder-status")
