@@ -3145,15 +3145,34 @@ struct WorldMapCanvas: View {
         // any prop inside a building footprint (+1 cell margin) is
         // skipped, so building up clears its own ground. Existing
         // border props do not reshuffle.
+        // r10 M1/M2: sample the interior rect directly (clamping a
+        // wider sample piles props onto the wall lines), and keep
+        // props off the ring road/spurs/gate stem and stone plaza,
+        // not just off buildings.
+        let buildings = districtBuildings
+        let interior = CGRect(x: 58, y: 58, width: 12, height: 12)
+        let internalRoads = Array(Self.roadPolylines[4...11])
+        func segmentDistance(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {
+            let vx = b.x - a.x, vy = b.y - a.y
+            let len2 = vx * vx + vy * vy
+            let t = len2 == 0 ? 0 : min(1, max(0, ((p.x - a.x) * vx + (p.y - a.y) * vy) / len2))
+            let dx = p.x - (a.x + t * vx), dy = p.y - (a.y + t * vy)
+            return (dx * dx + dy * dy).squareRoot()
+        }
         for i in 0..<36 {
-            let p = Self.scatterHash(i * 31 + 7, in: WorldMapGeometry.capital)
-            let q = CGPoint(x: min(max(p.x, 57.5), 70.5),
-                            y: min(max(p.y, 57.5), 70.5))
-            let blocked = districtBuildings.contains { b in
+            let q = Self.scatterHash(i * 31 + 7, in: interior)
+            let onBuilding = buildings.contains { b in
                 q.x >= b.cell.x - 1 && q.x <= b.cell.x + b.footprint.width + 1
                     && q.y >= b.cell.y - 1 && q.y <= b.cell.y + b.footprint.height + 1
             }
-            if blocked { continue }
+            let plazaDx = q.x - 63.5, plazaDy = q.y - 63.5
+            let onPlaza = (plazaDx * plazaDx + plazaDy * plazaDy).squareRoot() < 3.6
+            let onRoad = internalRoads.contains { line in
+                zip(line, line.dropFirst()).contains {
+                    segmentDistance(q, $0.0, $0.1) < 0.8
+                }
+            }
+            if onBuilding || onPlaza || onRoad { continue }
             let kind = kinds[(i + 1) % kinds.count]
             if kind == .grass && !showTerrainAccents { continue }
             objs.append(DistrictObject(id: "ip-\(i)", groundY: WorldMapGeometry.project(q).y,

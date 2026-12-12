@@ -418,8 +418,10 @@ struct CitySnapshot {
     /// pre-rename city name; display maps only that exact legacy
     /// value, any player-chosen name passes through untouched.
     static func displayCityName(serverName: String?, themeName: String) -> String {
-        guard let serverName else { return themeName }
-        return serverName == "Emberhold" ? "Emberfall" : serverName
+        guard let serverName,
+              !serverName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return themeName }
+        return serverName == "Emberhold" ? themeName : serverName
     }
 
     var resources: [ResourceKind: ResourceView]
