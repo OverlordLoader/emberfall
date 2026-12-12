@@ -859,6 +859,7 @@ struct OfflineSimulationTests {
                 defeated: false, weakened: true, kind: .relief))
         }
         let counts = gate.campaignCounts()
+        expect(ThemePack.active.cityName == "Emberfall", "realm name is Emberfall")
         expect(counts.cleared == counts.total && counts.total > 0,
                "campaign counts exclude holdings and relief packs")
         let gateStages = WorldMapExpansion.stages(

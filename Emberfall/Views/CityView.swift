@@ -109,6 +109,7 @@ struct CityView: View {
                             endRadius: max(geo.size.width, geo.size.height) * 0.7))
                         .frame(width: geo.size.width, height: geo.size.height)
                         .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                     // HUD on the EDGES as overlays — top band + quest
                     // strip + builder status on top, action bar at the
                     // bottom. Never a full-size VStack over the canvas:

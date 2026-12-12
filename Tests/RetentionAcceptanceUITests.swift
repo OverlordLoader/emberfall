@@ -30,7 +30,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
         // first on slow runners (CI 48903134204).
         let app = launchApp(["--emberfall-acceptance", "--rearm-queues"])
         // Top band: the compact city badge + resources + hero entry.
-        XCTAssertTrue(app.staticTexts["Emberhold"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Emberfall"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["city-hero-chip"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["city-builder-status"].waitForExistence(timeout: 5))
         // §5.4: AP lives in the top band badge, and the active march
@@ -495,7 +495,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
         waitForSceneReady(app, receiptId: "worldmap-scene-receipt")
         waitForMapReady(app, district)
         district.tap()
-        XCTAssertTrue(app.staticTexts["Emberhold"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Emberfall"].waitForExistence(timeout: 5))
     }
 
     func testStageLab() {

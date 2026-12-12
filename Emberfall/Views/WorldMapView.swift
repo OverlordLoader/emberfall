@@ -548,7 +548,7 @@ enum WorldMapGeometry {
     /// the mock hierarchy (~1.5x) and fills the plots. Existing
     /// reviewed in-game sprites only — no unreviewed capitals.
     static func displaySize(type: BuildingKey, level: Int) -> CGFloat {
-        let base: CGFloat = type == .citadel ? 160 : 100
+        let base: CGFloat = type == .citadel ? 168 : 104
         return base * (1 + 0.05 * CGFloat(max(0, level - 1)))
     }
 }
@@ -3109,7 +3109,7 @@ struct WorldMapCanvas: View {
         // grass between buildings. Same deterministic hashes for
         // the first 14, so existing props do not reshuffle.
         let kinds: [ScatterKind] = [.oak, .bush, .grass]
-        for i in 0..<28 {
+        for i in 0..<44 {
             let p = Self.scatterHash(i * 17 + 3, in: WorldMapGeometry.capital)
             let cx = WorldMapGeometry.capital.midX, cy = WorldMapGeometry.capital.midY
             let dx = (p.x - cx) / max(1, WorldMapGeometry.capital.width / 2)
@@ -3148,7 +3148,6 @@ struct WorldMapCanvas: View {
         // inner block stays a plain view. (The .combine is kept only
         // on the World route, where there is no Button.)
         let block = BuildingBlock(key: b.type, level: b.level, size: size)
-            .offset(x: ground.x - size / 2, y: ground.y - size)
         if let select = onSelectBuilding {
             // A real Button, not just the button trait: the canvas
             // pick alone never fired for a building tap (CI 48476106535
@@ -3162,10 +3161,16 @@ struct WorldMapCanvas: View {
                 block
             }
             .buttonStyle(.plain)
+            // Slice 8: offset on the Button itself (like densNodeButton),
+            // not inside the label. Offset inside left the Button's
+            // layout/AX frame at the canvas origin, so the Citadel
+            // existed but was never hittable (GameFlow gate).
+            .offset(x: ground.x - size / 2, y: ground.y - size)
             .accessibilityIdentifier("worldmap-building-\(b.type.rawValue)")
             .accessibilityLabel("\(ThemePack.active.building(b.type).name), level \(b.level)")
         } else {
             block
+                .offset(x: ground.x - size / 2, y: ground.y - size)
                 .accessibilityElement(children: .combine)
         }
     }

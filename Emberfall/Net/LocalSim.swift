@@ -415,6 +415,9 @@ final class LocalSim: ObservableObject {
         // Runs before the catch-up tick so a respawn that came
         // due while away resolves in the same pass.
         ensureFrontierHoldings()
+        // Slice 8: the realm is Emberfall; older saves persisted
+        // the wrong city name. Rename only that exact legacy value.
+        if state.cityName == "Emberhold" { state.cityName = "Emberfall" }
         let before = state.resources.mapValues(\.amount)
         // Bring existing storage up to the new progression floor without
         // discarding balances or changing their last accrual timestamp.

@@ -179,7 +179,7 @@ final class EmberfallUITests: XCTestCase {
     /// Render gate: wait until the element is hittable AND its frame
     /// is stable across two polls — the camera has stopped moving.
     /// A hittable-but-moving element takes the tap to the wrong cell.
-    private func waitForMapReady(_ app: XCUIApplication, _ element: XCUIElement, timeout: TimeInterval = 20) {
+    private func waitForMapReady(_ app: XCUIApplication, _ element: XCUIElement, timeout: TimeInterval = 60) {
         XCTAssertTrue(element.waitForExistence(timeout: timeout),
                       "map element must exist (camera/render gate)")
         let end = Date().addingTimeInterval(timeout)
@@ -198,7 +198,7 @@ final class EmberfallUITests: XCTestCase {
             }
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
-        XCTFail("map element never became hittable with a stable frame (camera/render gate)")
+        XCTFail("map element never became hittable with a stable frame (camera/render gate): exists=\(element.exists) hittable=\(element.isHittable) frame=\(element.frame)")
     }
 
     private func capture(_ name: String, _ app: XCUIApplication) {

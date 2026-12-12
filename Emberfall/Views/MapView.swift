@@ -204,6 +204,7 @@ struct MapView: View {
                         endRadius: max(geo.size.width, geo.size.height) * 0.7))
                     .frame(width: geo.size.width, height: geo.size.height)
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 // No accessibilityIdentifier on the canvas itself: an
                 // ancestor identifier hides the descendants' own ids
                 // in the AX tree (buildings, nodes, region labels all
@@ -680,7 +681,7 @@ struct MapView: View {
             }
         }
         let anchor = CGPoint(x: ax, y: ay)
-        let count = game.nodes.filter { !$0.defeated }.count
+        let count = game.nodes.filter { !$0.defeated && $0.kind == .campaign }.count // dens only; holdings/relief excluded
         return Button(action: { focusDens() }) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Frost Dens").font(.headline).bold().foregroundColor(.white)
