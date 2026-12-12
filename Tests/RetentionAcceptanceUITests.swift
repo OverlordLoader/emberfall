@@ -25,7 +25,10 @@ final class RetentionAcceptanceUITests: XCTestCase {
         // MAP-SPEC / design review: the city is a tilted world behind
         // a compact HUD — top band, collapsible quest strip, builder
         // status, bottom action bar. No side panel, no grid in play.
-        let app = launchApp(["--emberfall-acceptance"])
+        // --show-queues rearms timers: earlier tests' real time can
+        // complete the seeded build first on slow runners (CI
+        // 48903134204 quest countdown gone).
+        let app = launchApp(["--emberfall-acceptance", "--show-queues"])
         // Top band: the compact city badge + resources + hero entry.
         XCTAssertTrue(app.staticTexts["Emberhold"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["city-hero-chip"].waitForExistence(timeout: 5))
