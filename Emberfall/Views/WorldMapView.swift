@@ -2208,6 +2208,7 @@ struct WorldMapCanvas: View {
         }
         .frame(width: bounds.width, height: bounds.height)
         .offset(x: bounds.minX, y: bounds.minY)
+        .allowsHitTesting(false) // wash must never block den taps
     }
 
     /// Fog banks per locked region, laid out once by the pure
