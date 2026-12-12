@@ -413,7 +413,8 @@ final class RetentionAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["city-bar-train"].waitForExistence(timeout: 5))
     }
 
-    func testAWorldMap() // r7: sorts early so 1800s kill cannot orphan it {
+    // r7: sorts early so the 1800s kill cannot orphan it.
+    func testAWorldMap() {
         continueAfterFailure = false
         // The world map: the city district inside a zoomable world,
         // with the expansion order stated on the map itself. The
