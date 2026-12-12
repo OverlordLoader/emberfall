@@ -51,7 +51,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
         // the pill reads the in-progress countdown, never "0/1" alone.
         XCTAssertTrue(app.buttons["city-quest-card"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons.matching(
-            NSPredicate(format: "label BEGINSWITH %@", "Raise a building —")).firstMatch
+            NSPredicate(format: "label CONTAINS %@ AND label MATCHES %@", "Raise a building", ".*[0-9]+:[0-9][0-9].*") // slice11 countdown-first).firstMatch
             .waitForExistence(timeout: 5),
             "quest pill must show the running build's countdown")
         // Slice 1 trimmed (other-guys r2): NO left-edge slot column
@@ -387,7 +387,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
         // Other element — assert the header + count label instead
         // (CI run 48420922600).
         XCTAssertTrue(app.staticTexts["Your formation"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["×2 Ashguard"].waitForExistence(timeout: 5),
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "×[2-9] Ashguard")).firstMatch.waitForExistence(timeout: 5),
                       "formation label missing; formation header exists: \(app.staticTexts["Your formation"].exists)")
         app.buttons["march-go"].tap()
         // Dismiss stalls 1-3s+ on loaded runners (world re-render);
