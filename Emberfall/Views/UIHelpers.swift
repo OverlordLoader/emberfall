@@ -22,6 +22,7 @@ struct ResourceBar: View {
     /// the "/ cap" line is what truncated and widened the columns).
     @State private var detailKind: ResourceKind? = nil
     @State private var showDetail = false
+    @State private var showPowerDetail = false
 
     var body: some View {
         let theme = ThemePack.active
@@ -37,7 +38,7 @@ struct ResourceBar: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(kind.rawValue.uppercased())
                                     .font(.caption2).foregroundColor(theme.textDim)
-                                    .lineLimit(1)
+                                    .lineLimit(1).minimumScaleFactor(0.8)
                                 Text(short(r.interpolated))
                                     .font(.caption).bold()
                                     .foregroundColor(theme.text)
@@ -57,10 +58,31 @@ struct ResourceBar: View {
                     .accessibilityLabel("\(kind.rawValue.capitalized) \(short(r.interpolated))")
                 }
             }
-            // Round 4: the power chip is OUT of the band — the
-            // concept shows four resources only. Power lives in the
-            // kingdom drawer (TopBandView.kingdomPanel) with the
-            // same id (resource-power) and detail sheet.
+            // Slice 14: the mock band carries a fifth POWER pill
+            // (grouped 1,248,560) after GOLD. It opens the same
+            // PowerDetailSheet; the kingdom drawer keeps a
+            // secondary entry under a distinct id.
+            Button(action: { showPowerDetail = true }) {
+                HStack(spacing: 4) {
+                    themedImage(theme.powerIcon(), systemFallback: "bolt.fill", size: 18)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("POWER")
+                            .font(.caption2).foregroundColor(theme.textDim)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                        Text(grouped(game.snapshot?.power ?? 0))
+                            .font(.caption).bold()
+                            .foregroundColor(theme.text)
+                            .lineLimit(1).monospacedDigit()
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                .padding(.horizontal, 5).padding(.vertical, 2)
+                .background(theme.surface.opacity(0.65))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.gold.opacity(0.45), lineWidth: 1))
+                .cornerRadius(8)
+            }
+            .accessibilityIdentifier("resource-power")
+            .accessibilityLabel("Power \(game.snapshot?.power ?? 0)")
         }
         .padding(.vertical, 1)
         .padding(.horizontal, 2)
@@ -73,12 +95,26 @@ struct ResourceBar: View {
                 ResourceDetailSheet(kind: kind)
             }
         }
+        .sheet(isPresented: $showPowerDetail) {
+            PowerDetailSheet()
+        }
     }
 
     private func short(_ v: Double) -> String {
-        if v >= 1_000_000 { return String(format: "%.1fM", v / 1_000_000) }
+        // Slice 14: mock amounts carry two decimals (2.43M).
+        if v >= 1_000_000 { return String(format: "%.2fM", v / 1_000_000) }
         if v >= 10_000 { return String(format: "%.1fK", v / 1_000) }
         return "\(Int(v))"
+    }
+
+    /// Mock power is grouped, not abbreviated (1,248,560);
+    /// abbreviate only past eight digits so the pill fits.
+    private func grouped(_ v: Int) -> String {
+        if v >= 10_000_000 { return String(format: "%.2fM", Double(v) / 1_000_000) }
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.groupingSeparator = ","
+        return f.string(from: NSNumber(value: v)) ?? "\(v)"
     }
 }
 
@@ -341,7 +377,7 @@ struct MarchStripView: View {
 // MARK: - Shared §5.4 top band (review addendum fix 2)
 //
 // The SAME slim 48pt band on the City and World Map tabs (round 4):
-// crest badge with AP, the 4-resource bar, and the gear — nothing
+// crest badge with AP, the 4-resource + POWER bar, and the gear — nothing
 // else. The concept shows exactly that: name + Lv + 4 resources.
 // The hero chip, streak, Offline pill, Reports and power moved to
 // the KINGDOM DRAWER below the band (opened by tapping the crest):
@@ -413,7 +449,7 @@ struct TopBandView: View {
         // Slice 13: 36 -> 40 for labelled resource pills
         // (mock band ~9.7% of frame; r14 trim from 44).
         .frame(height: 40)
-        .background(Color(hex: "6B5B3E").opacity(0.62))
+        .background(Color(hex: "10243E").opacity(0.94)) // slice14: mock opaque navy band
         .overlay(alignment: .topLeading) {
             kingdomPanel
         }
@@ -439,7 +475,7 @@ struct TopBandView: View {
     /// when closed it is translated off-screen (offset y -400) with
     /// hit testing off, so its ids still exist in the AX tree for the
     /// tests (city-hero-chip, city-streak, city-offline-pill,
-    /// worldmap-reports, resource-power) while nothing on screen
+    /// worldmap-reports, kingdom-power) while nothing on screen
     /// shows them. Tapping the crest toggles it; the X closes it;
     /// any action inside it closes it after firing.
     private var kingdomPanel: some View {
@@ -486,7 +522,7 @@ struct TopBandView: View {
                 .background(theme.surface).foregroundColor(theme.text)
                 .cornerRadius(10)
             }
-            .accessibilityIdentifier("resource-power")
+            .accessibilityIdentifier("kingdom-power")
             .accessibilityLabel("Power \(game.snapshot?.power ?? 0)")
         }
         .padding(12)

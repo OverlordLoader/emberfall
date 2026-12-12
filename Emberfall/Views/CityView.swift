@@ -463,7 +463,7 @@ struct CityView: View {
                 case .claim(let q):
                     Button(action: onOpenQuests) {
                         Text("Claim: \(q.title)").font(.subheadline).bold().foregroundColor(theme.gold)
-                            .lineLimit(1)
+                            .lineLimit(2).minimumScaleFactor(0.85)
                     }
                     .accessibilityIdentifier("city-quest-card")
                     Text("\(q.progress)/\(q.target)").font(.caption2).foregroundColor(theme.gold)
@@ -471,14 +471,14 @@ struct CityView: View {
                     Button(action: onOpenQuests) {
                         Text("\(fmtCountdown(to: endsAt)) · \(q.title)")
                             .font(.subheadline).bold().foregroundColor(theme.text)
-                            .lineLimit(1).monospacedDigit()
+                            .lineLimit(2).minimumScaleFactor(0.85).monospacedDigit()
                     }
                     .accessibilityIdentifier("city-quest-card")
                     Text("\(q.progress)/\(q.target)").font(.caption2).foregroundColor(theme.textDim)
                 case .next(let q):
                     Button(action: onOpenQuests) {
                         Text(q.title).font(.subheadline).bold().foregroundColor(theme.text)
-                            .lineLimit(1)
+                            .lineLimit(2).minimumScaleFactor(0.85)
                     }
                     .accessibilityIdentifier("city-quest-card")
                     Text("\(q.progress)/\(q.target)").font(.caption2).foregroundColor(theme.textDim)
@@ -499,12 +499,16 @@ struct CityView: View {
             // collapsed; expanded keeps its own (no duplicate).
             if !questExpanded {
                 switch display {
-                case .claim(let q), .inProgress(let q, _), .next(let q):
+                case .claim(let q), .inProgress(let q, _):
+                    // Slice 14: count already sits beside the title
+                    // (mock 3/5); progress is AX-visible, and a
+                    // not-yet-started .next quest shows no empty bar.
                     ProgressView(value: Double(min(q.progress, q.target)),
                                  total: Double(max(q.target, 1)))
                         .tint(theme.gold)
-                        .accessibilityHidden(true)
-                case .allDone:
+                        .accessibilityIdentifier("city-quest-progress")
+                        .accessibilityLabel("Quest progress \(q.progress) of \(q.target)")
+                case .next, .allDone:
                     EmptyView()
                 }
             }

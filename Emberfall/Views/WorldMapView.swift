@@ -371,48 +371,51 @@ struct BottomActionBar: View {
 
     var body: some View {
         let theme = ThemePack.active
-        HStack(spacing: 2) {
+        HStack(spacing: 6) { // slice14: mock separate cards, gaps between
             barButton(theme, icon: "crown.fill", label: "City",
-                      id: "city-bar-city", badge: idleBadges.contains("research") ? "research" : nil,
+                      id: "city-bar-city", card: "B7791F", badge: idleBadges.contains("research") ? "research" : nil,
                       action: onCity)
             barButton(theme, icon: "map.fill", label: "World",
-                      id: "city-bar-world", action: onWorld)
+                      id: "city-bar-world", card: "4E7A3A", action: onWorld)
             barButton(theme, icon: "hammer.fill", label: buildMode ? "Done" : "Build",
-                      id: "city-bar-build", badge: idleBadges.contains("build") ? "build" : nil,
+                      id: "city-bar-build", card: "3E6FA3", badge: idleBadges.contains("build") ? "build" : nil,
                       action: onBuild)
             barButton(theme, icon: "shield.fill", label: "Train",
-                      id: "city-bar-train", badge: idleBadges.contains("train") ? "train" : nil,
+                      id: "city-bar-train", card: "7A4E9E", badge: idleBadges.contains("train") ? "train" : nil,
                       action: onTrain)
             barButton(theme, icon: "flag.fill", label: "March",
-                      id: "city-bar-march", enabled: marchAvailable, action: onMarch)
+                      id: "city-bar-march", card: "A34E4E", enabled: marchAvailable, action: onMarch)
             barButton(theme, icon: "sparkles", label: "Wardens",
-                      id: "city-bar-wardens", action: onWardens)
+                      id: "city-bar-wardens", card: "4E8A8A", action: onWardens)
             barButton(theme, icon: "person.3.fill", label: "Alliance",
-                      id: "city-bar-alliance", action: onAlliance)
+                      id: "city-bar-alliance", card: "5A6FA3", action: onAlliance)
             barButton(theme, icon: "scroll.fill", label: "Quests",
-                      id: "city-bar-quests", action: onQuests)
+                      id: "city-bar-quests", card: "6B7A8A", action: onQuests)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
-        // Slice 13: mock bottom actions are large labelled
-        // buttons; 48 -> 52pt bar, labels caption2 -> caption.
+        // Slice 14: mock bottom actions are separate wide
+        // coloured cards with gaps, not one capsule. Eight
+        // destinations stay (mock shows five); each is a card.
         .frame(height: 52)
-        .background(theme.surface.opacity(0.92))
-        .cornerRadius(26)
         .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
     }
 
     private func barButton(_ theme: ThemePack, icon: String, label: String, id: String,
+                           card: String = "3E6FA3",
                            accessibilityLabel: String? = nil, enabled: Bool = true,
                            badge: String? = nil,
                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 1) {
-                Image(systemName: icon).font(.title3).foregroundColor(theme.primary)
-                Text(label).font(.caption).bold().minimumScaleFactor(0.7).foregroundColor(theme.text)
+                Image(systemName: icon).font(.caption).bold().foregroundColor(.white)
+                Text(label.uppercased()).font(.caption).bold().minimumScaleFactor(0.6).foregroundColor(.white)
                     .lineLimit(1)
             }
-                .frame(width: 50, height: 48)
+                .frame(width: 64, height: 48)
+                .background(Color(hex: card).opacity(enabled ? 0.92 : 0.5))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.gold.opacity(0.5), lineWidth: 1))
+                .cornerRadius(10)
                 .opacity(enabled ? 1 : 0.45)
                 .overlay(alignment: .topTrailing) {
                     if let badge {
@@ -3193,8 +3196,10 @@ struct WorldMapCanvas: View {
         // Slice 13: oak 1/3 -> 1/4 (orange canopy dominated the
         // slice-12 capture vs the mock's green/snow edges); bush
         // carries the density. r14: 44 -> 40 so accents-off
-        // visible count holds at 30 (oak10+bush20), not 33.
-        let kinds: [ScatterKind] = [.bush, .oak, .grass, .bush]
+        // visible count holds at 30 (pine10+bush20), not 33.
+        // Slice 14: border oak -> existing frost pine (mock
+        // snow-conifer edge; same count, reviewed in-game sprite).
+        let kinds: [ScatterKind] = [.bush, .pine, .grass, .bush]
         for i in 0..<40 {
             let p = Self.scatterHash(i * 17 + 3, in: WorldMapGeometry.capital)
             let cx = WorldMapGeometry.capital.midX, cy = WorldMapGeometry.capital.midY
@@ -3221,7 +3226,7 @@ struct WorldMapCanvas: View {
             // new views. r14 per-kind: bush base is largest
             // (72pt) so it scales down, oak keeps full scale —
             // buildings stay dominant like the mock.
-            let kindScale: CGFloat = kind == .oak ? 1 : (kind == .bush ? 0.8 : 0.9)
+            let kindScale: CGFloat = kind == .pine ? 1 : (kind == .bush ? 0.8 : 0.9)
             let scale = (0.92 + CGFloat((i * 37) % 31) / 100) * kindScale
             objs.append(DistrictObject(id: "p-\(i)", groundY: WorldMapGeometry.project(q).y,
                                        building: nil, prop: (kind, q, scale), frontOfWall: false))
