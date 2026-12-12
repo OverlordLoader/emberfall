@@ -1125,6 +1125,20 @@ final class WorldCameraModel: ObservableObject {
 /// Queue slot counts (MATCH 1: exactly one queue of each kind).
 /// The counts live here so the slot column, the queues screen and
 /// the sim's guards can never disagree about how many slots exist.
+/// Pure progress math for the in-world countdown ring. A missing
+/// or degenerate start reads as an empty ring, never a full one:
+/// the chip still carries the exact remaining time as text.
+enum CountdownRing {
+    static func progress(startsAt: Date?, endsAt: Date, now: Date = Date()) -> Double {
+        guard let startsAt else { return 0 }
+        let total = endsAt.timeIntervalSince(startsAt)
+        guard total > 0, total.isFinite else { return 0 }
+        let elapsed = now.timeIntervalSince(startsAt)
+        guard elapsed.isFinite else { return 0 }
+        return min(1, max(0, elapsed / total))
+    }
+}
+
 enum QueueSlots {
     enum Kind: String, CaseIterable {
         case build, train, research

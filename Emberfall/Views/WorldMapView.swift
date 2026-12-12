@@ -979,6 +979,7 @@ struct WorldMapCanvas: View {
     private struct TimerChip: Identifiable {
         let id: String
         let apex: CGPoint
+        let startsAt: Date?
         let endsAt: Date
         let icon: String
     }
@@ -993,27 +994,35 @@ struct WorldMapCanvas: View {
             let size = WorldMapGeometry.displaySize(type: b.type, level: b.level)
             chips.append(TimerChip(id: "build-\(b.id)",
                                    apex: roofApexPoint(for: b.type, level: b.level, ground: g, size: size),
+                                   startsAt: game.snapshot?.buildQueues.first?.startsAt,
                                    endsAt: endsAt, icon: "hammer.fill"))
         }
         // Training counts down over the Barracks, research over the
         // Academy — the buildings doing the work.
-        if let endsAt = game.snapshot?.trainQueues.map(\.endsAt).min(),
+        if let queue = game.snapshot?.trainQueues.min(by: { $0.endsAt < $1.endsAt }),
            let barracks = districtBuildings.first(where: { $0.type == .barracks }) {
+            let endsAt = queue.endsAt
             let g = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: barracks))
             let size = WorldMapGeometry.displaySize(type: .barracks, level: barracks.level)
             chips.append(TimerChip(id: "train",
                                    apex: roofApexPoint(for: .barracks, level: barracks.level, ground: g, size: size),
+                                   startsAt: queue.startsAt,
                                    endsAt: endsAt, icon: "shield.fill"))
         }
-        if game.mode == .offline, let endsAt = game.local.state.researchQueue?.endsAt,
+        if game.mode == .offline, let queue = game.local.state.researchQueue,
            let academy = districtBuildings.first(where: { $0.type == .academy }) {
+            let endsAt = queue.endsAt
             let g = WorldMapGeometry.project(WorldMapGeometry.groundPoint(for: academy))
             let size = WorldMapGeometry.displaySize(type: .academy, level: academy.level)
             chips.append(TimerChip(id: "research",
                                    apex: roofApexPoint(for: .academy, level: academy.level, ground: g, size: size),
+                                   startsAt: queue.startsAt,
                                    endsAt: endsAt, icon: "book.fill"))
         }
-        return chips
+        // Soonest first: if more work ever runs than the cap, the
+        // chips that survive are the ones about to land. The queue
+        // pill/sheet remains the complete list.
+        return chips.sorted { $0.endsAt < $1.endsAt }
     }
 
     /// Floating timer chips (kingdom slice 1, trimmed per
@@ -1040,11 +1049,15 @@ struct WorldMapCanvas: View {
                             .foregroundColor(.white))
                     let icon = ctx.resolve(Image(systemName: chip.icon))
                     let tw = text.measure(in: CGSize(width: 200 * inv, height: 40 * inv)).width
-                    let iw = 12 * inv
-                    let padX = 7 * inv, h = 20 * inv
-                    let w = padX * 2 + iw + 4 * inv + tw
+                    let iw = 11 * inv
+                    let ringD = 17 * inv
+                    let padX = 6 * inv, h = 21 * inv
+                    let w = padX * 2 + ringD + 4 * inv + tw
+                    // Slice 10: pull the chip down onto the roofline
+                    // (was 30 screen pt above the apex, so three or
+                    // four chips read as a ring around the frame).
                     var rect = CGRect(x: chip.apex.x - w / 2,
-                                      y: chip.apex.y - 30 * inv,
+                                      y: chip.apex.y - 25 * inv,
                                       width: w, height: h)
                     while placed.contains(where: { $0.intersects(rect.insetBy(dx: -4 * inv, dy: -2 * inv)) }) {
                         rect.origin.y -= 24 * inv
@@ -1054,10 +1067,32 @@ struct WorldMapCanvas: View {
                     ctx.fill(pill, with: .color(Color.black.opacity(0.72)))
                     ctx.stroke(pill, with: .color(ThemePack.active.gold.opacity(0.7)),
                                lineWidth: max(1, inv))
-                    ctx.draw(icon, in: CGRect(x: rect.minX + padX,
+                    // Countdown ring around the queue icon: track +
+                    // elapsed arc from 12 o'clock. Progress math is
+                    // pure (CountdownRing) and offline-tested; a
+                    // missing start draws an empty ring.
+                    let ringRect = CGRect(x: rect.minX + padX,
+                                          y: rect.midY - ringD / 2,
+                                          width: ringD, height: ringD)
+                    ctx.stroke(Path(ellipseIn: ringRect),
+                               with: .color(Color.white.opacity(0.28)),
+                               lineWidth: 2 * inv)
+                    let progress = CountdownRing.progress(startsAt: chip.startsAt,
+                                                          endsAt: chip.endsAt)
+                    if progress > 0 {
+                        var arc = Path()
+                        arc.addArc(center: CGPoint(x: ringRect.midX, y: ringRect.midY),
+                                   radius: ringD / 2,
+                                   startAngle: .degrees(-90),
+                                   endAngle: .degrees(-90 + 360 * progress),
+                                   clockwise: false)
+                        ctx.stroke(arc, with: .color(ThemePack.active.gold),
+                                   style: StrokeStyle(lineWidth: 2 * inv, lineCap: .round))
+                    }
+                    ctx.draw(icon, in: CGRect(x: ringRect.midX - iw / 2,
                                               y: rect.midY - iw / 2,
                                               width: iw, height: iw))
-                    ctx.draw(text, at: CGPoint(x: rect.minX + padX + iw + 4 * inv + tw / 2,
+                    ctx.draw(text, at: CGPoint(x: rect.minX + padX + ringD + 4 * inv + tw / 2,
                                                y: rect.midY),
                              anchor: .center)
                 }
@@ -1073,9 +1108,9 @@ struct WorldMapCanvas: View {
             ZStack(alignment: .topLeading) {
                 ForEach(chips) { chip in
                     Color.clear
-                        .frame(width: 96 * inv, height: 20 * inv)
+                        .frame(width: 96 * inv, height: 21 * inv)
                         .offset(x: chip.apex.x - 48 * inv,
-                                y: chip.apex.y - 30 * inv)
+                                y: chip.apex.y - 25 * inv)
                         .accessibilityElement(children: .ignore)
                         .accessibilityIdentifier("worldmap-timer-\(chip.id)")
                         .accessibilityLabel("Finishes in \(fmtCountdown(to: chip.endsAt))")
@@ -2060,12 +2095,13 @@ struct WorldMapCanvas: View {
     /// pannable camera a fixed giant reads as an oversized tree
     /// mid-frame when panned — the 60-96 variation delivers the
     /// hierarchy safely.
-    private func scatterProp(_ kind: ScatterKind, at point: CGPoint, wild: Bool = false) -> some View {
+    private func scatterProp(_ kind: ScatterKind, at point: CGPoint, wild: Bool = false,
+                             scale: CGFloat = 1) -> some View {
         let p = WorldMapGeometry.project(point)
         let theme = ThemePack.active
         let h = TerrainField.variationHash(Int(point.x), Int(point.y), 7)
-        let treeSize: CGFloat = wild ? 60 + CGFloat(h * 36) : WorldArt.tree
-        let propSize: CGFloat = wild ? 64 + CGFloat(h * 32) : WorldArt.prop
+        let treeSize: CGFloat = (wild ? 60 + CGFloat(h * 36) : WorldArt.tree) * scale
+        let propSize: CGFloat = (wild ? 64 + CGFloat(h * 32) : WorldArt.prop) * scale
         switch kind {
         case .pine:
             worldImage(theme.worldTree("pine"), fallback: PineProp(size: treeSize),
@@ -2925,7 +2961,7 @@ struct WorldMapCanvas: View {
         let id: String
         let groundY: CGFloat
         let building: (view: BuildingView, ground: CGPoint, size: CGFloat)?
-        let prop: (kind: ScatterKind, point: CGPoint)?
+        let prop: (kind: ScatterKind, point: CGPoint, scale: CGFloat)?
         let frontOfWall: Bool
     }
 
@@ -3079,7 +3115,7 @@ struct WorldMapCanvas: View {
                         buildingView(b.view, ground: b.ground, size: b.size)
                     } else if let pr = d.prop {
                         KeyedStaticLayer(key: showTerrainAccents) {
-                            scatterProp(pr.kind, at: pr.point)
+                            scatterProp(pr.kind, at: pr.point, scale: pr.scale)
                         }.equatable().accessibilityHidden(true)
                         .allowsHitTesting(false)
                     }
@@ -3135,8 +3171,12 @@ struct WorldMapCanvas: View {
                             y: min(max(pushed.y, 57.5), 70.5))
             let kind = kinds[i % kinds.count]
             if kind == .grass && !showTerrainAccents { continue }
+            // Slice 10: deterministic size variation — uniform
+            // 50/64pt props read as a planted garden (slice-9
+            // capture), not a lived-in district.
+            let scale = 0.78 + CGFloat((i * 37) % 31) / 100
             objs.append(DistrictObject(id: "p-\(i)", groundY: WorldMapGeometry.project(q).y,
-                                       building: nil, prop: (kind, q), frontOfWall: false))
+                                       building: nil, prop: (kind, q, scale), frontOfWall: false))
         }
         // Slice 9: fresh-district density. The border band above
         // leaves a new realm (lone Citadel) an empty grass diamond.
@@ -3159,8 +3199,16 @@ struct WorldMapCanvas: View {
             let dx = p.x - (a.x + t * vx), dy = p.y - (a.y + t * vy)
             return (dx * dx + dy * dy).squareRoot()
         }
-        for i in 0..<36 {
-            let q = Self.scatterHash(i * 31 + 7, in: interior)
+        // Slice 10: denser, clustered, varied — still only the
+        // reviewed oak/bush/grass sprites. 72 primary candidates
+        // with a minimum separation (no piles), weighted away
+        // from oak (the orange canopy dominated slice 9), each
+        // accepted primary may carry a smaller bush/grass
+        // companion so growth reads in clusters. Every prop —
+        // primary or companion — passes the same building/plaza/
+        // road clearance, so building up still clears its ground.
+        func clearOfDistrict(_ q: CGPoint) -> Bool {
+            guard q.x >= 57.8, q.x <= 70.2, q.y >= 57.8, q.y <= 70.2 else { return false }
             let onBuilding = buildings.contains { b in
                 q.x >= b.cell.x - 1 && q.x <= b.cell.x + b.footprint.width + 1
                     && q.y >= b.cell.y - 1 && q.y <= b.cell.y + b.footprint.height + 1
@@ -3172,11 +3220,31 @@ struct WorldMapCanvas: View {
                     segmentDistance(q, $0.0, $0.1) < 0.8
                 }
             }
-            if onBuilding || onPlaza || onRoad { continue }
-            let kind = kinds[(i + 1) % kinds.count]
+            return !onBuilding && !onPlaza && !onRoad
+        }
+        let interiorKinds: [ScatterKind] = [.bush, .grass, .oak, .bush, .grass]
+        var primaries: [CGPoint] = []
+        for i in 0..<72 {
+            let q = Self.scatterHash(i * 31 + 7, in: interior)
+            guard clearOfDistrict(q) else { continue }
+            guard primaries.allSatisfy({ hypot($0.x - q.x, $0.y - q.y) >= 0.58 }) else { continue }
+            let kind = interiorKinds[i % interiorKinds.count]
             if kind == .grass && !showTerrainAccents { continue }
+            primaries.append(q)
+            let scale = (kind == .oak ? 0.82 : 0.7) + CGFloat((i * 29) % 34) / 100
             objs.append(DistrictObject(id: "ip-\(i)", groundY: WorldMapGeometry.project(q).y,
-                                       building: nil, prop: (kind, q), frontOfWall: false))
+                                       building: nil, prop: (kind, q, scale), frontOfWall: false))
+            // Companion cluster prop beside each primary.
+            let angle = CGFloat((i * 47) % 360) * .pi / 180
+            let dist = 0.55 + CGFloat((i * 13) % 31) / 100
+            let c = CGPoint(x: q.x + cos(angle) * dist, y: q.y + sin(angle) * dist)
+            guard clearOfDistrict(c) else { continue }
+            let companion: ScatterKind = i % 3 == 0 ? .grass : .bush
+            if companion == .grass && !showTerrainAccents { continue }
+            let companionScale = 0.52 + CGFloat((i * 19) % 27) / 100
+            objs.append(DistrictObject(id: "ipc-\(i)", groundY: WorldMapGeometry.project(c).y,
+                                       building: nil, prop: (companion, c, companionScale),
+                                       frontOfWall: false))
         }
         return objs.sorted { $0.groundY < $1.groundY }
     }

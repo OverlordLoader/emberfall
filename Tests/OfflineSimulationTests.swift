@@ -913,6 +913,20 @@ struct OfflineSimulationTests {
         expect(busySlots.readout == "1/1" && !busySlots.hasIdle
                && busySlots.nextEndsAt == now.addingTimeInterval(600),
                "busy train slot reads 1/1 with its countdown")
+        // Countdown ring progress (slice 10): elapsed fraction,
+        // clamped; missing/degenerate starts read empty.
+        expect(CountdownRing.progress(startsAt: now, endsAt: now.addingTimeInterval(600),
+                                      now: now.addingTimeInterval(150)) == 0.25,
+               "countdown ring reads the elapsed fraction")
+        expect(CountdownRing.progress(startsAt: now, endsAt: now.addingTimeInterval(600),
+                                      now: now.addingTimeInterval(-60)) == 0
+               && CountdownRing.progress(startsAt: now, endsAt: now.addingTimeInterval(600),
+                                         now: now.addingTimeInterval(900)) == 1,
+               "countdown ring clamps before start and after end")
+        expect(CountdownRing.progress(startsAt: nil, endsAt: now.addingTimeInterval(600),
+                                      now: now) == 0
+               && CountdownRing.progress(startsAt: now, endsAt: now, now: now) == 0,
+               "countdown ring with no start or no duration reads empty")
         let (slotSim, _) = try fixture()
         expect(slotSim.slotStates().count == 3 && slotSim.slotStates().allSatisfy { $0.hasIdle },
                "fresh realm: all three slots idle")
