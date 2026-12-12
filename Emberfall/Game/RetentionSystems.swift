@@ -463,16 +463,16 @@ enum WorldCamera {
     static let maxZoom: Double = 2.20
     /// City preset, DERIVED from the district (round 4, congestion
     /// build): the zoom that fits the 1024x512pt capital district
-    /// into the viewport at 64% of its width and 55% of its height,
+    /// into the viewport at 80% of its width and 72% of its height (slice 11, Henry: needs more work — mock district fills frame),
     /// so the district sits in open green terrain instead of
     /// filling the whole frame. The old hard-coded 0.65 made the
     /// district 666x333pt in a 294pt band — by arithmetic it could
     /// not show open ground. Callers pass the viewport they have;
     /// a zero viewport falls back to the 844x390 full-bleed frame
-    /// (844x390 -> 0.419).
+    /// (844x390 -> 0.548).
     static func cityZoom(viewportWidth vw: Double, viewportHeight vh: Double) -> Double {
         let w = vw > 0 ? vw : 844, h = vh > 0 ? vh : 390
-        return clampZoom(min(w * 0.64 / 1024, h * 0.55 / 512))
+        return clampZoom(min(w * 0.80 / 1024, h * 0.72 / 512))
     }
     /// World preset: district and surroundings (review §3.3).
     /// A FIXED constant, not derived from the district (Codex

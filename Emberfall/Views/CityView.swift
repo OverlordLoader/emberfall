@@ -518,7 +518,7 @@ struct CityView: View {
         .background(theme.surface.opacity(0.94))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.gold.opacity(0.6), lineWidth: 1))
         .cornerRadius(12)
-        .frame(width: 340)
+        .frame(width: 264)
     }
 
     // Round 4: the next-unlock chip is DELETED — it duplicated the

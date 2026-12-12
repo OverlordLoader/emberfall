@@ -405,8 +405,12 @@ struct BottomActionBar: View {
                            badge: String? = nil,
                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.title3).foregroundColor(theme.primary)
-                .frame(width: 44, height: 44)
+            VStack(spacing: 0) {
+                Image(systemName: icon).font(.body).foregroundColor(theme.primary)
+                Text(label).font(.system(size: 8, weight: .bold)).foregroundColor(theme.text)
+                    .lineLimit(1)
+            }
+                .frame(width: 48, height: 44)
                 .opacity(enabled ? 1 : 0.45)
                 .overlay(alignment: .topTrailing) {
                     if let badge {
@@ -548,7 +552,7 @@ enum WorldMapGeometry {
     /// the mock hierarchy (~1.5x) and fills the plots. Existing
     /// reviewed in-game sprites only — no unreviewed capitals.
     static func displaySize(type: BuildingKey, level: Int) -> CGFloat {
-        let base: CGFloat = type == .citadel ? 168 : 104
+        let base: CGFloat = type == .citadel ? 196 : 118
         return base * (1 + 0.05 * CGFloat(max(0, level - 1)))
     }
 }
