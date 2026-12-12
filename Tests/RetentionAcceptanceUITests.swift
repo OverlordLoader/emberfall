@@ -146,11 +146,17 @@ final class RetentionAcceptanceUITests: XCTestCase {
         let app = launchApp(["--emberfall-acceptance", "--show-commanders"])
         // The first warden's detail sheet opens on launch.
         XCTAssertTrue(app.staticTexts["Level cap Lv 50 at 5★"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["40 / 1,200 XP"].waitForExistence(timeout: 5))
+        // XP is not a fixed 40: earlier tests in this suite march the
+        // seeded realm and victories grant warden XP into the shared
+        // save (frontier landmark, Dec 11 CI). Parse before/after.
+        let xpText = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '/ 1,200 XP'")).firstMatch
+        XCTAssertTrue(xpText.waitForExistence(timeout: 5))
+        let xpBefore = Int(xpText.label.split(separator: " ").first ?? "") ?? -1
+        XCTAssertGreaterThanOrEqual(xpBefore, 0)
         capture("commander-detail", app)
         // Drill: +50 XP for 100 food.
         app.buttons["commander-drill"].tap()
-        XCTAssertTrue(app.staticTexts["90 / 1,200 XP"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["\(xpBefore + 50) / 1,200 XP"].waitForExistence(timeout: 5))
         // Skill upgrade: Ember Slash 3 -> 4 with tomes + gold.
         app.buttons["skill-upgrade-0"].tap()
         if !app.staticTexts["Lv 4/5 • Tomes 5/25 • 500 gold"].waitForExistence(timeout: 5) {
