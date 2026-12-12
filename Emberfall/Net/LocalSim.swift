@@ -136,8 +136,11 @@ final class LocalSim: ObservableObject {
             // the only weakened nodes ever written — campaign
             // dens are never weakened — so weakened identifies
             // them and they stay out of the Frostfront gate (r6).
-            kind = try c.decodeIfPresent(FrontierEncounters.Kind.self, forKey: .kind)
-                ?? (weakened ? .relief : .campaign)
+            // r7: also repair saves the earlier decoder already
+            // rewrote with explicit kind=campaign + weakened.
+            let decodedKind = try c.decodeIfPresent(FrontierEncounters.Kind.self, forKey: .kind)
+            kind = (weakened && (decodedKind == nil || decodedKind == .campaign))
+                ? .relief : (decodedKind ?? .campaign)
             holdingName = try c.decodeIfPresent(String.self, forKey: .holdingName)
             role = try c.decodeIfPresent(String.self, forKey: .role)
             respawnAt = try c.decodeIfPresent(Date.self, forKey: .respawnAt)

@@ -1323,10 +1323,26 @@ struct OfflineSimulationTests {
         let legacyCounts = legacySim.campaignCounts()
         expect(legacyCounts.total == legacySim.state.nodes.filter { $0.kind == .campaign }.count,
                "legacy relief excluded from Frostfront denominator")
-        // Fog boundary true zero (r6): edge midpoint depth is 0.
-        let midR = (0.5).squareRoot() / FogField.washEndRadiusFraction
-        expect(FogField.washOpacity(depth: 1 - midR) == 0,
-               "fog wash opacity is exactly zero at boundary midpoints")
+        // Fog boundary true zero (r7): actual non-square thawWar
+        // quad (24x32 cells), projected + squashed as rendered.
+        let tw = TerrainField.thawWar
+        let twCorners = [(tw.x, tw.y), (tw.x + tw.w, tw.y),
+                         (tw.x + tw.w, tw.y + tw.h), (tw.x, tw.y + tw.h)]
+            .map { WorldCamera.project(x: $0.0, y: $0.1) }
+            .map { (x: $0.x, y: $0.y * 2) }
+        let twEnd = FogField.washEndRadius(corners: twCorners)
+        let twCx = twCorners.map(\.x).reduce(0, +) / 4
+        let twCy = twCorners.map(\.y).reduce(0, +) / 4
+        var twNearestMid = Double.greatestFiniteMagnitude
+        for i in twCorners.indices {
+            let a = twCorners[i], b = twCorners[(i + 1) % 4]
+            let mx = (a.x + b.x) / 2 - twCx, my = (a.y + b.y) / 2 - twCy
+            twNearestMid = min(twNearestMid, (mx * mx + my * my).squareRoot())
+        }
+        expect(twEnd > 0 && twEnd <= twNearestMid,
+               "fog gradient ends at/inside nearest thawWar edge midpoint")
+        expect(FogField.washOpacity(depth: 1 - twNearestMid / twEnd) == 0,
+               "fog wash opacity is exactly zero at thawWar boundary midpoints")
 
         // Kingdom slice 5: earned banner loop. Daily milestone
         // grants, equip only when unlocked, persists relaunch,

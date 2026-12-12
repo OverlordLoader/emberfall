@@ -341,8 +341,11 @@ enum FrontierEncounters {
     /// (r6: old rates yielded ~400/day AP-capped), not a wall.
     /// Cooldown capacity/day: Rimehold 2x6 + Tomekeeper 2x5 +
     /// Hollowmere 3x3 + Galebreak 2x3 = 37 primary tomes at
-    /// perfect 24h rotation; a two-session day lands ~18-22,
-    /// so the tree completes in ~9-14 days of holding play.
+    /// perfect 24h rotation (37/day ceiling; full 295 tree in
+    /// ~8 days at that ceiling); a two-session day lands
+    /// ~18-22 depending on session timing, so the post-campaign
+    /// ~175 remainder takes ~8-9.7 days, full tree renewable-
+    /// only ~13.4-16.4 days (r7 math correction).
     /// AP (28 marches/day max) never binds before cooldowns.
     static func tomeReward(kind: Kind, role: String?) -> (primary: Int, secondary: Int) {
         switch kind {
@@ -855,14 +858,28 @@ enum FogField {
     /// (0 at the boundary, 1 at the centre): zero AT the line so
     /// there is no hard diamond edge, rising smoothly inward. The
     /// renderer samples this as gradient stops.
-    /// Gradient end radius as a fraction of the diamond's
-    /// half-width (squashed space): the boundary EDGE MIDPOINT
-    /// sits at sqrt(1/2) of the vertex distance (r6 — chords,
-    /// not arcs), so ending the gradient there makes wash
-    /// opacity exactly zero on the WHOLE boundary, midpoints
-    /// included; vertices lie beyond the gradient (last stop
-    /// is washOpacity(0)=0).
-    static let washEndRadiusFraction = (0.5).squareRoot()
+    /// Gradient end radius for a region quad (squashed space,
+    /// r7): the MINIMUM distance from the quad centre to any
+    /// edge. Every boundary point is at least that far from the
+    /// centre, so ending the gradient there makes wash opacity
+    /// exactly zero on the WHOLE boundary for any aspect ratio
+    /// (r6's sqrt(1/2) fraction only fit square regions;
+    /// thawWar is 24x32 and leaked ~8% at its nearest edge).
+    static func washEndRadius(corners: [(x: Double, y: Double)]) -> Double {
+        guard corners.count >= 3 else { return 0 }
+        let cx = corners.map(\.x).reduce(0, +) / Double(corners.count)
+        let cy = corners.map(\.y).reduce(0, +) / Double(corners.count)
+        var best = Double.greatestFiniteMagnitude
+        for i in corners.indices {
+            let a = corners[i], b = corners[(i + 1) % corners.count]
+            let dx = b.x - a.x, dy = b.y - a.y
+            let len2 = dx * dx + dy * dy
+            let t = len2 == 0 ? 0 : min(1, max(0, ((cx - a.x) * dx + (cy - a.y) * dy) / len2))
+            let px = a.x + t * dx - cx, py = a.y + t * dy - cy
+            best = min(best, (px * px + py * py).squareRoot())
+        }
+        return best
+    }
 
     static func washOpacity(depth: Double) -> Double {
         let d = min(1, max(0, depth))

@@ -621,6 +621,13 @@ struct CityView: View {
                             Spacer()
                             activeQueuePill(theme)
                         }
+                        // r7: collapse across an empty-queue gap so a
+                        // later queue never appears pre-expanded.
+                        .onChange(of: game.snapshot.map {
+                            ($0.trainQueues + $0.buildQueues).isEmpty
+                        } ?? true) { _, empty in
+                            if empty { queuePillExpanded = false }
+                        }
                         // Clear the zoom column on the right edge:
                         // the old banner's Speed up button sat under
                         // the HOME zoom button (CI run 48302943892

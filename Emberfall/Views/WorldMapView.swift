@@ -2179,14 +2179,12 @@ struct WorldMapCanvas: View {
                             .opacity(FogField.washOpacity(depth: 1 - r)),
                           location: CGFloat(r))
         }
-        // TRUE-ZERO boundary (r6): draw the region's actual
-        // projected quad (non-square regions like thawWar are
-        // offset from their bbox diamond), squash 2:1, and end
-        // the gradient at the edge-midpoint distance
-        // (FogField.washEndRadiusFraction) so opacity is
-        // exactly 0 on every boundary point, not 6.2% at
-        // mid-edges. Corners lie beyond the gradient's last
-        // stop (washOpacity(0) = 0).
+        // TRUE-ZERO boundary (r7): draw the region's actual
+        // projected quad, squash 2:1, and end the gradient at
+        // the minimum centre-to-edge distance
+        // (FogField.washEndRadius) so opacity is exactly 0 on
+        // every boundary point at any aspect ratio. Corners lie
+        // beyond the gradient's last stop (washOpacity(0) = 0).
         let corners = [
             WorldMapGeometry.project(CGPoint(x: rect.minX, y: rect.minY)),
             WorldMapGeometry.project(CGPoint(x: rect.maxX, y: rect.minY)),
@@ -2205,8 +2203,8 @@ struct WorldMapCanvas: View {
                 Gradient(stops: stops),
                 center: CGPoint(x: size.width / 2, y: size.height),
                 startRadius: 0,
-                endRadius: size.width / 2
-                    * CGFloat(FogField.washEndRadiusFraction)))
+                endRadius: CGFloat(FogField.washEndRadius(
+                    corners: corners.map { (x: Double($0.x), y: Double($0.y * 2)) }))))
         }
         .frame(width: bounds.width, height: bounds.height)
         .offset(x: bounds.minX, y: bounds.minY)
