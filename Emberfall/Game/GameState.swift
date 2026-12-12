@@ -91,7 +91,7 @@ final class GameState: ObservableObject {
             let completionSoon = ProcessInfo.processInfo.arguments.contains("--show-completion")
             local.seedAcceptance(
                 completionInSeconds: completionSoon ? 75 : nil,
-                rearmQueues: ProcessInfo.processInfo.arguments.contains("--show-queues"),
+                rearmQueues: ProcessInfo.processInfo.arguments.contains("--show-queues") || ProcessInfo.processInfo.arguments.contains("--rearm-queues"),
                 rearmMarch: ProcessInfo.processInfo.arguments.contains("--show-march"),
                 seedCosmetics: ProcessInfo.processInfo.arguments.contains("--show-cosmetics"))
             if ProcessInfo.processInfo.arguments.contains("--show-bank") {
