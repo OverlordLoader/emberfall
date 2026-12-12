@@ -522,7 +522,7 @@ struct TopBandView: View {
                 .accessibilityIdentifier("worldmap-reports")
                 .accessibilityLabel("Reports")
             }
-            Button(action: { detailSheet = .power }) {
+            Button(action: { showPowerDetail = true }) {
                 HStack(spacing: 2) {
                     themedImage(theme.powerIcon(), systemFallback: "bolt.fill")
                     Text("Power \(game.snapshot?.power ?? 0)")
