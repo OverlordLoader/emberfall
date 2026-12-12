@@ -33,8 +33,8 @@ enum WorldArt {
     /// A tree is ~0.6x a building (round 4): the locked concept
     /// shows modest trees around the district, not giants taller
     /// than the buildings. Was 96.
-    static let tree: CGFloat = 50
-    static let prop: CGFloat = 64
+    static let tree: CGFloat = 64 // slice12: ~0.54x 118 building (was 50, unrescaled)
+    static let prop: CGFloat = 72 // slice12 rescale with buildings
     static let brazier: CGFloat = 96
     static let fenceWidth: CGFloat = 128
     static let fenceHeight: CGFloat = 64
@@ -953,12 +953,11 @@ struct WorldMapCanvas: View {
 
     private var undefeatedNodes: [NodeView] { game.nodes.filter { !$0.defeated } }
 
-    /// The life layer's frame rate follows the zoom (Claude A3.1):
-    /// 30fps up close (zoom >= 0.45), 6fps mid-zoom (>= 0.25), off
-    /// when zoomed out — smoke and flags nobody can see must not
-    /// burn frames. Nil = the TimelineView is not drawn at all.
+    /// Slice 12: 30fps only well past City preset (0.548) — slice11
+    /// crossed old 0.45 gate, default screen ran 30fps, retention
+    /// lost city-hud captures. City stays 6fps; pinch-in gets 30.
     private var lifeInterval: Double? {
-        if zoomScale >= 0.45 { return 1 / 30 }
+        if zoomScale >= 0.62 { return 1 / 30 }
         if zoomScale >= 0.25 { return 1 / 6 }
         return nil
     }
@@ -1068,8 +1067,12 @@ struct WorldMapCanvas: View {
                     var rect = CGRect(x: chip.apex.x - w / 2,
                                       y: chip.apex.y - 25 * inv,
                                       width: w, height: h)
-                    while placed.contains(where: { $0.intersects(rect.insetBy(dx: -4 * inv, dy: -2 * inv)) }) {
-                        rect.origin.y -= 24 * inv
+                    // Slice12: stagger down as well as up — upward-only
+                    // pushed chips behind top chrome at City zoom.
+                    for dy in [0, -24, 24, -48, 48] as [CGFloat] {
+                        var cand = rect; cand.origin.y += dy * inv
+                        if !placed.contains(where: { $0.intersects(cand.insetBy(dx: -4 * inv, dy: -2 * inv)) }) { rect = cand; break }
+                        rect = cand
                     }
                     placed.append(rect)
                     let pill = Path(roundedRect: rect, cornerRadius: 8 * inv)
@@ -1178,7 +1181,7 @@ struct WorldMapCanvas: View {
                             .offset(x: g.x - size * 0.475, y: g.y - size * 0.21)
                         Image(systemName: "sparkles")
                             .font(.system(size: 30)).foregroundColor(Color(hex: "E9AD51").opacity(fade))
-                            .offset(x: g.x - 15, y: g.y - size - 26 - CGFloat(min(age, 4)) * 7)
+                            .offset(x: g.x - 15, y: max(g.y - size - 26 - CGFloat(min(age, 4)) * 7, g.y - size * 0.72)) // slice12: never behind top chrome
                     }
                 }
             }
@@ -3186,7 +3189,7 @@ struct WorldMapCanvas: View {
         // grass between buildings. Same deterministic hashes for
         // the first 14, so existing props do not reshuffle.
         let kinds: [ScatterKind] = [.oak, .bush, .grass]
-        for i in 0..<44 {
+        for i in 0..<52 { // slice12 density
             let p = Self.scatterHash(i * 17 + 3, in: WorldMapGeometry.capital)
             let cx = WorldMapGeometry.capital.midX, cy = WorldMapGeometry.capital.midY
             let dx = (p.x - cx) / max(1, WorldMapGeometry.capital.width / 2)
@@ -3264,10 +3267,10 @@ struct WorldMapCanvas: View {
         // every other reserved prop (clusters, not piles).
         var primaries: [CGPoint] = []
         var companions: [CGPoint] = []
-        for i in 0..<72 {
+        for i in 0..<88 { // slice12 density
             let q = Self.scatterHash(i * 31 + 7, in: interior)
             guard clearOfDistrict(q) else { continue }
-            guard primaries.allSatisfy({ hypot($0.x - q.x, $0.y - q.y) >= 0.58 }) else { continue }
+            guard primaries.allSatisfy({ hypot($0.x - q.x, $0.y - q.y) >= 0.52 }) else { continue }
             let kind = interiorKinds[i % interiorKinds.count]
             primaries.append(q)
             if kind != .grass || showTerrainAccents {
@@ -3316,10 +3319,16 @@ struct WorldMapCanvas: View {
             // canvas pick stays as the backup for taps on the sprite
             // outside the Button's frame; both paths select the same
             // building, so a double fire is idempotent.
+            let alpha = ThemePack.active.buildingAlpha(b.type, level: b.level)
             Button(action: { select(b) }) {
                 block
             }
             .buttonStyle(.plain)
+            // Slice12: hit area = visible alpha bbox, not full square
+            // (196 Citadel square stole Farm/Lumber taps).
+            .contentShape(Rectangle().path(in: CGRect(x: alpha.minX * size, y: alpha.minY * size,
+                                                       width: max(24, (alpha.maxX - alpha.minX) * size),
+                                                       height: max(24, (alpha.maxY - alpha.minY) * size))))
             // Slice 8: offset on the Button itself (like densNodeButton),
             // not inside the label. Offset inside left the Button's
             // layout/AX frame at the canvas origin, so the Citadel
