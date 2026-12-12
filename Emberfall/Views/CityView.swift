@@ -423,8 +423,9 @@ struct CityView: View {
         Button(action: action) {
             Text(label).font(small ? .caption2 : .title3).bold()
                 .frame(width: 44, height: 44)
-                .background(theme.surface.opacity(0.92))
+                .background(Color(hex: "10243E").opacity(0.94)) // slice15 mock navy zoom cards
                 .foregroundColor(theme.text)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.gold.opacity(0.55), lineWidth: 1))
                 .cornerRadius(10)
         }
         .accessibilityIdentifier(id)
@@ -532,7 +533,7 @@ struct CityView: View {
             }
         }
         .padding(10)
-        .background(theme.surface.opacity(0.94))
+        .background(Color(hex: "10243E").opacity(0.94)) // slice15 mock navy quest card
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.gold.opacity(0.6), lineWidth: 1))
         .cornerRadius(12)
         // Slice 13: 264 truncated "42m 4s · Raise a…" in the
@@ -710,7 +711,7 @@ struct CityView: View {
                     .foregroundColor(theme.text).lineLimit(1)
             }
             .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(theme.surface.opacity(0.95))
+            .background(Color(hex: "10243E").opacity(0.95))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.gold, lineWidth: 1))
             .cornerRadius(10)
             .accessibilityIdentifier("city-completion-toast")
@@ -740,7 +741,7 @@ struct CityView: View {
                     .frame(height: 6)
                 }
                 .padding(.horizontal, 10).padding(.vertical, 8)
-                .background(theme.surface.opacity(0.94))
+                .background(Color(hex: "10243E").opacity(0.94))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.gold.opacity(0.6), lineWidth: 1))
                 .cornerRadius(10)
             }
@@ -766,7 +767,7 @@ struct CityView: View {
                 }
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(theme.surface.opacity(0.94))
+            .background(Color(hex: "10243E").opacity(0.94))
             .cornerRadius(10)
         }
         .accessibilityIdentifier("city-builder-status")
@@ -862,7 +863,7 @@ struct CityView: View {
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(theme.surface.opacity(0.94))
+            .background(Color(hex: "10243E").opacity(0.94))
             .overlay(RoundedRectangle(cornerRadius: 16)
                 .stroke(theme.gold.opacity(0.6), lineWidth: 1))
             .cornerRadius(16)

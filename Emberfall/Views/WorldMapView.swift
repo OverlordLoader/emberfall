@@ -409,7 +409,7 @@ struct BottomActionBar: View {
         Button(action: action) {
             VStack(spacing: 1) {
                 Image(systemName: icon).font(.caption).bold().foregroundColor(.white)
-                Text(label.uppercased()).font(.caption).bold().minimumScaleFactor(0.6).foregroundColor(.white)
+                Text(label.uppercased()).font(.caption2).bold().minimumScaleFactor(0.7).foregroundColor(.white) // slice15 WARDENS/ALLIANCE fit
                     .lineLimit(1)
             }
                 .frame(width: 56, height: 48)
@@ -3199,7 +3199,7 @@ struct WorldMapCanvas: View {
         // visible count holds at 30 (pine5+oak5+bush20), not 33.
         // Slice 14: border oak -> existing frost pine (mock
         // snow-conifer edge; same count, reviewed in-game sprite).
-        let kinds: [ScatterKind] = [.bush, .pine, .grass, .bush, .bush, .oak, .grass, .bush] // r15 pine5+oak5
+        let kinds: [ScatterKind] = [.pine, .bush, .grass, .pine, .bush, .oak, .grass, .bush] // slice15 pine10+oak5+bush15, accents-off visible 30
         for i in 0..<40 {
             let p = Self.scatterHash(i * 17 + 3, in: WorldMapGeometry.capital)
             let cx = WorldMapGeometry.capital.midX, cy = WorldMapGeometry.capital.midY
@@ -3275,7 +3275,7 @@ struct WorldMapCanvas: View {
             }
             return !onBuilding && !onPlaza && !onRoad
         }
-        let interiorKinds: [ScatterKind] = [.bush, .grass, .oak, .bush, .grass]
+        let interiorKinds: [ScatterKind] = [.pine, .bush, .grass, .pine, .bush, .oak, .grass] // slice15 snow-pine interior, oak accent 1/7 (mock)
         // r11: positions reserve gate-independently — grass is
         // filtered only at emit, so crossing zoom 0.28 never
         // reshuffles bush/oak or drops a bush companion whose
@@ -3291,7 +3291,7 @@ struct WorldMapCanvas: View {
             primaries.append(q)
             if kind != .grass || showTerrainAccents {
                 // Slice 13: +~15% interior scale, same count.
-                let scale = (kind == .oak ? 0.94 : 0.8) + CGFloat((i * 29) % 34) / 100
+                let scale = ((kind == .oak || kind == .pine) ? 0.94 : 0.8) + CGFloat((i * 29) % 34) / 100
                 objs.append(DistrictObject(id: "ip-\(i)", groundY: WorldMapGeometry.project(q).y,
                                            building: nil, prop: (kind, q, scale), frontOfWall: false))
             }
