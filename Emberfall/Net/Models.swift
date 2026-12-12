@@ -102,6 +102,10 @@ struct TroopStats: Codable {
 struct SummonConfig: Codable {
     let pityEpic: Int
     let rates: [String: Double]
+    /// Gold per pull (kingdom slice 1: summon actually charges).
+    /// Optional so older configs decode; nil means the default.
+    let costGold: Int?
+    var pullCostGold: Int { costGold ?? 100 }
 }
 
 struct ProductionConfig: Codable {
@@ -233,6 +237,9 @@ struct QueueView: Codable, Identifiable {
     let label: String
     let endsAt: Date
     let startsAt: Date?
+    /// Building this queue works on (build only), so in-world
+    /// countdown rings pair start/end of the same job (r11 M1).
+    var refId: String? = nil
 }
 
 // MARK: - Marches
@@ -302,6 +309,14 @@ struct BattleReport: Codable, Identifiable {
     let attackerLosses: [String: Int]?
     let defenderLosses: [String: Int]?
     let loot: [String: Int]?
+    // Kingdom slice 4: where this battle happened, so the report
+    // can lead back to its location on the map. Optional so
+    // reports written before slice 4 (and server reports) decode.
+    var nodeId: String? = nil
+    var nodeName: String? = nil
+    /// Encounter generation at resolution (renewable holdings
+    /// respawn as generation+1; the report names which one fell).
+    var generation: Int? = nil
 }
 
 // MARK: - Commanders
@@ -309,10 +324,16 @@ struct BattleReport: Codable, Identifiable {
 struct Commander: Codable, Identifiable {
     let id: String
     let key: String           // display name key from theme pool
-    let level: Int
-    let xp: Int
+    var level: Int
+    var xp: Int
     let stars: Int
     let rarity: String        // common | rare | epic
+    // Retention Package A (MATCH 2): depth underneath the portrait.
+    // All defaulted so saves from before Package A still decode.
+    var skills: [Int] = [1, 0, 0, 0]   // 4 skill slots, max Lv 5 each
+    var talentPoints: Int = 0          // unspent points, 1 per level gained
+    var talents: [String: Int] = [:]   // branch key -> points spent (max 10)
+    var role: String = "field"         // field | wilds | gathering
 }
 
 struct SummonResult: Codable {
@@ -375,16 +396,37 @@ struct ResourceView {
     var interpolated: Double { min(cap, amount + ratePerSec * max(0, Date().timeIntervalSince(updatedAt))) }
 }
 
+import Foundation
+import CoreGraphics
+
 struct BuildingView: Identifiable {
     let id: String
     let type: BuildingKey
     var level: Int
-    let slot: Int
+    /// Top-left cell of the building's footprint (world cells).
+    /// Replaces the old 8x8 slot lattice (Claude A2.7).
+    let cell: CGPoint
+    /// Footprint in cells (ThemePack.footprint) — Citadel 3x3, else 2x2.
+    let footprint: CGSize
     var state: String
     var endsAt: Date?
+
+    /// The old slot, for the one place that still needs it: the
+    /// online build API takes a slot (GameState converts).
+    var slot: Int { DistrictGrid.slotForCell((Double(cell.x), Double(cell.y))) }
 }
 
 struct CitySnapshot {
+    /// Slice 9: online legacy name. The server may still hold the
+    /// pre-rename city name; display maps only that exact legacy
+    /// value, any player-chosen name passes through untouched.
+    static func displayCityName(serverName: String?, themeName: String) -> String {
+        guard let serverName,
+              !serverName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return themeName }
+        return serverName == "Emberhold" ? themeName : serverName
+    }
+
     var resources: [ResourceKind: ResourceView]
     var buildings: [BuildingView]
     var troops: [Int: [TroopType: Int]]
@@ -404,6 +446,25 @@ struct NodeView: Identifiable {
     let name: String
     let amount: Int?
     var defeated: Bool
+    // Kingdom slice 4: encounter lifecycle. Defaults keep online
+    // (server) nodes campaign-shaped until the server models it.
+    var kind: FrontierEncounters.Kind = .campaign
+    var holdingName: String? = nil
+    var role: String? = nil
+    /// When a defeated renewable/landmark encounter returns.
+    var respawnAt: Date? = nil
+    var generation: Int = 1
+    /// Permanent first clear (campaign den or landmark). A
+    /// respawn never clears this.
+    var campaignCleared: Bool = false
+
+    var isHolding: Bool { kind == .landmark || kind == .renewable }
+    /// Marchable right now: standing, or respawn already due
+    /// (the sim flips it on tick; the view never offers a
+    /// defeated-but-due node as cleared forever).
+    func isAvailable(now: Date = Date()) -> Bool {
+        !defeated || (respawnAt.map { $0 <= now } ?? false)
+    }
 }
 
 struct MarchView: Identifiable {
@@ -416,6 +477,11 @@ struct MarchView: Identifiable {
     let departsAt: Date
     let arrivesAt: Date
     var status: String
+    /// Kingdom slice 4: return leg, so the map dot walks home
+    /// instead of sitting on the target until it vanishes.
+    var returnsAt: Date? = nil
+    var nodeId: String? = nil
+    var nodeName: String? = nil
 }
 
 // MARK: - Small helpers

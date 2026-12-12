@@ -395,6 +395,7 @@
     "food": 400
   },
   "summon": {
+    "costGold": 100,
     "pityEpic": 30,
     "rates": {
       "common": 0.7,

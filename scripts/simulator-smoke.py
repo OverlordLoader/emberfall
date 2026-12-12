@@ -3,6 +3,7 @@
 No signing material, Apple upload, purchases, or deployment is used. The .app
 artifact runs on a compatible Mac simulator, not on an iPhone or Windows.
 """
+import argparse
 import json
 import os
 import plistlib
@@ -18,10 +19,14 @@ def run(*args):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--skip-ui-test", action="store_true",
+                        help="compile+launch+screenshot only (GameFlow runs in its own CI job)")
+    args = parser.parse_args()
     OUTPUT.mkdir(exist_ok=True)
     proof = {"status": "started", "scope": "native compile and simulator startup only",
              "signing": False, "purchases_tested": False, "full_playtest": False,
-             "revision": os.environ.get("GITHUB_SHA", "local")}
+             "revision": os.environ.get("HEAD_SHA") or os.environ.get("GITHUB_SHA", "local")}
     device_id = None
     try:
         proof["xcode"] = run("xcodebuild", "-version").strip()
@@ -30,7 +35,7 @@ def main():
                 "xcodebuild", "-project", "Emberfall.xcodeproj", "-scheme", "Emberfall",
                 "-configuration", "Debug", "-sdk", "iphonesimulator",
                 "-destination", "generic/platform=iOS Simulator", "-derivedDataPath",
-                ".ai/tmp/simulator-build", "-jobs", "2", "CODE_SIGNING_ALLOWED=NO", "build",
+                ".ai/tmp/simulator-build", "-jobs", "3", "CODE_SIGNING_ALLOWED=NO", "build",
             ], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=1000)
         app = Path(".ai/tmp/simulator-build/Build/Products/Debug-iphonesimulator/Emberfall.app")
         with (app / "Info.plist").open("rb") as file:
@@ -53,16 +58,17 @@ def main():
         time.sleep(8)
         run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / "startup.png"))
         proof.update(status="startup_captured", bundle_id=bundle, simulator=device["name"])
-        subprocess.run(["python3", "scripts/test-game-ui.py", "--device", device_id],
-                       check=True, timeout=750)
-        proof.update(status="player_journey_passed",
-                     scope="native compile, startup and XCTest offline player journey",
-                     ui_journey_tested=True)
         (OUTPUT / "INSTALL.txt").write_text(
             "Requires a Mac with Xcode and a compatible iOS Simulator. Unzip Emberfall-Simulator.zip.\n"
             "Boot an iPhone simulator, then run: xcrun simctl install booted /absolute/path/Emberfall.app\n"
             "Launch: xcrun simctl launch booted app.emberfall.game\n"
             "This is NOT an iPhone IPA, TestFlight build, or full gameplay acceptance.\n", encoding="utf-8")
+        if not args.skip_ui_test:
+            subprocess.run(["python3", "scripts/test-game-ui.py", "--device", device_id],
+                           check=True, timeout=1800)
+            proof.update(status="player_journey_passed",
+                         scope="native compile, startup and XCTest offline player journey",
+                         ui_journey_tested=True)
     except Exception as error:
         proof.update(status="failed", error=str(error))
         raise

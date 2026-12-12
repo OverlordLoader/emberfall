@@ -9,34 +9,39 @@ on:
       - "scripts/simulator-smoke.py"
       - "scripts/test-offline.sh"
       - "scripts/test-game-ui.py"
+      - "scripts/retention-acceptance.py"
       - "Tests/**"
       - ".github/workflows/ios-simulator.yml"
 permissions:
   contents: read
 concurrency:
-  group: ios-simulator-${{ github.repository }}
-  cancel-in-progress: false
+  # Per-PR (slice 7): unrelated PRs no longer serialize behind
+  # each other's full runs. Stale-head evidence is obsolete once
+  # a new push lands (provenance is head-matched), so cancel.
+  group: ios-simulator-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+env:
+  # Head-matched provenance (r5 N10): on pull_request GITHUB_SHA
+  # is the merge commit; evidence must name the reviewable head.
+  HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+# Slice 7: four parallel jobs. The old single 60m job queued
+# offline -> smoke/GameFlow -> retention serially, and GameFlow's
+# 700s timeout was compile+test combined, so slow runners ate
+# the journey in compile. Each job compiles its own copy (wall
+# clock identical to a shared build: compile + max(suites)) and
+# each UI script splits build-for-testing from the test budget.
 jobs:
-  simulator:
+  offline:
     if: github.event.repository.private == false
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Exercise the real offline simulation
         run: bash scripts/test-offline.sh
-      - name: Compile and launch the actual game without signing
-        run: python3 scripts/simulator-smoke.py
-      - name: Preserve simulator app, startup screenshot and build log
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: emberfall-simulator-${{ github.event.pull_request.head.sha }}
-          path: simulator-output/
-          retention-days: 7
-          if-no-files-found: error
       - name: Preserve behavioral regression results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -45,3 +50,63 @@ jobs:
           path: .ai/tmp/offline-tests/results.txt
           retention-days: 14
           if-no-files-found: warn
+  smoke:
+    if: github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Compile and launch the actual game without signing
+        timeout-minutes: 22
+        run: python3 scripts/simulator-smoke.py --skip-ui-test
+      - name: Preserve simulator app, startup screenshot and build log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: emberfall-simulator-${{ github.event.pull_request.head.sha }}
+          path: simulator-output/
+          retention-days: 7
+          if-no-files-found: error
+  gameflow:
+    if: github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: GameFlow player journey (own simulator)
+        timeout-minutes: 32
+        run: python3 scripts/test-game-ui.py
+      - name: Preserve GameFlow evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: emberfall-gameflow-${{ github.event.pull_request.head.sha }}
+          path: simulator-output/
+          retention-days: 7
+          if-no-files-found: error
+  retention:
+    if: github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Retention acceptance UI test (Package A)
+        timeout-minutes: 52
+        run: python3 scripts/retention-acceptance.py
+      - name: Preserve retention evidence and captures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: emberfall-retention-${{ github.event.pull_request.head.sha }}
+          path: simulator-output/
+          retention-days: 7
+          if-no-files-found: error

@@ -28,6 +28,12 @@ final class GameState: ObservableObject {
     @Published var quests: [Quest] = []
     @Published var welcomeDays: [WelcomeDay] = []
     @Published var inventory: [InventoryItem] = []
+    // Retention Package A (MATCH 4): Action Points, published for the AP bar.
+    @Published var actionPoints: Int = ActionPoints.cap
+    @Published var apFullInSeconds: TimeInterval = 0
+    /// Default march commanders (primary / secondary), published for pickers.
+    @Published var marchPrimaryId: String?
+    @Published var marchSecondaryId: String?
     @Published var worlds: [World] = []
     @Published var pity: Int = 30
     @Published private(set) var onlineConfig: ServerGameConfig?
@@ -41,11 +47,33 @@ final class GameState: ObservableObject {
     @Published var onboardingDone = false
     /// Filled when a summon-10x consumable is granted offline; SummonView presents it.
     @Published var pendingSummonResults: [Commander]?
+    /// Kingdom slice 1: recent queue completions for in-world FX
+    /// (toast + building glow). Live completions only.
+    @Published var completions: [LocalSim.CompletionEvent] = []
+    /// Kingdom slice 2: pending offline bank (collect chip + meter).
+    @Published var bankReceipt: OfflineBank.Receipt?
+    @Published var pendingBank: [(ResourceKind, Double)] = []
+    /// Live bank fill (seconds of production) — the chip reads
+    /// this, never a frozen receipt snapshot (r5 N5).
+    @Published var pendingBankSeconds: Double = 0
+    /// Kingdom slice 5: earned banner ids + equipped banner.
+    @Published var unlockedBanners: [String] = []
+    @Published var equippedBanner: String?
 
     let local = LocalSim()
     let api = APIClient.shared
     let ws = WSClient()
     let store = StoreManager.shared
+
+    /// Local-only retention counters (slice 1). Persisted to
+    /// UserDefaults; nothing leaves the device.
+    private(set) var analytics = LocalAnalytics()
+    private let sessionStart = Date()
+    private var firstActionRecorded = false
+    private var lastIdleSample = Date()
+    private var previousIdleKinds: Set<String>?
+    private var foregroundSeconds: Double = 0
+    private var lastAnalyticsSave = Date.distantPast
 
     private var cityId: String?
     private var worldId: Int?
@@ -53,12 +81,51 @@ final class GameState: ObservableObject {
     private var wasBackgrounded = false
 
     private init() {
+        // Retention acceptance: a launch-arg-only seeded mid-run realm for
+        // the UI test. Never runs in normal play; never overwrites progress.
+        if ProcessInfo.processInfo.arguments.contains("--emberfall-acceptance") {
+            // Completion lab: walls land ~75s after launch (CI AX
+            // snapshot delays ate a 6s window + 12s toast, runs
+            // 48775868678-48788999804) so the
+            // completion FX is capturable deterministically.
+            let completionSoon = ProcessInfo.processInfo.arguments.contains("--show-completion")
+            local.seedAcceptance(
+                completionInSeconds: completionSoon ? 75 : nil,
+                rearmQueues: ProcessInfo.processInfo.arguments.contains("--show-queues") || ProcessInfo.processInfo.arguments.contains("--rearm-queues"),
+                rearmMarch: ProcessInfo.processInfo.arguments.contains("--show-march"),
+                seedCosmetics: ProcessInfo.processInfo.arguments.contains("--show-cosmetics"))
+            if ProcessInfo.processInfo.arguments.contains("--show-bank") {
+                local.seedBankReceipt()
+            }
+        }
+        // Landscape foundation (JOB ZERO): daily login streak for the city
+        // side panel. Runs on every launch, after the seed, so the seeded
+        // realm keeps its 7-day streak.
+        local.recordLoginDay()
+        if let data = UserDefaults.standard.data(forKey: "emberfall.analytics.v1"),
+           let saved = try? JSONDecoder().decode(LocalAnalytics.self, from: data) {
+            analytics = saved
+        }
+        analytics.recordSessionStart(now: sessionStart)
+        saveAnalytics()
         onboardingDone = local.state.onboardingDone
         refreshLocal()
-        // Away sheet: gains since last session.
-        let gains = local.startupGains
-        if !gains.isEmpty && UserDefaults.standard.bool(forKey: "emberfall.launchedBefore") {
-            awaySheet = AwayGainsBox(id: UUID(), values: gains)
+        // Away sheet: gains since last session. Suppressed under the
+        // acceptance launch arg: a modal at launch races the acceptance
+        // auto-open sheets — a child sheet presenting while the away sheet
+        // is up dismisses both (CI run 48262949105, march + troops) — and
+        // the away sheet is orthogonal to the retention screens verified
+        // here. Normal play is unaffected.
+        if ProcessInfo.processInfo.arguments.contains("--show-bank"),
+           let receipt = local.state.bankReceipt {
+            awaySheet = AwayGainsBox(id: UUID(), receipt: receipt)
+        } else if let receipt = local.startupReceipt {
+            analytics.recordReturn(awaySeconds: receipt.awaySeconds, capped: receipt.capped)
+            saveAnalytics()
+            if UserDefaults.standard.bool(forKey: "emberfall.launchedBefore")
+                && !ProcessInfo.processInfo.arguments.contains("--emberfall-acceptance") {
+                awaySheet = AwayGainsBox(id: UUID(), receipt: receipt)
+            }
         }
         UserDefaults.standard.set(Date(), forKey: "emberfall.lastLaunch")
         UserDefaults.standard.set(true, forKey: "emberfall.launchedBefore")
@@ -80,6 +147,12 @@ final class GameState: ObservableObject {
         self.cityId = cityId
         mode = .online
         awaySheet = nil
+        // r5 N7/N8: pause the offline sim timer under online
+        // mode, and drain completion FX so the 20Hz glow layer
+        // cannot pin itself on stale events refreshLocal will
+        // never age out while online.
+        local.pauseTimer()
+        completions = []
         onlineConfig = nil
         UserDefaults.standard.set(worldId, forKey: "emberfall.worldId")
         UserDefaults.standard.set(cityId, forKey: "emberfall.cityId")
@@ -104,6 +177,7 @@ final class GameState: ObservableObject {
         worldId = nil
         UserDefaults.standard.removeObject(forKey: "emberfall.cityId")
         UserDefaults.standard.removeObject(forKey: "emberfall.worldId")
+        local.resumeTimer()
         local.tick()
         refreshLocal()
     }
@@ -129,13 +203,134 @@ final class GameState: ObservableObject {
             InventoryItem(id: k, itemKey: k, name: itemDisplayName(k),
                           description: itemDisplayDescription(k), qty: v)
         }
+        actionPoints = local.currentAP()
+        apFullInSeconds = local.secondsUntilAPFull()
+        marchPrimaryId = local.state.marchPrimaryId
+        marchSecondaryId = local.state.marchSecondaryId
+        // Completion FX: publish new live completions with a sound +
+        // haptic hook. Old events age out of the toast on their own.
+        let fresh = local.completions.filter { Date().timeIntervalSince($0.at) < 12 }
+        // Identity, not count: a new completion landing as an old
+        // one ages out must still sound (r3).
+        if fresh.contains(where: { f in !completions.contains { $0.id == f.id } }) {
+            SoundManager.shared.play(.victory)
+            Haptics.success()
+        }
+        completions = fresh
+        bankReceipt = local.state.bankReceipt
+        pendingBank = local.pendingBank
+        pendingBankSeconds = local.pendingBankSeconds
+        unlockedBanners = local.state.unlockedBanners
+        equippedBanner = local.state.equippedBanner
+        // Queue-idle sampling (r3-corrected): the interval belongs
+        // to the PREVIOUS sample's idle set; away time contributes
+        // zero (sample clock resets on foreground return); saves
+        // throttled, not per-second.
+        let now = Date()
+        let dt = min(5, max(0, now.timeIntervalSince(lastIdleSample)))
+        lastIdleSample = now
+        if dt > 0 {
+            if let previousIdleKinds {
+                for kind in previousIdleKinds {
+                    analytics.accumulateIdle(kind: kind, seconds: dt)
+                }
+            }
+            analytics.totalSessionSeconds += dt
+            foregroundSeconds += dt
+            saveAnalytics()
+        }
+        previousIdleKinds = idleQueueKinds
+    }
+
+    /// Running-work end times by kind, for the quest pill's
+    /// in-progress state (kingdom slice 1).
+    var runningEndsAt: [String: Date] {
+        var out: [String: Date] = [:]
+        if let e = snapshot?.buildQueues.map(\.endsAt).min() { out["build"] = e }
+        if let e = snapshot?.trainQueues.map(\.endsAt).min() { out["train"] = e }
+        if mode == .offline, let e = local.state.researchQueue?.endsAt { out["research"] = e }
+        if let e = marches.filter({ $0.status == "marching" }).map(\.arrivesAt).min() { out["march"] = e }
+        return out
+    }
+
+    /// What the home quest pill shows (claimable > in-progress >
+    /// next > done). One source for City strip + World chip.
+    var questPillDisplay: QuestPill.Display {
+        QuestPill.display(
+            quests: quests.map {
+                QuestPill.QuestState(id: $0.id, title: $0.title,
+                                     progress: $0.progress, target: $0.target,
+                                     claimed: $0.claimed)
+            },
+            runningEndsAt: runningEndsAt)
+    }
+
+    /// Queue kinds currently idle — drives the amber badges on the
+    /// existing bottom-bar icons (slice 1 trimmed; no slot column).
+    /// Slot state per queue kind — counts for the Queues sheet,
+    /// idle kinds for the bottom-bar badges.
+    var queueSlotStates: [QueueSlots.SlotState] {
+        mode == .offline ? local.slotStates() : [
+            QueueSlots.state(kind: .build,
+                             busyEndsAt: (snapshot?.buildQueues ?? []).map(\.endsAt)),
+            QueueSlots.state(kind: .train,
+                             busyEndsAt: (snapshot?.trainQueues ?? []).map(\.endsAt)),
+            // Research is unavailable online — never badge it (r3:
+            // permanent unresolvable nag). Busy-forever = no idle.
+            QueueSlots.state(kind: .research, busyEndsAt: [.distantFuture]),
+        ]
+    }
+
+    var idleQueueKinds: Set<String> {
+        // Only badge work the player can actually start (r3):
+        // training needs a Barracks, research an Academy.
+        let buildingTypes: Set<String> = mode == .offline
+            ? Set(local.state.buildings.filter { $0.level >= 1 }.map(\.type))
+            : Set((snapshot?.buildings ?? []).map { $0.type.rawValue })
+        return Set(queueSlotStates.filter(\.hasIdle).map { $0.kind.rawValue }.filter { kind in
+            switch kind {
+            case "train": return buildingTypes.contains("barracks")
+            case "research": return mode == .offline && buildingTypes.contains("academy")
+            default: return true
+            }
+        })
+    }
+
+    private func saveAnalytics(force: Bool = false) {
+        // Throttled (r3): sampling calls this every tick; the
+        // encode+write happens at most every 30s, forced on
+        // actions and backgrounding.
+        guard force || Date().timeIntervalSince(lastAnalyticsSave) >= 30 else { return }
+        lastAnalyticsSave = Date()
+        if let data = try? JSONEncoder().encode(analytics) {
+            UserDefaults.standard.set(data, forKey: "emberfall.analytics.v1")
+        }
+    }
+
+    /// Record a player action for the local counters; the first
+    /// action of the session also stamps time-to-first-action.
+    func recordAction(_ name: String, quantity: Int = 1) {
+        analytics.recordEvent(name, count: quantity)
+        if !firstActionRecorded {
+            firstActionRecorded = true
+            // Foreground seconds only — background absence never
+            // inflates time-to-first-action (r3).
+            analytics.lastTimeToFirstActionSeconds = foregroundSeconds
+            analytics.firstActionSamples += 1
+            analytics.totalTimeToFirstActionSeconds += foregroundSeconds
+        }
+        saveAnalytics(force: true)
     }
 
     private func itemDisplayName(_ key: String) -> String {
         switch key {
         case "speedup_15m": return "15-min Speedup"
         case "speedup_1h": return "1-hour Speedup"
-        default: return key
+        default:
+            if key.hasPrefix("tome_") {
+                return key.dropFirst(5).replacingOccurrences(of: "-", with: " ").capitalized + " Tome"
+            }
+            return key
         }
     }
 
@@ -229,8 +424,15 @@ final class GameState: ObservableObject {
         }
         let buildings = c.buildings.compactMap { b -> BuildingView? in
             guard let type = BuildingKey.fromServer(b.type) else { return nil }
+            // The server still speaks slots; the client places by
+            // cell + footprint (Claude A2.7) — the slot maps to its
+            // old 2x2 plot origin.
+            let origin = DistrictGrid.plotCell(slot: b.slot)
+            let fp = ThemePack.active.footprint(type)
             return BuildingView(id: b.id, type: type,
-                         level: b.level, slot: b.slot, state: b.state,
+                         level: b.level, cell: CGPoint(x: origin.x, y: origin.y),
+                         footprint: CGSize(width: fp.w, height: fp.h),
+                         state: b.state,
                          endsAt: c.buildQueue.first { $0.buildingId == b.id }?.endsAt)
         }
         var troops: [Int: [TroopType: Int]] = [:]
@@ -241,16 +443,18 @@ final class GameState: ObservableObject {
         }
         let buildQueues = c.buildQueue.map { q in
             QueueView(id: q.id, kind: "build", label: "\(q.buildingType.replacingOccurrences(of: "_", with: " ").capitalized) → Lv \(q.targetLevel)",
-                      endsAt: q.endsAt, startsAt: q.startsAt)
+                      endsAt: q.endsAt, startsAt: q.startsAt, refId: q.buildingId)
         }
         let trainQueues = c.trainQueue.map { q in
-            QueueView(id: q.id, kind: "train", label: "\(q.troops.values.reduce(0, +)) troops (Tier \(q.tier))",
+            QueueView(id: q.id, kind: "train", label: "\(troopCountLabel(q.troops.values.reduce(0, +))) (Tier \(q.tier))",
                       endsAt: q.endsAt, startsAt: q.startsAt)
         }
         snapshot = CitySnapshot(resources: res, buildings: buildings, troops: troops,
                                 power: c.power, buildQueues: buildQueues, trainQueues: trainQueues,
                                 research: [], cityId: c.id ?? "",
-                                cityName: c.name ?? ThemePack.active.cityName)
+                                cityName: CitySnapshot.displayCityName(
+                                    serverName: c.name,
+                                    themeName: ThemePack.active.cityName))
     }
 
     private func marchView(from m: March) -> MarchView {
@@ -290,24 +494,51 @@ final class GameState: ObservableObject {
 
     // MARK: - Intents (online: server decides; offline: local sim)
 
-    func build(type: BuildingKey, slot: Int) async {
+    /// Build or upgrade at a CELL (Claude A2.7). Offline the sim
+    /// places the footprint; online the server still takes a slot,
+    /// so the cell maps back to its plot for the API call.
+    /// Returns whether the build actually started — callers must not
+    /// play success feedback or dismiss on failure (Codex flag,
+    /// Dec 10: sheets celebrated builds that never queued).
+    @discardableResult
+    func build(type: BuildingKey, cell: CGPoint) async -> Bool {
         if mode == .offline {
-            if !local.build(type: type, slot: slot) { lastError = "Can't build there right now." }
+            let ok = local.build(type: type, cell: cell)
+            if ok { recordAction("build_start") }
+            if !ok { lastError = "Can't build there right now." }
             refreshLocal()
-            return
+            return ok
         }
-        guard let cityId else { return }
+        guard let cityId else { return false }
         guard onlineConfig?.buildings[type.serverKey] != nil else {
             lastError = "This building is not available on this server."
-            return
+            return false
         }
         isBusy = true; defer { isBusy = false }
         do {
-            _ = try await api.build(cityId: cityId, type: type, slot: slot,
+            _ = try await api.build(cityId: cityId, type: type,
+                                    slot: DistrictGrid.slotForCell((Double(cell.x), Double(cell.y))),
                                     transactionId: store.lastTransactionId)
             store.lastTransactionId = nil
             await refreshOnline()
-        } catch { lastError = (error as? APIError)?.errorDescription ?? error.localizedDescription }
+            return true
+        } catch {
+            lastError = (error as? APIError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
+
+    /// Can this type's footprint be placed at this cell (offline:
+    /// DistrictGrid; online: the server decides, so always offered)?
+    func canPlace(type: BuildingKey, cell: CGPoint) -> Bool {
+        guard mode == .offline else { return true }
+        let fp = ThemePack.active.footprint(type)
+        let placed = local.state.buildings.map { b -> (x: Double, y: Double, w: Double, h: Double) in
+            let bf = ThemePack.active.footprint(BuildingKey(rawValue: b.type) ?? .citadel)
+            return (Double(b.cell.x), Double(b.cell.y), Double(bf.w), Double(bf.h))
+        }
+        return DistrictGrid.canPlace(cell: (Double(cell.x), Double(cell.y)),
+                                     footprint: (Double(fp.w), Double(fp.h)), existing: placed)
     }
 
     func cancelBuild(queueId: String) async {
@@ -345,34 +576,50 @@ final class GameState: ObservableObject {
         } catch { lastError = (error as? APIError)?.errorDescription ?? error.localizedDescription }
     }
 
-    func train(troops: [TroopType: Int], tier: Int) async {
+    @discardableResult
+    func train(troops: [TroopType: Int], tier: Int) async -> Bool {
         if mode == .offline {
-            if !local.train(troops: troops, tier: tier) { lastError = "Can't train those troops yet." }
+            let ok = local.train(troops: troops, tier: tier)
+            if ok { recordAction("train_start") }
+            if !ok { lastError = "Can't train those troops yet." }
             refreshLocal()
-            return
+            return ok
         }
-        guard let cityId else { return }
+        guard let cityId else { return false }
         do {
             _ = try await api.train(cityId: cityId, troops: troops, tier: tier,
                                     transactionId: store.lastTransactionId)
             store.lastTransactionId = nil
             await refreshOnline()
-        } catch { lastError = (error as? APIError)?.errorDescription ?? error.localizedDescription }
+            return true
+        } catch {
+            lastError = (error as? APIError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
     }
 
-    func startResearch(key: String) async {
+    @discardableResult
+    func startResearch(key: String) async -> Bool {
         if mode == .offline {
-            if !local.startResearch(key: key) { lastError = "Research unavailable." }
+            let ok = local.startResearch(key: key)
+            if ok { recordAction("research_start") }
+            if !ok { lastError = "Research unavailable." }
             refreshLocal()
-            return
+            return ok
         }
         lastError = "Research on the server arrives with the phase-1 server build."
+        return false
     }
 
-    func launchMarch(troops: [TroopType: Int], tier: Int, node: NodeView) async {
+    func launchMarch(troops: [TroopType: Int], tier: Int, node: NodeView,
+                     primaryCommanderId: String? = nil, secondaryCommanderId: String? = nil) async {
         if mode == .offline {
-            if !local.launchMarch(troops: troops, tier: tier, nodeId: node.id) {
-                lastError = "Not enough troops for that march."
+            if !local.launchMarch(troops: troops, tier: tier, nodeId: node.id,
+                                 primaryCommanderId: primaryCommanderId,
+                                 secondaryCommanderId: secondaryCommanderId) {
+                lastError = local.currentAP() < ActionPoints.marchCost
+                    ? "Out of Action Points — the bar refills on its own. Come back soon!"
+                    : "Not enough troops for that march."
             }
             refreshLocal()
             return
@@ -394,6 +641,10 @@ final class GameState: ObservableObject {
     func summon(count: Int) async -> [Commander] {
         if mode == .offline {
             let got = local.summon(count: count)
+            if !got.isEmpty { recordAction("summon_pull", quantity: got.count) }
+            if got.isEmpty, (1...10).contains(count) {
+                lastError = "Recruiting costs \(local.summonCostGold * count) gold — earn more from the mint, quests and frost dens."
+            }
             refreshLocal()
             return got
         }
@@ -409,10 +660,68 @@ final class GameState: ObservableObject {
         }
     }
 
+    // MARK: - Retention Package A: commander progression (offline only)
+
+    func drillCommander(id: String) async {
+        if mode == .offline {
+            if !local.drillCommander(id: id) { lastError = "That warden can't train right now." }
+            refreshLocal()
+            return
+        }
+        lastError = "Commander training lives in your offline realm for now."
+    }
+
+    func upgradeCommanderSkill(id: String, slot: Int) async {
+        if mode == .offline {
+            if !local.upgradeCommanderSkill(id: id, slot: slot) {
+                lastError = "Not enough tomes or gold for that skill yet."
+            }
+            refreshLocal()
+            return
+        }
+        lastError = "Commander skills live in your offline realm for now."
+    }
+
+    func spendTalentPoint(id: String, branch: String) async {
+        if mode == .offline {
+            if !local.spendTalentPoint(id: id, branch: branch) {
+                lastError = "No talent points to spend — wardens earn one per level."
+            }
+            refreshLocal()
+            return
+        }
+        lastError = "Talents live in your offline realm for now."
+    }
+
+    func setCommanderRole(id: String, role: String) async {
+        if mode == .offline { _ = local.setCommanderRole(id: id, role: role); refreshLocal(); return }
+        lastError = "Commander roles live in your offline realm for now."
+    }
+
+    func setMarchCommanders(primaryId: String?, secondaryId: String?) async {
+        if mode == .offline {
+            if !local.setMarchCommanders(primaryId: primaryId, secondaryId: secondaryId) {
+                lastError = "Pick two different wardens to lead the march."
+            }
+            refreshLocal()
+            return
+        }
+        lastError = "March commanders live in your offline realm for now."
+    }
+
     func claimQuest(id: String) async {
-        if mode == .offline { _ = local.claimQuest(id); refreshLocal(); return }
+        if mode == .offline {
+            if local.claimQuest(id) { recordAction("quest_claim") }
+            refreshLocal(); return
+        }
         do { try await api.claimQuest(id); await refreshOnline() }
         catch { lastError = (error as? APIError)?.errorDescription ?? error.localizedDescription }
+    }
+
+    /// Equip an earned banner (offline realm owns cosmetics;
+    /// online keeps the local wall dress — earned, never sold).
+    func equipBanner(_ id: String?) {
+        if local.equipBanner(id) { refreshLocal() }
     }
 
     func claimWelcome(day: Int) async {
@@ -485,17 +794,55 @@ final class GameState: ObservableObject {
 
     func dismissAway() { awaySheet = nil }
 
+    /// Collect the offline bank (free, once per banked unit).
+    func collectBank() {
+        // The bank is an offline-mode system; never act through it
+        // while online state is on screen (r4 D5).
+        guard mode == .offline else { awaySheet = nil; return }
+        let credited = local.collectBank()
+        if !credited.isEmpty {
+            analytics.recordBankCollect()
+            saveAnalytics()
+            recordAction("bank_collect")
+        }
+        awaySheet = nil
+        refreshLocal()
+        // Chip truth: no pending bank, no receipt, no chip —
+        // even if a stale receipt survived the drain.
+        if pendingBank.isEmpty { bankReceipt = nil }
+    }
+
     func sceneChanged(_ phase: ScenePhase) {
         if phase == .background {
             wasBackgrounded = true
-            local.suspend()
+            saveAnalytics(force: true)
+            // Mode gate (r4 D5): the local sim/bank must not run
+            // underneath online mode.
+            if mode == .offline { local.suspend() }
         } else if phase == .active, wasBackgrounded {
             wasBackgrounded = false
-            let gains = local.resume()
-            if mode == .offline, !gains.isEmpty {
-                awaySheet = AwayGainsBox(id: UUID(), values: gains)
+            lastIdleSample = Date()
+            previousIdleKinds = nil
+            if mode == .offline {
+                let receipt = local.resume()
+                if let receipt {
+                    analytics.recordReturn(awaySeconds: receipt.awaySeconds,
+                                           capped: receipt.capped,
+                                           countsAsSession: true)
+                    saveAnalytics()
+                    // A real return starts a fresh first-action sample.
+                    if receipt.awaySeconds >= OfflineBank.thresholdSeconds {
+                        firstActionRecorded = false
+                        foregroundSeconds = 0
+                    }
+                    awaySheet = AwayGainsBox(id: UUID(), receipt: receipt)
+                }
+                refreshLocal()
+            } else {
+                // Online: refresh server state only — refreshLocal
+                // would replace the shared snapshot with local data.
+                Task { await refreshOnline() }
             }
-            if mode == .online { Task { await refreshOnline() } }
         }
     }
     func clearError() { lastError = nil }

@@ -242,7 +242,7 @@
     "subtitle": "A gift each day you return \u2014 no streaks to break, no punishment for missing one.",
     "title": "Seven Dawns"
   },
-  "cityName": "Emberhold",
+  "cityName": "Emberfall",
   "art": {
     "buildings": {
       "citadel": {
@@ -283,13 +283,52 @@
       "stone": "emberfall_icon_stone",
       "food": "emberfall_icon_food",
       "gold": "emberfall_icon_gold",
-      "power": "emberfall_icon_power"
+      "power": "emberfall_ui_badge_shield"
     },
     "terrain": {
       "city": "emberfall_terrain_city",
       "cityAlt": "emberfall_terrain_city_alt",
       "wildsSnow": "emberfall_terrain_wilds_snow",
-      "wildsIce": "emberfall_terrain_wilds_ice"
+      "wildsIce": "emberfall_terrain_wilds_ice",
+      "road": "emberfall_terrain_road",
+      "plaza": "emberfall_terrain_plaza",
+      "skyBand": "emberfall_backdrop_sky",
+      "mountains": "emberfall_backdrop_mountains",
+      "cloud01": "emberfall_backdrop_cloud1",
+      "cloud02": "emberfall_backdrop_cloud2",
+      "cloud03": "emberfall_backdrop_cloud3"
+    },
+    "trees": {
+      "pine": "emberfall_tree_pine_frost",
+      "oak": "emberfall_tree_oak_ember",
+      "burnt": "emberfall_tree_burnt",
+      "blossom": "emberfall_tree_blossom"
+    },
+    "props": {
+      "basalt": "emberfall_prop_rock_basalt",
+      "snowRock": "emberfall_prop_rock_snow",
+      "bush": "emberfall_prop_bush",
+      "grass": "emberfall_prop_grass_tuft",
+      "brazier": "emberfall_prop_brazier",
+      "fence": "emberfall_prop_fence",
+      "den-outpost": "emberfall_prop_frost_den",
+      "holding-frost-outpost": "emberfall_holding_frost_outpost",
+      "holding-glacier-watch": "emberfall_holding_glacier_watch",
+      "holding-rime-camp": "emberfall_holding_rime_camp",
+      "wallRunV": "emberfall_wall_run_v",
+      "wallRunU": "emberfall_wall_run_u",
+      "wallCornerTower": "emberfall_wall_corner_tower",
+      "wallMidrunTower": "emberfall_wall_midrun_tower",
+      "gatehouseSouth": "emberfall_gatehouse_south",
+      "bannerEmber01": "emberfall_banner_ember_01",
+      "bannerEmber02": "emberfall_banner_ember_02",
+      "bannerEmber03": "emberfall_banner_ember_03",
+      "bannerEmber04": "emberfall_banner_ember_04",
+      "wallStraightBanner": "emberfall_wall_straight_banner"
+    },
+    "water": {
+      "river": "emberfall_water_river",
+      "pond": "emberfall_water_frozen_pond"
     },
     "ui": {
       "buttonBuild": "emberfall_ui_button_build",
@@ -310,7 +349,20 @@
       "summon": "emberfall_onboarding_summon",
       "welcome": "emberfall_onboarding_welcome"
     },
-    "troops": {},
+    "troops": {
+      "infantry": {
+        "1": "emberfall_troop_ashguard",
+        "2": "emberfall_troop_ashguard"
+      },
+      "archers": {
+        "1": "emberfall_troop_sparkshot_archer",
+        "2": "emberfall_troop_sparkshot_archer"
+      },
+      "cavalry": {
+        "1": "emberfall_troop_ember_rider",
+        "2": "emberfall_troop_ember_rider"
+      }
+    },
     "enemies": {},
     "commanders": {}
   }
