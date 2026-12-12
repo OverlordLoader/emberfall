@@ -1063,11 +1063,25 @@ struct WorldMapCanvas: View {
                 }
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityIdentifier(chips.isEmpty ? "worldmap-timer-none"
-                                     : "worldmap-timer-\(chips[0].id)")
-        .accessibilityLabel(chips.map { "Finishes in \(fmtCountdown(to: $0.endsAt))" }
-            .joined(separator: ", "))
+        // Slice 7 (r8 blocker fix): the drawing Canvas must not
+        // be a full-canvas AX element above the den nodes (that
+        // made every den isHittable=false), but the chips keep
+        // their VoiceOver/test contract as small bounded AX
+        // elements at each chip's apex.
+        .accessibilityHidden(true)
+        .overlay(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                ForEach(chips) { chip in
+                    Color.clear
+                        .frame(width: 96 * inv, height: 20 * inv)
+                        .offset(x: chip.apex.x - 48 * inv,
+                                y: chip.apex.y - 30 * inv)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityIdentifier("worldmap-timer-\(chip.id)")
+                        .accessibilityLabel("Finishes in \(fmtCountdown(to: chip.endsAt))")
+                }
+            }
+        }
     }
 
     /// Gold ring + rising sparkle over a just-completed building
@@ -1184,13 +1198,6 @@ struct WorldMapCanvas: View {
             // the tap diamond; never eat taps.
             timerChipsLayer
                 .allowsHitTesting(false)
-                // Slice 7 dens gate: the chip Canvas is a full-canvas
-                // AX element above every den node — allowsHitTesting
-                // does not remove it from the AX tree, so XCUITest
-                // isHittable was false for all 16 dens (CI
-                // 48929503901). Chips are decorative duplicates of
-                // queue state VoiceOver hears elsewhere.
-                .accessibilityHidden(true)
             completionGlowLayer
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -3261,7 +3268,7 @@ struct WorldMapCanvas: View {
         // Holding sprites are wide (254x144 @2x); give them a
         // wide frame so scaledToFit does not shrink them into
         // the square den footprint.
-        let width: CGFloat = holdingProp == nil ? size : size * 1.45
+        let width: CGFloat = holdingProp == nil ? size : size * 1.76
         let renewing = node.defeated && node.respawnAt != nil
         return Button(action: { selectedNode = node }) {
             ZStack(alignment: .top) {
