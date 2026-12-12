@@ -409,7 +409,7 @@ struct BottomActionBar: View {
         Button(action: action) {
             VStack(spacing: 1) {
                 Image(systemName: icon).font(.caption).bold().foregroundColor(.white)
-                Text(label.uppercased()).font(.caption2).bold().minimumScaleFactor(0.7).foregroundColor(.white) // slice15 WARDENS/ALLIANCE fit
+                Text(label.uppercased()).font(.caption2).bold().minimumScaleFactor(0.6) // r16 floor 6.6pt.foregroundColor(.white) // slice15 WARDENS/ALLIANCE fit
                     .lineLimit(1)
             }
                 .frame(width: 56, height: 48)
@@ -3196,7 +3196,7 @@ struct WorldMapCanvas: View {
         // Slice 13: oak 1/3 -> 1/4 (orange canopy dominated the
         // slice-12 capture vs the mock's green/snow edges); bush
         // carries the density. r14: 44 -> 40 so accents-off
-        // visible count holds at 30 (pine5+oak5+bush20), not 33.
+        // visible count holds at 30, not 33 (r15 pine5+oak5+bush20; slice15 pine10+oak5+bush15).
         // Slice 14: border oak -> existing frost pine (mock
         // snow-conifer edge; same count, reviewed in-game sprite).
         let kinds: [ScatterKind] = [.pine, .bush, .grass, .pine, .bush, .oak, .grass, .bush] // slice15 pine10+oak5+bush15, accents-off visible 30
