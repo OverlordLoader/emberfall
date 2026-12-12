@@ -897,8 +897,7 @@ struct WorldMapCanvas: View {
     /// Terrain stipple dots have their OWN gate, decoupled from
     /// showDetail (world-zoom lane): the dots are the ground's fine
     /// grain and must read at World zoom (0.36), where showDetail is
-    /// off. Do NOT raise the preset to 0.45 to get them — that flips
-    /// the life layer to 30 fps at world zoom.
+    /// off. Life layer 30fps gate is past City preset (slice12).
     private var showTerrainDots: Bool { zoomScale >= 0.28 }
 
     /// Static terrain accents (grass scatter props) have their own
@@ -957,7 +956,8 @@ struct WorldMapCanvas: View {
     /// crossed old 0.45 gate, default screen ran 30fps, retention
     /// lost city-hud captures. City stays 6fps; pinch-in gets 30.
     private var lifeInterval: Double? {
-        if zoomScale >= 0.62 { return 1 / 30 }
+        let vp = receipt?.viewport ?? CGRect(x: 0, y: 0, width: 844, height: 390)
+        if zoomScale >= max(0.62, WorldCamera.cityZoom(viewportWidth: Double(vp.width), viewportHeight: Double(vp.height)) * 1.13) { return 1 / 30 }
         if zoomScale >= 0.25 { return 1 / 6 }
         return nil
     }
@@ -1069,11 +1069,7 @@ struct WorldMapCanvas: View {
                                       width: w, height: h)
                     // Slice12: stagger down as well as up — upward-only
                     // pushed chips behind top chrome at City zoom.
-                    for dy in [0, -24, 24, -48, 48] as [CGFloat] {
-                        var cand = rect; cand.origin.y += dy * inv
-                        if !placed.contains(where: { $0.intersects(cand.insetBy(dx: -4 * inv, dy: -2 * inv)) }) { rect = cand; break }
-                        rect = cand
-                    }
+                    rect = Self.placeChip(base: rect, placed: placed, inv: inv)
                     placed.append(rect)
                     let pill = Path(roundedRect: rect, cornerRadius: 8 * inv)
                     ctx.fill(pill, with: .color(Color.black.opacity(0.72)))
@@ -1124,8 +1120,7 @@ struct WorldMapCanvas: View {
                     Color.clear
                         .frame(width: 96 * inv, height: 21 * inv)
                         .offset(x: pair.element.apex.x - 48 * inv,
-                                y: pair.element.apex.y - 25 * inv
-                                    - Self.chipStaggerSteps(chips: chips, inv: inv)[pair.offset] * 24 * inv)
+                                y: Self.chipPlacedRects(chips: chips, inv: inv)[pair.offset].minY)
                         .accessibilityElement(children: .ignore)
                         // AX anchors must never block taps on the
                         // queue pill beneath them (GameFlow r11:
@@ -1139,20 +1134,25 @@ struct WorldMapCanvas: View {
         }
     }
 
-    /// De-collision steps per chip, mirroring the Canvas stagger
-    /// with a nominal 96pt pill so AX anchors sit on drawn chips.
-    private static func chipStaggerSteps(chips: [TimerChip], inv: CGFloat) -> [CGFloat] {
+    /// Shared chip placement (r13): Canvas and AX anchors use the
+    /// same search — offsets from base, never accumulating; fallback
+    /// above all placed so separation is guaranteed.
+    private static func placeChip(base: CGRect, placed: [CGRect], inv: CGFloat) -> CGRect {
+        for dy in [0, -24, 24, -48, 48, -72, 72] as [CGFloat] {
+            var cand = base; cand.origin.y = base.origin.y + dy * inv
+            if !placed.contains(where: { $0.intersects(cand.insetBy(dx: -4 * inv, dy: -2 * inv)) }) { return cand }
+        }
+        var cand = base
+        cand.origin.y = (placed.map(\.minY).min() ?? base.minY) - 24 * inv
+        return cand
+    }
+    private static func chipPlacedRects(chips: [TimerChip], inv: CGFloat) -> [CGRect] {
         var placed: [CGRect] = []
         return chips.map { chip in
-            var rect = CGRect(x: chip.apex.x - 48 * inv, y: chip.apex.y - 25 * inv,
+            let base = CGRect(x: chip.apex.x - 48 * inv, y: chip.apex.y - 25 * inv,
                               width: 96 * inv, height: 21 * inv)
-            var steps: CGFloat = 0
-            while placed.contains(where: { $0.intersects(rect.insetBy(dx: -4 * inv, dy: -2 * inv)) }) {
-                rect.origin.y -= 24 * inv
-                steps += 1
-            }
-            placed.append(rect)
-            return steps
+            let rect = placeChip(base: base, placed: placed, inv: inv)
+            placed.append(rect); return rect
         }
     }
 
@@ -1181,7 +1181,7 @@ struct WorldMapCanvas: View {
                             .offset(x: g.x - size * 0.475, y: g.y - size * 0.21)
                         Image(systemName: "sparkles")
                             .font(.system(size: 30)).foregroundColor(Color(hex: "E9AD51").opacity(fade))
-                            .offset(x: g.x - 15, y: max(g.y - size - 26 - CGFloat(min(age, 4)) * 7, g.y - size * 0.72)) // slice12: never behind top chrome
+                            .offset(x: g.x - 15, y: g.y - size * 0.92 - CGFloat(min(age, 4)) * 3.5)
                     }
                 }
             }
@@ -3326,7 +3326,7 @@ struct WorldMapCanvas: View {
             .buttonStyle(.plain)
             // Slice12: hit area = visible alpha bbox, not full square
             // (196 Citadel square stole Farm/Lumber taps).
-            .contentShape(Rectangle().path(in: CGRect(x: alpha.minX * size, y: alpha.minY * size,
+            .contentShape(Rectangle().path(in: CGRect(x: alpha.minX * size, y: alpha.minY * size + (1 - alpha.maxY) * size, // pivotShift
                                                        width: max(24, (alpha.maxX - alpha.minX) * size),
                                                        height: max(24, (alpha.maxY - alpha.minY) * size))))
             // Slice 8: offset on the Button itself (like densNodeButton),
