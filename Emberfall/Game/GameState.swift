@@ -443,7 +443,7 @@ final class GameState: ObservableObject {
         }
         let buildQueues = c.buildQueue.map { q in
             QueueView(id: q.id, kind: "build", label: "\(q.buildingType.replacingOccurrences(of: "_", with: " ").capitalized) → Lv \(q.targetLevel)",
-                      endsAt: q.endsAt, startsAt: q.startsAt)
+                      endsAt: q.endsAt, startsAt: q.startsAt, refId: q.buildingId)
         }
         let trainQueues = c.trainQueue.map { q in
             QueueView(id: q.id, kind: "train", label: "\(troopCountLabel(q.troops.values.reduce(0, +))) (Tier \(q.tier))",

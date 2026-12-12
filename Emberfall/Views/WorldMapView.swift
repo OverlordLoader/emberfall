@@ -994,7 +994,12 @@ struct WorldMapCanvas: View {
             let size = WorldMapGeometry.displaySize(type: b.type, level: b.level)
             chips.append(TimerChip(id: "build-\(b.id)",
                                    apex: roofApexPoint(for: b.type, level: b.level, ground: g, size: size),
-                                   startsAt: game.snapshot?.buildQueues.first?.startsAt,
+                                   // r11 M1: pair start with THIS building's
+                                   // queue (refId), never queues.first —
+                                   // endsAt fallback only for legacy rows
+                                   // without a ref.
+                                   startsAt: (game.snapshot?.buildQueues.first { $0.refId == b.id }
+                                              ?? game.snapshot?.buildQueues.first { $0.refId == nil && $0.endsAt == endsAt })?.startsAt,
                                    endsAt: endsAt, icon: "hammer.fill"))
         }
         // Training counts down over the Barracks, research over the
@@ -1106,16 +1111,36 @@ struct WorldMapCanvas: View {
         .accessibilityHidden(true)
         .overlay(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
-                ForEach(chips) { chip in
+                // r11 m5: AX anchors follow the Canvas de-collision
+                // stagger (same rect math, nominal pill width).
+                ForEach(Array(chips.enumerated()), id: \.element.id) { pair in
                     Color.clear
                         .frame(width: 96 * inv, height: 21 * inv)
-                        .offset(x: chip.apex.x - 48 * inv,
-                                y: chip.apex.y - 25 * inv)
+                        .offset(x: pair.element.apex.x - 48 * inv,
+                                y: pair.element.apex.y - 25 * inv
+                                    - Self.chipStaggerSteps(chips: chips, inv: inv)[pair.offset] * 24 * inv)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityIdentifier("worldmap-timer-\(chip.id)")
-                        .accessibilityLabel("Finishes in \(fmtCountdown(to: chip.endsAt))")
+                        .accessibilityIdentifier("worldmap-timer-\(pair.element.id)")
+                        .accessibilityLabel("Finishes in \(fmtCountdown(to: pair.element.endsAt))")
                 }
             }
+        }
+    }
+
+    /// De-collision steps per chip, mirroring the Canvas stagger
+    /// with a nominal 96pt pill so AX anchors sit on drawn chips.
+    private static func chipStaggerSteps(chips: [TimerChip], inv: CGFloat) -> [CGFloat] {
+        var placed: [CGRect] = []
+        return chips.map { chip in
+            var rect = CGRect(x: chip.apex.x - 48 * inv, y: chip.apex.y - 25 * inv,
+                              width: 96 * inv, height: 21 * inv)
+            var steps: CGFloat = 0
+            while placed.contains(where: { $0.intersects(rect.insetBy(dx: -4 * inv, dy: -2 * inv)) }) {
+                rect.origin.y -= 24 * inv
+                steps += 1
+            }
+            placed.append(rect)
+            return steps
         }
     }
 
@@ -3223,22 +3248,32 @@ struct WorldMapCanvas: View {
             return !onBuilding && !onPlaza && !onRoad
         }
         let interiorKinds: [ScatterKind] = [.bush, .grass, .oak, .bush, .grass]
+        // r11: positions reserve gate-independently — grass is
+        // filtered only at emit, so crossing zoom 0.28 never
+        // reshuffles bush/oak or drops a bush companion whose
+        // primary is grass. Companions separation-check against
+        // every other reserved prop (clusters, not piles).
         var primaries: [CGPoint] = []
+        var companions: [CGPoint] = []
         for i in 0..<72 {
             let q = Self.scatterHash(i * 31 + 7, in: interior)
             guard clearOfDistrict(q) else { continue }
             guard primaries.allSatisfy({ hypot($0.x - q.x, $0.y - q.y) >= 0.58 }) else { continue }
             let kind = interiorKinds[i % interiorKinds.count]
-            if kind == .grass && !showTerrainAccents { continue }
             primaries.append(q)
-            let scale = (kind == .oak ? 0.82 : 0.7) + CGFloat((i * 29) % 34) / 100
-            objs.append(DistrictObject(id: "ip-\(i)", groundY: WorldMapGeometry.project(q).y,
-                                       building: nil, prop: (kind, q, scale), frontOfWall: false))
+            if kind != .grass || showTerrainAccents {
+                let scale = (kind == .oak ? 0.82 : 0.7) + CGFloat((i * 29) % 34) / 100
+                objs.append(DistrictObject(id: "ip-\(i)", groundY: WorldMapGeometry.project(q).y,
+                                           building: nil, prop: (kind, q, scale), frontOfWall: false))
+            }
             // Companion cluster prop beside each primary.
             let angle = CGFloat((i * 47) % 360) * .pi / 180
             let dist = 0.55 + CGFloat((i * 13) % 31) / 100
             let c = CGPoint(x: q.x + cos(angle) * dist, y: q.y + sin(angle) * dist)
             guard clearOfDistrict(c) else { continue }
+            guard primaries.dropLast().allSatisfy({ hypot($0.x - c.x, $0.y - c.y) >= 0.42 }),
+                  companions.allSatisfy({ hypot($0.x - c.x, $0.y - c.y) >= 0.38 }) else { continue }
+            companions.append(c)
             let companion: ScatterKind = i % 3 == 0 ? .grass : .bush
             if companion == .grass && !showTerrainAccents { continue }
             let companionScale = 0.52 + CGFloat((i * 19) % 27) / 100

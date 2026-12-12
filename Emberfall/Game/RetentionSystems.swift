@@ -1122,9 +1122,6 @@ final class WorldCameraModel: ObservableObject {
 // buildings themselves. These are the pure-math halves; the views
 // render them, LocalSim enforces them.
 
-/// Queue slot counts (MATCH 1: exactly one queue of each kind).
-/// The counts live here so the slot column, the queues screen and
-/// the sim's guards can never disagree about how many slots exist.
 /// Pure progress math for the in-world countdown ring. A missing
 /// or degenerate start reads as an empty ring, never a full one:
 /// the chip still carries the exact remaining time as text.
@@ -1139,6 +1136,9 @@ enum CountdownRing {
     }
 }
 
+/// Queue slot counts (MATCH 1: exactly one queue of each kind).
+/// The counts live here so the slot column, the queues screen and
+/// the sim's guards can never disagree about how many slots exist.
 enum QueueSlots {
     enum Kind: String, CaseIterable {
         case build, train, research

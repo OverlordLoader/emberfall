@@ -1834,7 +1834,7 @@ final class LocalSim: ObservableObject {
             for (t, n) in dict { if let type = TroopType(rawValue: t) { inner[type] = n } }
             troops[tier] = inner
         }
-        let buildQ = state.buildQueues.map { q in QueueView(id: q.id, kind: "build", label: q.label, endsAt: q.endsAt, startsAt: q.startsAt) }
+        let buildQ = state.buildQueues.map { q in QueueView(id: q.id, kind: "build", label: q.label, endsAt: q.endsAt, startsAt: q.startsAt, refId: q.refId) }
         let trainQ = state.trainQueues.map { q in QueueView(id: q.id, kind: "train", label: q.label, endsAt: q.endsAt, startsAt: q.startsAt) }
         return CitySnapshot(resources: res, buildings: buildings, troops: troops,
                             power: power(), buildQueues: buildQ, trainQueues: trainQ,

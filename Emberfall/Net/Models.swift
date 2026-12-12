@@ -237,6 +237,9 @@ struct QueueView: Codable, Identifiable {
     let label: String
     let endsAt: Date
     let startsAt: Date?
+    /// Building this queue works on (build only), so in-world
+    /// countdown rings pair start/end of the same job (r11 M1).
+    var refId: String? = nil
 }
 
 // MARK: - Marches
