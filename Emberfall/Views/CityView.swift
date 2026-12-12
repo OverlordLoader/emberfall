@@ -469,7 +469,7 @@ struct CityView: View {
                     Text("\(q.progress)/\(q.target)").font(.caption2).foregroundColor(theme.gold)
                 case .inProgress(let q, let endsAt):
                     Button(action: onOpenQuests) {
-                        Text("\(q.title) — \(fmtCountdown(to: endsAt))")
+                        Text("\(fmtCountdown(to: endsAt)) · \(q.title)")
                             .font(.subheadline).bold().foregroundColor(theme.text)
                             .lineLimit(1).monospacedDigit()
                     }
