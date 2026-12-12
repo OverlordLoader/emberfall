@@ -1120,6 +1120,11 @@ struct WorldMapCanvas: View {
                                 y: pair.element.apex.y - 25 * inv
                                     - Self.chipStaggerSteps(chips: chips, inv: inv)[pair.offset] * 24 * inv)
                         .accessibilityElement(children: .ignore)
+                        // AX anchors must never block taps on the
+                        // queue pill beneath them (GameFlow r11:
+                        // Speed up read not-hittable, swipe opened
+                        // Quests, journey failed twice).
+                        .allowsHitTesting(false)
                         .accessibilityIdentifier("worldmap-timer-\(pair.element.id)")
                         .accessibilityLabel("Finishes in \(fmtCountdown(to: pair.element.endsAt))")
                 }

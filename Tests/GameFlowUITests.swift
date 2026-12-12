@@ -35,8 +35,8 @@ final class EmberfallUITests: XCTestCase {
         infantry.buttons["train-infantry-Increment"].tap()
         app.buttons["Train (10 troops)"].tap()
         let speedup = app.buttons["Speed up"].firstMatch
+        XCTAssertTrue(speedup.waitForExistence(timeout: 15))
         if !speedup.isHittable { app.swipeUp() }
-        XCTAssertTrue(speedup.waitForExistence(timeout: 5))
         speedup.tap()
         // The native tab strip is gone (Claude A1.1, Commit C) —
         // navigate by the custom 8-action bar on every route.
