@@ -3189,7 +3189,7 @@ struct WorldMapCanvas: View {
         // grass between buildings. Same deterministic hashes for
         // the first 14, so existing props do not reshuffle.
         let kinds: [ScatterKind] = [.oak, .bush, .grass]
-        for i in 0..<52 { // slice12 density
+        for i in 0..<44 { // slice12: count held, retention timeout
             let p = Self.scatterHash(i * 17 + 3, in: WorldMapGeometry.capital)
             let cx = WorldMapGeometry.capital.midX, cy = WorldMapGeometry.capital.midY
             let dx = (p.x - cx) / max(1, WorldMapGeometry.capital.width / 2)
@@ -3267,10 +3267,10 @@ struct WorldMapCanvas: View {
         // every other reserved prop (clusters, not piles).
         var primaries: [CGPoint] = []
         var companions: [CGPoint] = []
-        for i in 0..<88 { // slice12 density
+        for i in 0..<72 {
             let q = Self.scatterHash(i * 31 + 7, in: interior)
             guard clearOfDistrict(q) else { continue }
-            guard primaries.allSatisfy({ hypot($0.x - q.x, $0.y - q.y) >= 0.52 }) else { continue }
+            guard primaries.allSatisfy({ hypot($0.x - q.x, $0.y - q.y) >= 0.58 }) else { continue }
             let kind = interiorKinds[i % interiorKinds.count]
             primaries.append(q)
             if kind != .grass || showTerrainAccents {
