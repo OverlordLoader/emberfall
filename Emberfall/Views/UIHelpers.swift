@@ -20,16 +20,25 @@ struct ResourceBar: View {
     /// The resource whose detail sheet is open (full amount / cap /
     /// rate) — the band itself shows only the amount (review §6:
     /// the "/ cap" line is what truncated and widened the columns).
-    @State private var detailKind: ResourceKind? = nil
-    @State private var showDetail = false
-    @State private var showPowerDetail = false
+    // r15: one sheet(item:) — two stacked .sheet(isPresented:)
+    // is fragile; resource and power share the presenter.
+    private enum DetailSheet: Identifiable {
+        case resource(ResourceKind), power
+        var id: String {
+            switch self {
+            case .resource(let k): return "resource-\(k.rawValue)"
+            case .power: return "power"
+            }
+        }
+    }
+    @State private var detailSheet: DetailSheet? = nil
 
     var body: some View {
         let theme = ThemePack.active
         HStack(spacing: 4) {
             ForEach(ResourceKind.allCases, id: \.self) { kind in
                 if let r = game.snapshot?.resources[kind] {
-                    Button(action: { detailKind = kind; showDetail = true }) {
+                    Button(action: { detailSheet = .resource(kind) }) {
                         HStack(spacing: 4) {
                             themedImage(theme.resourceIcon(kind), systemFallback: kind.icon, size: 18)
                             // Slice 13: mock pills are labelled
@@ -51,7 +60,7 @@ struct ResourceBar: View {
                         }
                         .padding(.horizontal, 5).padding(.vertical, 2)
                         .background(theme.surface.opacity(0.65))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.gold.opacity(0.45), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(theme.gold.opacity(0.45), lineWidth: 1))
                         .cornerRadius(8)
                     }
                     .accessibilityIdentifier("resource-\(kind.rawValue)")
@@ -62,7 +71,7 @@ struct ResourceBar: View {
             // (grouped 1,248,560) after GOLD. It opens the same
             // PowerDetailSheet; the kingdom drawer keeps a
             // secondary entry under a distinct id.
-            Button(action: { showPowerDetail = true }) {
+            Button(action: { detailSheet = .power }) {
                 HStack(spacing: 4) {
                     themedImage(theme.powerIcon(), systemFallback: "bolt.fill", size: 18)
                     VStack(alignment: .leading, spacing: 0) {
@@ -78,7 +87,7 @@ struct ResourceBar: View {
                 }
                 .padding(.horizontal, 5).padding(.vertical, 2)
                 .background(theme.surface.opacity(0.65))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.gold.opacity(0.45), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(theme.gold.opacity(0.45), lineWidth: 1))
                 .cornerRadius(8)
             }
             .accessibilityIdentifier("resource-power")
@@ -90,13 +99,11 @@ struct ResourceBar: View {
         // mock, no slab-in-scrim triple background.
         .background(Color.clear)
         .cornerRadius(10)
-        .sheet(isPresented: $showDetail) {
-            if let kind = detailKind {
-                ResourceDetailSheet(kind: kind)
+        .sheet(item: $detailSheet) { sheet in
+            switch sheet {
+            case .resource(let kind): ResourceDetailSheet(kind: kind)
+            case .power: PowerDetailSheet()
             }
-        }
-        .sheet(isPresented: $showPowerDetail) {
-            PowerDetailSheet()
         }
     }
 
@@ -107,14 +114,18 @@ struct ResourceBar: View {
         return "\(Int(v))"
     }
 
+    private static let groupingFormatter: NumberFormatter = {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.groupingSeparator = ","
+        return f
+    }()
+
     /// Mock power is grouped, not abbreviated (1,248,560);
     /// abbreviate only past eight digits so the pill fits.
     private func grouped(_ v: Int) -> String {
         if v >= 10_000_000 { return String(format: "%.2fM", Double(v) / 1_000_000) }
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        f.groupingSeparator = ","
-        return f.string(from: NSNumber(value: v)) ?? "\(v)"
+        return Self.groupingFormatter.string(from: NSNumber(value: v)) ?? "\(v)"
     }
 }
 
@@ -511,7 +522,7 @@ struct TopBandView: View {
                 .accessibilityIdentifier("worldmap-reports")
                 .accessibilityLabel("Reports")
             }
-            Button(action: { showPowerDetail = true }) {
+            Button(action: { detailSheet = .power }) {
                 HStack(spacing: 2) {
                     themedImage(theme.powerIcon(), systemFallback: "bolt.fill")
                     Text("Power \(game.snapshot?.power ?? 0)")
@@ -523,7 +534,7 @@ struct TopBandView: View {
                 .cornerRadius(10)
             }
             .accessibilityIdentifier("kingdom-power")
-            .accessibilityLabel("Power \(game.snapshot?.power ?? 0)")
+            .accessibilityLabel("Power \(game.snapshot?.power ?? 0), kingdom")
         }
         .padding(12)
         .frame(width: 260, alignment: .leading)
