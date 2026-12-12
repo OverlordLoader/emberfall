@@ -38,7 +38,6 @@ struct ResourceBar: View {
                                 Text(kind.rawValue.uppercased())
                                     .font(.caption2).foregroundColor(theme.textDim)
                                     .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
                                 Text(short(r.interpolated))
                                     .font(.caption).bold()
                                     .foregroundColor(theme.text)
@@ -49,7 +48,7 @@ struct ResourceBar: View {
                                     .fixedSize(horizontal: true, vertical: false)
                             }
                         }
-                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
                         .background(theme.surface.opacity(0.65))
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.gold.opacity(0.45), lineWidth: 1))
                         .cornerRadius(8)
@@ -63,9 +62,11 @@ struct ResourceBar: View {
             // kingdom drawer (TopBandView.kingdomPanel) with the
             // same id (resource-power) and detail sheet.
         }
-        .padding(.vertical, 2)
-        .padding(.horizontal, 4)
-        .background(theme.surface)
+        .padding(.vertical, 1)
+        .padding(.horizontal, 2)
+        // r14: pills sit directly on the band scrim like the
+        // mock, no slab-in-scrim triple background.
+        .background(Color.clear)
         .cornerRadius(10)
         .sheet(isPresented: $showDetail) {
             if let kind = detailKind {
@@ -409,8 +410,9 @@ struct TopBandView: View {
         // (11.9% -> 9% of the 402pt frame; 8% / 32pt is not reachable
         // without shrinking the badge below its legibility floor —
         // the badge must never compress, CI 48505294011).
-        // Slice 13: 36 -> 44 for labelled resource pills (mock).
-        .frame(height: 44)
+        // Slice 13: 36 -> 40 for labelled resource pills
+        // (mock band ~9.7% of frame; r14 trim from 44).
+        .frame(height: 40)
         .background(Color(hex: "6B5B3E").opacity(0.62))
         .overlay(alignment: .topLeading) {
             kingdomPanel

@@ -395,10 +395,10 @@ struct BottomActionBar: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
         // Slice 13: mock bottom actions are large labelled
-        // buttons; 48 -> 54pt bar, labels caption2 -> caption.
-        .frame(height: 54)
+        // buttons; 48 -> 52pt bar, labels caption2 -> caption.
+        .frame(height: 52)
         .background(theme.surface.opacity(0.92))
-        .cornerRadius(27)
+        .cornerRadius(26)
         .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
     }
 
@@ -412,7 +412,7 @@ struct BottomActionBar: View {
                 Text(label).font(.caption).bold().minimumScaleFactor(0.7).foregroundColor(theme.text)
                     .lineLimit(1)
             }
-                .frame(width: 54, height: 50)
+                .frame(width: 50, height: 48)
                 .opacity(enabled ? 1 : 0.45)
                 .overlay(alignment: .topTrailing) {
                     if let badge {
@@ -3192,9 +3192,10 @@ struct WorldMapCanvas: View {
         // the first 14, so existing props do not reshuffle.
         // Slice 13: oak 1/3 -> 1/4 (orange canopy dominated the
         // slice-12 capture vs the mock's green/snow edges); bush
-        // carries the density. Count held (retention timeout).
+        // carries the density. r14: 44 -> 40 so accents-off
+        // visible count holds at 30 (oak10+bush20), not 33.
         let kinds: [ScatterKind] = [.bush, .oak, .grass, .bush]
-        for i in 0..<44 { // slice12: count held, retention timeout
+        for i in 0..<40 {
             let p = Self.scatterHash(i * 17 + 3, in: WorldMapGeometry.capital)
             let cx = WorldMapGeometry.capital.midX, cy = WorldMapGeometry.capital.midY
             let dx = (p.x - cx) / max(1, WorldMapGeometry.capital.width / 2)
@@ -3217,8 +3218,11 @@ struct WorldMapCanvas: View {
             // 50/64pt props read as a planted garden (slice-9
             // capture), not a lived-in district.
             // Slice 13: +~18% scale for canopy coverage without
-            // new views (prop count held for retention perf).
-            let scale = 0.92 + CGFloat((i * 37) % 31) / 100
+            // new views. r14 per-kind: bush base is largest
+            // (72pt) so it scales down, oak keeps full scale —
+            // buildings stay dominant like the mock.
+            let kindScale: CGFloat = kind == .oak ? 1 : (kind == .bush ? 0.8 : 0.9)
+            let scale = (0.92 + CGFloat((i * 37) % 31) / 100) * kindScale
             objs.append(DistrictObject(id: "p-\(i)", groundY: WorldMapGeometry.project(q).y,
                                        building: nil, prop: (kind, q, scale), frontOfWall: false))
         }
