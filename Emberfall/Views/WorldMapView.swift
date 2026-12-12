@@ -3105,7 +3105,7 @@ struct WorldMapCanvas: View {
                                        frontOfWall: west || south))
         }
         // No .blossom here: pink spring on an autumn district.
-        // Slice 7: 14 -> 28 props; the district read as empty
+        // Slice 7/8: 14 -> 28 -> 44 props; the district read as empty
         // grass between buildings. Same deterministic hashes for
         // the first 14, so existing props do not reshuffle.
         let kinds: [ScatterKind] = [.oak, .bush, .grass]

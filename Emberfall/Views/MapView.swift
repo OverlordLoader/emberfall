@@ -681,7 +681,7 @@ struct MapView: View {
             }
         }
         let anchor = CGPoint(x: ax, y: ay)
-        let count = game.nodes.filter { !$0.defeated && $0.kind == .campaign }.count // dens only; holdings/relief excluded
+        let count = game.nodes.filter { $0.kind == .campaign && !($0.campaignCleared || $0.defeated) }.count // remaining dens only; matches campaignCounts cleared predicate
         return Button(action: { focusDens() }) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Frost Dens").font(.headline).bold().foregroundColor(.white)
