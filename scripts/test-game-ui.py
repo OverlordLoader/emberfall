@@ -5,6 +5,8 @@ The test target and project live in .ai/tmp; production project files stay intac
 """
 
 import argparse
+import json
+import os
 import plistlib
 import subprocess
 from pathlib import Path
@@ -96,29 +98,82 @@ def prepare_project():
     return destination
 
 
+def pick_device():
+    devices = json.loads(subprocess.check_output(
+        ["xcrun", "simctl", "list", "devices", "available", "--json"], text=True))
+    candidates = [d for runtime, entries in devices["devices"].items() if "iOS" in runtime
+                  for d in entries if d.get("isAvailable") and d["name"].startswith("iPhone")]
+    if not candidates:
+        raise RuntimeError("No installed iPhone simulator runtime")
+    return next((d for d in candidates if d["state"] == "Booted"), candidates[0])
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--device", required=True)
+    parser.add_argument("--device", required=False, default=None,
+                        help="simulator UDID; omitted = pick/boot our own (own CI job)")
     args = parser.parse_args()
     project = prepare_project()
     evidence = ROOT / "simulator-output"
     evidence.mkdir(exist_ok=True)
-    with (evidence / "ui-test.log").open("w", encoding="utf-8") as log:
-        result = subprocess.run([
-            "xcodebuild", "test", "-project", str(project), "-scheme", "Review",
-            "-destination", f"platform=iOS Simulator,id={args.device}",
-            "-derivedDataPath", str(OUTPUT / "build"), "-jobs", "3",
-            "-parallel-testing-enabled", "NO", "CODE_SIGNING_ALLOWED=NO",
-            "-resultBundlePath", str(evidence / "GameFlow.xcresult"),
-        ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=700)
-        subprocess.run([
-            "xcrun", "xcresulttool", "export", "attachments", "--legacy",
-            "--path", str(evidence / "GameFlow.xcresult"),
-            "--output-path", str(evidence / "ui-screenshots"),
-        ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=60)
-        result.check_returncode()
+    device_id = args.device
+    booted_here = False
+    if device_id is None:
+        device = pick_device()
+        device_id = device["udid"]
+        booted_here = device["state"] != "Booted"
+        if booted_here:
+            subprocess.check_call(["xcrun", "simctl", "boot", device_id])
+        subprocess.check_call(["xcrun", "simctl", "bootstatus", device_id, "-b"])
+        # Fresh realm: GameFlow asserts first-run state.
+        subprocess.run(["xcrun", "simctl", "uninstall", device_id, "app.emberfall.game"],
+                       check=False, capture_output=True)
+    try:
+        # Compile and test get SEPARATE budgets (slice 7): the old
+        # single 700s xcodebuild test timeout was eaten by compile
+        # on slow runners, so the journey never ran. Build first
+        # (1000s), then test-without-building (700s of test time).
+        with (evidence / "ui-build.log").open("w", encoding="utf-8") as log:
+            subprocess.run([
+                "xcodebuild", "build-for-testing", "-project", str(project),
+                "-scheme", "Review",
+                "-destination", f"platform=iOS Simulator,id={device_id}",
+                "-derivedDataPath", str(OUTPUT / "build"), "-jobs", "3",
+                "CODE_SIGNING_ALLOWED=NO",
+            ], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=1000)
+        xctestrun = sorted((OUTPUT / "build" / "Build" / "Products").glob("*.xctestrun"))
+        if len(xctestrun) != 1:
+            raise RuntimeError(f"expected exactly one .xctestrun, found {xctestrun}")
+        with (evidence / "ui-test.log").open("w", encoding="utf-8") as log:
+            result = None
+            try:
+                result = subprocess.run([
+                    "xcodebuild", "test-without-building",
+                    "-xctestrun", str(xctestrun[0]),
+                    "-destination", f"platform=iOS Simulator,id={device_id}",
+                    "-parallel-testing-enabled", "NO",
+                    "-resultBundlePath", str(evidence / "GameFlow.xcresult"),
+                ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=700)
+            except subprocess.TimeoutExpired:
+                log.write("\nGameFlow timed out at 700s; exporting captures anyway\n")
+            subprocess.run([
+                "xcrun", "xcresulttool", "export", "attachments", "--legacy",
+                "--path", str(evidence / "GameFlow.xcresult"),
+                "--output-path", str(evidence / "ui-screenshots"),
+            ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=60)
+            (evidence / "gameflow-evidence.json").write_text(json.dumps({
+                "revision": os.environ.get("HEAD_SHA") or os.environ.get("GITHUB_SHA", "local"),
+                "timed_out": result is None,
+                "returncode": None if result is None else result.returncode,
+            }, indent=2), encoding="utf-8")
+            if result is None:
+                raise RuntimeError("GameFlow suite timed out at 700s")
+            result.check_returncode()
+    finally:
+        if booted_here:
+            subprocess.run(["xcrun", "simctl", "shutdown", device_id],
+                           check=False, capture_output=True)
 
 
 if __name__ == "__main__":
     main()
-

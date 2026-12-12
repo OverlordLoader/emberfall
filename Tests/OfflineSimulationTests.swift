@@ -746,6 +746,14 @@ struct OfflineSimulationTests {
         expect(FrontierEncounters.holdings.count == 4, "four named frontier holdings seeded")
         expect(FrontierEncounters.holding(id: "holding-rimehold")?.kind == .landmark,
                "Rimehold is the frontier landmark")
+        // Slice 7: holdings wear reviewed holding sprites, not the
+        // campaign den sprite — theme keys must resolve.
+        for key in ["holding-frost-outpost", "holding-glacier-watch", "holding-rime-camp"] {
+            expect(ThemePack.active.worldProp(key) != nil,
+                   "holding prop \(key) resolves in theme")
+            expect(ThemePack.active.worldProp(key) != ThemePack.active.worldProp("den-outpost"),
+                   "holding prop \(key) is distinct from the den sprite")
+        }
         expect(FrontierEncounters.respawnSeconds(kind: .campaign, holdingId: "node-0") == nil,
                "campaign dens never respawn")
         expect(FrontierEncounters.tomeReward(kind: .landmark, role: "combat").primary == 6,

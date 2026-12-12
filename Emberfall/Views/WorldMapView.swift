@@ -543,8 +543,12 @@ enum WorldMapGeometry {
     /// and every building grows a little with each level — upgrades
     /// are visible, not just a number (MAP-SPEC §3). The sprite is
     /// drawn at this size, its bottom at the ground point.
+    /// Slice 7 density: 76/130 read sparse inside the 16-cell wall
+    /// (district mostly empty grass in captures); 100/160 keeps
+    /// the mock hierarchy (~1.5x) and fills the plots. Existing
+    /// reviewed in-game sprites only — no unreviewed capitals.
     static func displaySize(type: BuildingKey, level: Int) -> CGFloat {
-        let base: CGFloat = type == .citadel ? 130 : 76
+        let base: CGFloat = type == .citadel ? 160 : 100
         return base * (1 + 0.05 * CGFloat(max(0, level - 1)))
     }
 }
@@ -1163,6 +1167,7 @@ struct WorldMapCanvas: View {
             // Quests is this same cloth/trim on the real walls.
             equippedBannerPennants
                 .allowsHitTesting(false)
+                .accessibilityHidden(true)
             // Kingdom slice 3: fog banks veil the locked frontier
             // (over ground and props, under chips/labels — labels
             // are MapView siblings and stay readable), and the
@@ -1179,6 +1184,13 @@ struct WorldMapCanvas: View {
             // the tap diamond; never eat taps.
             timerChipsLayer
                 .allowsHitTesting(false)
+                // Slice 7 dens gate: the chip Canvas is a full-canvas
+                // AX element above every den node — allowsHitTesting
+                // does not remove it from the AX tree, so XCUITest
+                // isHittable was false for all 16 dens (CI
+                // 48929503901). Chips are decorative duplicates of
+                // queue state VoiceOver hears elsewhere.
+                .accessibilityHidden(true)
             completionGlowLayer
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -3046,6 +3058,7 @@ struct WorldMapCanvas: View {
                         KeyedStaticLayer(key: showTerrainAccents) {
                             scatterProp(kind, at: point, wild: true)
                         }.equatable().accessibilityHidden(true)
+                        .allowsHitTesting(false) // props never block den/building taps
                     }
                 case .district(let d):
                     if let b = d.building {
@@ -3054,15 +3067,16 @@ struct WorldMapCanvas: View {
                         KeyedStaticLayer(key: showTerrainAccents) {
                             scatterProp(pr.kind, at: pr.point)
                         }.equatable().accessibilityHidden(true)
+                        .allowsHitTesting(false)
                     }
                 case .resource(let i):
                     resourceNodeMarker(resourceNodes[i])
                 case .dens(let node):
                     densNodeButton(node)
                 case .brazier:
-                    brazierProp.accessibilityHidden(true)
+                    brazierProp.accessibilityHidden(true).allowsHitTesting(false)
                 case .crops:
-                    cropRows.accessibilityHidden(true)
+                    cropRows.accessibilityHidden(true).allowsHitTesting(false)
                 }
             }
         }
@@ -3084,8 +3098,11 @@ struct WorldMapCanvas: View {
                                        frontOfWall: west || south))
         }
         // No .blossom here: pink spring on an autumn district.
+        // Slice 7: 14 -> 28 props; the district read as empty
+        // grass between buildings. Same deterministic hashes for
+        // the first 14, so existing props do not reshuffle.
         let kinds: [ScatterKind] = [.oak, .bush, .grass]
-        for i in 0..<14 {
+        for i in 0..<28 {
             let p = Self.scatterHash(i * 17 + 3, in: WorldMapGeometry.capital)
             let cx = WorldMapGeometry.capital.midX, cy = WorldMapGeometry.capital.midY
             let dx = (p.x - cx) / max(1, WorldMapGeometry.capital.width / 2)
@@ -3227,16 +3244,31 @@ struct WorldMapCanvas: View {
         // Kingdom slice 4: the landmark settlement reads bigger
         // than a den and carries its name on the map (concept
         // top-right holding); other holdings get a name plate
-        // too. Same den-outpost sprite — distinct settlement art
-        // is a later commission, named in the evidence notes.
+        // too. Slice 7: holdings wear the reviewed buildings-v3
+        // holding sprites (r3 MATCH/wire) instead of reusing the
+        // campaign den sprite — Rimehold the rime camp, the
+        // Galebreak watch the glacier watch, the remaining
+        // holdings the frost outpost. Campaign dens keep the
+        // den-outpost sprite, so a holding reads as a settlement
+        // and a den as a den.
         let size: CGFloat = node.kind == .landmark ? 116 : 76
+        let holdingProp: String? = switch node.id {
+        case "holding-rimehold": "holding-rime-camp"
+        case "holding-galebreak": "holding-glacier-watch"
+        case "holding-tomekeeper", "holding-hollowmere": "holding-frost-outpost"
+        default: node.holdingName == nil ? nil : "holding-frost-outpost"
+        }
+        // Holding sprites are wide (254x144 @2x); give them a
+        // wide frame so scaledToFit does not shrink them into
+        // the square den footprint.
+        let width: CGFloat = holdingProp == nil ? size : size * 1.45
         let renewing = node.defeated && node.respawnAt != nil
         return Button(action: { selectedNode = node }) {
             ZStack(alignment: .top) {
-                worldImage(ThemePack.active.worldProp("den-outpost"),
+                worldImage(ThemePack.active.worldProp(holdingProp ?? "den-outpost"),
                            fallback: denMound(node: node),
-                           width: size, height: size)
-                .frame(width: size, height: size)
+                           width: width, height: size)
+                .frame(width: width, height: size)
                 if let holding = node.holdingName {
                     // Counter-scale the plate (r6): fixed canvas
                     // points are illegible at world zoom, so the
@@ -3253,12 +3285,12 @@ struct WorldMapCanvas: View {
                         .fixedSize()
                 }
             }
-            .frame(width: size, height: size)
+            .frame(width: width, height: size)
         }
         .buttonStyle(.plain)
         .disabled(node.defeated)
         .opacity(node.defeated ? 0.5 : 1)
-        .offset(x: point.x - size / 2, y: point.y - size / 2)
+        .offset(x: point.x - width / 2, y: point.y - size / 2)
         .accessibilityIdentifier("worldmap-node-\(node.id)")
         .accessibilityLabel(nodeAccessibilityLabel(node))
     }

@@ -275,14 +275,28 @@ def main():
         # this, every test fails at its first assertion on the dirty realm.
         subprocess.run(["xcrun", "simctl", "uninstall", device_id, "app.emberfall.game"],
                        check=False, capture_output=True)
+        # Compile and test get SEPARATE budgets (slice 7): build
+        # 1000s, then 1800s of actual test time — compile on a
+        # slow runner must not eat the suite budget.
+        with (evidence / "retention-build.log").open("w", encoding="utf-8") as log:
+            subprocess.run([
+                "xcodebuild", "build-for-testing", "-project", str(project),
+                "-scheme", "Review",
+                "-destination", f"platform=iOS Simulator,id={device_id}",
+                "-derivedDataPath", str(OUTPUT / "build"), "-jobs", "3",
+                "CODE_SIGNING_ALLOWED=NO",
+            ], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=1000)
+        xctestrun = sorted((OUTPUT / "build" / "Build" / "Products").glob("*.xctestrun"))
+        if len(xctestrun) != 1:
+            raise RuntimeError(f"expected exactly one .xctestrun, found {xctestrun}")
         with (evidence / "retention-test.log").open("w", encoding="utf-8") as log:
             result = None
             try:
                 result = subprocess.run([
-                    "xcodebuild", "test", "-project", str(project), "-scheme", "Review",
+                    "xcodebuild", "test-without-building",
+                    "-xctestrun", str(xctestrun[0]),
                     "-destination", f"platform=iOS Simulator,id={device_id}",
-                    "-derivedDataPath", str(OUTPUT / "build"), "-jobs", "3",
-                    "-parallel-testing-enabled", "NO", "CODE_SIGNING_ALLOWED=NO",
+                    "-parallel-testing-enabled", "NO",
                     "-resultBundlePath", str(evidence / "RetentionAcceptance.xcresult"),
                 ], stdout=log, stderr=subprocess.STDOUT, check=False, timeout=1800)
             except subprocess.TimeoutExpired:
