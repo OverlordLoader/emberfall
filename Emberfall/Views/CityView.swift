@@ -489,6 +489,8 @@ struct CityView: View {
                 Button(action: { questExpanded.toggle(); Haptics.tap() }) {
                     Image(systemName: questExpanded ? "chevron.up" : "chevron.down")
                         .font(.caption).foregroundColor(theme.textDim)
+                        .frame(width: 36, height: 28)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("city-quest-collapse")
             }

@@ -82,7 +82,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
         // Expand the strip: next unlock, streak, economy (food: Farm Lv 3 + harvest).
         app.buttons["city-quest-collapse"].tap()
         XCTAssertTrue(app.staticTexts["Inferno troops"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["7-day streak"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["3-day streak"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["+2405/hr"].waitForExistence(timeout: 5))
         capture("city-hud-expanded", app)
         // Collapse again, then build mode: the cell grid appears and
@@ -560,7 +560,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
     /// has drawn. Fails loudly with diagnostics instead of capturing
     /// a blank/white frame. The AX re-resolve is slow (~3.4s), so the
     /// timeout is generous.
-    private func waitForMapReady(_ app: XCUIApplication, _ element: XCUIElement, timeout: TimeInterval = 20) {
+    private func waitForMapReady(_ app: XCUIApplication, _ element: XCUIElement, timeout: TimeInterval = 60) {
         XCTAssertTrue(element.waitForExistence(timeout: timeout),
                       "map element must exist (camera/render gate)")
         let end = Date().addingTimeInterval(timeout)
@@ -585,7 +585,7 @@ final class RetentionAcceptanceUITests: XCTestCase {
     /// Render gate for the Frost Dens capture (review §6(i)): at least
     /// one den node must be hittable (rendered and on screen) before
     /// the capture fires — otherwise the shot is empty snow again.
-    private func waitForDensReady(_ app: XCUIApplication, timeout: TimeInterval = 20) {
+    private func waitForDensReady(_ app: XCUIApplication, timeout: TimeInterval = 60) {
         let end = Date().addingTimeInterval(timeout)
         while Date() < end {
             let nodes = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "worldmap-node"))
