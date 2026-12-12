@@ -495,6 +495,19 @@ struct CityView: View {
                 }
                 .accessibilityIdentifier("city-quest-collapse")
             }
+            // Slice 13: mock quest card shows its progress bar
+            // collapsed; expanded keeps its own (no duplicate).
+            if !questExpanded {
+                switch display {
+                case .claim(let q), .inProgress(let q, _), .next(let q):
+                    ProgressView(value: Double(min(q.progress, q.target)),
+                                 total: Double(max(q.target, 1)))
+                        .tint(theme.gold)
+                        .accessibilityHidden(true)
+                case .allDone:
+                    EmptyView()
+                }
+            }
             if questExpanded {
                 // Progress + reward in every state (r3 regression:
                 // expanded card lost both outside .claim).
@@ -518,7 +531,9 @@ struct CityView: View {
         .background(theme.surface.opacity(0.94))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.gold.opacity(0.6), lineWidth: 1))
         .cornerRadius(12)
-        .frame(width: 264)
+        // Slice 13: 264 truncated "42m 4s · Raise a…" in the
+        // slice-12 capture; 296 fits countdown + title.
+        .frame(width: 296)
     }
 
     // Round 4: the next-unlock chip is DELETED — it duplicated the

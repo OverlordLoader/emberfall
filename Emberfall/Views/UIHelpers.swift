@@ -29,17 +29,30 @@ struct ResourceBar: View {
             ForEach(ResourceKind.allCases, id: \.self) { kind in
                 if let r = game.snapshot?.resources[kind] {
                     Button(action: { detailKind = kind; showDetail = true }) {
-                        HStack(spacing: 2) {
-                            themedImage(theme.resourceIcon(kind), systemFallback: kind.icon)
-                            Text(short(r.interpolated))
-                                .font(.caption).bold()
-                                .foregroundColor(theme.text)
-                                .lineLimit(1)
-                                // The amount must never truncate to
-                                // "58…": it is the value the player
-                                // reads (CI 48514743370).
-                                .fixedSize(horizontal: true, vertical: false)
+                        HStack(spacing: 4) {
+                            themedImage(theme.resourceIcon(kind), systemFallback: kind.icon, size: 18)
+                            // Slice 13: mock pills are labelled
+                            // (WOOD 2.43M); label over amount,
+                            // amount still never truncates.
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(kind.rawValue.uppercased())
+                                    .font(.caption2).foregroundColor(theme.textDim)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                Text(short(r.interpolated))
+                                    .font(.caption).bold()
+                                    .foregroundColor(theme.text)
+                                    .lineLimit(1)
+                                    // The amount must never truncate to
+                                    // "58…": it is the value the player
+                                    // reads (CI 48514743370).
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
                         }
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(theme.surface.opacity(0.65))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.gold.opacity(0.45), lineWidth: 1))
+                        .cornerRadius(8)
                     }
                     .accessibilityIdentifier("resource-\(kind.rawValue)")
                     .accessibilityLabel("\(kind.rawValue.capitalized) \(short(r.interpolated))")
@@ -50,8 +63,8 @@ struct ResourceBar: View {
             // kingdom drawer (TopBandView.kingdomPanel) with the
             // same id (resource-power) and detail sheet.
         }
-        .padding(.vertical, 6)
-        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .padding(.horizontal, 4)
         .background(theme.surface)
         .cornerRadius(10)
         .sheet(isPresented: $showDetail) {
@@ -396,7 +409,8 @@ struct TopBandView: View {
         // (11.9% -> 9% of the 402pt frame; 8% / 32pt is not reachable
         // without shrinking the badge below its legibility floor —
         // the badge must never compress, CI 48505294011).
-        .frame(height: 36)
+        // Slice 13: 36 -> 44 for labelled resource pills (mock).
+        .frame(height: 44)
         .background(Color(hex: "6B5B3E").opacity(0.62))
         .overlay(alignment: .topLeading) {
             kingdomPanel

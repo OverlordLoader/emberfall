@@ -394,9 +394,11 @@ struct BottomActionBar: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
-        .frame(height: 48)
+        // Slice 13: mock bottom actions are large labelled
+        // buttons; 48 -> 54pt bar, labels caption2 -> caption.
+        .frame(height: 54)
         .background(theme.surface.opacity(0.92))
-        .cornerRadius(24)
+        .cornerRadius(27)
         .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
     }
 
@@ -405,12 +407,12 @@ struct BottomActionBar: View {
                            badge: String? = nil,
                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 0) {
-                Image(systemName: icon).font(.body).foregroundColor(theme.primary)
-                Text(label).font(.caption2).bold().minimumScaleFactor(0.7).foregroundColor(theme.text)
+            VStack(spacing: 1) {
+                Image(systemName: icon).font(.title3).foregroundColor(theme.primary)
+                Text(label).font(.caption).bold().minimumScaleFactor(0.7).foregroundColor(theme.text)
                     .lineLimit(1)
             }
-                .frame(width: 48, height: 44)
+                .frame(width: 54, height: 50)
                 .opacity(enabled ? 1 : 0.45)
                 .overlay(alignment: .topTrailing) {
                     if let badge {
@@ -3188,7 +3190,10 @@ struct WorldMapCanvas: View {
         // Slice 7/8: 14 -> 28 -> 44 props; the district read as empty
         // grass between buildings. Same deterministic hashes for
         // the first 14, so existing props do not reshuffle.
-        let kinds: [ScatterKind] = [.oak, .bush, .grass]
+        // Slice 13: oak 1/3 -> 1/4 (orange canopy dominated the
+        // slice-12 capture vs the mock's green/snow edges); bush
+        // carries the density. Count held (retention timeout).
+        let kinds: [ScatterKind] = [.bush, .oak, .grass, .bush]
         for i in 0..<44 { // slice12: count held, retention timeout
             let p = Self.scatterHash(i * 17 + 3, in: WorldMapGeometry.capital)
             let cx = WorldMapGeometry.capital.midX, cy = WorldMapGeometry.capital.midY
@@ -3211,7 +3216,9 @@ struct WorldMapCanvas: View {
             // Slice 10: deterministic size variation — uniform
             // 50/64pt props read as a planted garden (slice-9
             // capture), not a lived-in district.
-            let scale = 0.78 + CGFloat((i * 37) % 31) / 100
+            // Slice 13: +~18% scale for canopy coverage without
+            // new views (prop count held for retention perf).
+            let scale = 0.92 + CGFloat((i * 37) % 31) / 100
             objs.append(DistrictObject(id: "p-\(i)", groundY: WorldMapGeometry.project(q).y,
                                        building: nil, prop: (kind, q, scale), frontOfWall: false))
         }
@@ -3274,7 +3281,8 @@ struct WorldMapCanvas: View {
             let kind = interiorKinds[i % interiorKinds.count]
             primaries.append(q)
             if kind != .grass || showTerrainAccents {
-                let scale = (kind == .oak ? 0.82 : 0.7) + CGFloat((i * 29) % 34) / 100
+                // Slice 13: +~15% interior scale, same count.
+                let scale = (kind == .oak ? 0.94 : 0.8) + CGFloat((i * 29) % 34) / 100
                 objs.append(DistrictObject(id: "ip-\(i)", groundY: WorldMapGeometry.project(q).y,
                                            building: nil, prop: (kind, q, scale), frontOfWall: false))
             }
@@ -3288,7 +3296,7 @@ struct WorldMapCanvas: View {
             companions.append(c)
             let companion: ScatterKind = i % 3 == 0 ? .grass : .bush
             if companion == .grass && !showTerrainAccents { continue }
-            let companionScale = 0.52 + CGFloat((i * 19) % 27) / 100
+            let companionScale = 0.62 + CGFloat((i * 19) % 27) / 100 // slice13 +~19%
             objs.append(DistrictObject(id: "ipc-\(i)", groundY: WorldMapGeometry.project(c).y,
                                        building: nil, prop: (companion, c, companionScale),
                                        frontOfWall: false))
