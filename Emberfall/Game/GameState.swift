@@ -452,7 +452,9 @@ final class GameState: ObservableObject {
         snapshot = CitySnapshot(resources: res, buildings: buildings, troops: troops,
                                 power: c.power, buildQueues: buildQueues, trainQueues: trainQueues,
                                 research: [], cityId: c.id ?? "",
-                                cityName: c.name ?? ThemePack.active.cityName)
+                                cityName: CitySnapshot.displayCityName(
+                                    serverName: c.name,
+                                    themeName: ThemePack.active.cityName))
     }
 
     private func marchView(from m: March) -> MarchView {

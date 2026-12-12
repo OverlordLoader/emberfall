@@ -3131,6 +3131,27 @@ struct WorldMapCanvas: View {
             objs.append(DistrictObject(id: "p-\(i)", groundY: WorldMapGeometry.project(q).y,
                                        building: nil, prop: (kind, q), frontOfWall: false))
         }
+        // Slice 9: fresh-district density. The border band above
+        // leaves a new realm (lone Citadel) an empty grass diamond.
+        // Interior props use the same reviewed oak/bush/grass
+        // sprites on deterministic hashes, and yield automatically:
+        // any prop inside a building footprint (+1 cell margin) is
+        // skipped, so building up clears its own ground. Existing
+        // border props do not reshuffle.
+        for i in 0..<36 {
+            let p = Self.scatterHash(i * 31 + 7, in: WorldMapGeometry.capital)
+            let q = CGPoint(x: min(max(p.x, 57.5), 70.5),
+                            y: min(max(p.y, 57.5), 70.5))
+            let blocked = districtBuildings.contains { b in
+                q.x >= b.cell.x - 1 && q.x <= b.cell.x + b.footprint.width + 1
+                    && q.y >= b.cell.y - 1 && q.y <= b.cell.y + b.footprint.height + 1
+            }
+            if blocked { continue }
+            let kind = kinds[(i + 1) % kinds.count]
+            if kind == .grass && !showTerrainAccents { continue }
+            objs.append(DistrictObject(id: "ip-\(i)", groundY: WorldMapGeometry.project(q).y,
+                                       building: nil, prop: (kind, q), frontOfWall: false))
+        }
         return objs.sorted { $0.groundY < $1.groundY }
     }
 

@@ -860,6 +860,25 @@ struct OfflineSimulationTests {
         }
         let counts = gate.campaignCounts()
         expect(ThemePack.active.cityName == "Emberfall", "realm name is Emberfall")
+        // Slice 9: legacy-save migration fixture. A save persisted
+        // with the old name loads as Emberfall; a player-chosen
+        // name is never renamed.
+        let (legacyName, legacyNameURL) = try fixture { $0.cityName = "Emberhold" }
+        expect(legacyName.state.cityName == "Emberfall",
+               "legacy Emberhold save migrates to Emberfall on load")
+        let legacyNameReload = LocalSim(saveURL: legacyNameURL, startTimer: false, clock: { now })
+        expect(legacyNameReload.state.cityName == "Emberfall",
+               "migrated name survives relaunch")
+        let (customName, _) = try fixture { $0.cityName = "My Realm" }
+        expect(customName.state.cityName == "My Realm",
+               "player-chosen city name is not renamed")
+        // Slice 9: online server name mapping (exact legacy only).
+        expect(CitySnapshot.displayCityName(serverName: "Emberhold", themeName: "Emberfall") == "Emberfall",
+               "online legacy Emberhold displays as Emberfall")
+        expect(CitySnapshot.displayCityName(serverName: "My Realm", themeName: "Emberfall") == "My Realm",
+               "online player-chosen name passes through")
+        expect(CitySnapshot.displayCityName(serverName: nil, themeName: "Emberfall") == "Emberfall",
+               "online missing name falls back to theme")
         expect(counts.cleared == counts.total && counts.total > 0,
                "campaign counts exclude holdings and relief packs")
         let gateStages = WorldMapExpansion.stages(

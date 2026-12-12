@@ -414,6 +414,14 @@ struct BuildingView: Identifiable {
 }
 
 struct CitySnapshot {
+    /// Slice 9: online legacy name. The server may still hold the
+    /// pre-rename city name; display maps only that exact legacy
+    /// value, any player-chosen name passes through untouched.
+    static func displayCityName(serverName: String?, themeName: String) -> String {
+        guard let serverName else { return themeName }
+        return serverName == "Emberhold" ? "Emberfall" : serverName
+    }
+
     var resources: [ResourceKind: ResourceView]
     var buildings: [BuildingView]
     var troops: [Int: [TroopType: Int]]
